@@ -86,7 +86,8 @@ jobs:
           trivy convert --format cyclonedx --output .release/runtime.cdx.json .release/image-scan.json
           python3 scripts/check_image_security.py .release/image-scan.json \
             --scanner-metadata .release/trivy-metadata.json \
-            --digest "$IMAGE_DIGEST" --output .release/image-dispositions.json
+            --digest "$IMAGE_DIGEST" --output .release/image-findings.json \
+            --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Qualify exact release executable and prepare native archive
         env:

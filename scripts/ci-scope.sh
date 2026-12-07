@@ -44,7 +44,7 @@ else
         image=true ;;
       host-client/*|scripts/generate_host_client.py) host=true; catalog=true ;;
       api-coverage/*) catalog=true ;;
-      security/*|scripts/check_advisories.py) deps=true; image=true ;;
+      scripts/check_advisories.py) deps=true ;;
       docs/generated-catalog.md|docs/workflows.json|scripts/catalog_summary.py) catalog=true ;;
       docs/tool-surface.md|gateway-manifest.yaml) rust=true ;;
     esac

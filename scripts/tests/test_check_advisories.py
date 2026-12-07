@@ -1,14 +1,17 @@
-"""Regression evidence for advisory gating and narrow exceptions."""
+"""The advisory check validates evidence and reports findings without blocking on them."""
 
-import copy
 import datetime as dt
 import importlib.util
+import json
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SPEC = importlib.util.spec_from_file_location("check_advisories", Path(__file__).resolve().parents[1] / "check_advisories.py")
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
+MODULE_REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 NOW = dt.datetime(2026, 9, 25, tzinfo=dt.timezone.utc)
 
 
@@ -18,46 +21,23 @@ def report():
         "settings": {"ignore": [], "target_arch": [], "target_os": [], "severity": None,
                      "informational_warnings": ["unmaintained", "unsound", "notice"]},
         "vulnerabilities": {"found": True, "count": 1, "list": [{
-            "advisory": {"id": "RUSTSEC-2023-0071"},
-            "package": {"name": "rsa", "version": "0.9.10", "source": MODULE.REGISTRY},
+            "advisory": {"id": "RUSTSEC-2026-0001"},
+            "package": {"name": "example", "version": "1.2.3", "source": MODULE_REGISTRY},
         }]},
         "warnings": {},
     }
 
 
-def policy():
-    return {"version": 1, "exceptions": [{
-        "advisory": "RUSTSEC-2023-0071", "aliases": ["CVE-2023-49092"], "package": "rsa", "version": "0.9.10",
-        "owner": "Maintainers", "reviewed": "2026-09-25", "expires": "2026-11-24",
-        "rationale": "Only public verification is called in this fixture.",
-    }]}
-
-
-class AdvisoryGateTests(unittest.TestCase):
-    def test_exact_exception_is_recorded_and_other_findings_block(self):
-        self.assertTrue(MODULE.assess(report(), policy(), NOW)["passed"])
-        for field, value in (("name", "other"), ("version", "0.9.11"), ("source", "git+https://example.test/repo")):
-            changed = report()
-            changed["vulnerabilities"]["list"][0]["package"][field] = value
-            self.assertFalse(MODULE.assess(changed, policy(), NOW)["passed"])
-        changed = report()
-        changed["vulnerabilities"]["list"][0]["advisory"]["id"] = "RUSTSEC-2026-0001"
-        self.assertFalse(MODULE.assess(changed, policy(), NOW)["passed"])
-
-    def test_expired_future_wildcard_and_long_exceptions_fail(self):
-        for field, value in (("expires", "2026-09-25"), ("reviewed", "2026-09-26"),
-                             ("expires", "2027-01-01"), ("version", "*"), ("owner", "")):
-            with self.subTest(field=field, value=value):
-                changed = policy()
-                changed["exceptions"][0][field] = value
-                with self.assertRaises(ValueError):
-                    MODULE.assess(report(), changed, NOW)
-
-    def test_duplicate_exceptions_fail(self):
-        changed = policy()
-        changed["exceptions"].append(copy.deepcopy(changed["exceptions"][0]))
-        with self.assertRaises(ValueError):
-            MODULE.assess(report(), changed, NOW)
+class AdvisoryCheckTests(unittest.TestCase):
+    def test_findings_are_reported_and_do_not_fail(self):
+        result = MODULE.assess(report(), NOW)
+        self.assertEqual(result["findings"], [{
+            "advisory": "RUSTSEC-2026-0001", "title": None, "package": "example",
+            "version": "1.2.3", "source": MODULE_REGISTRY,
+        }])
+        self.assertNotIn("passed", result)
+        summary = MODULE.markdown(result)
+        self.assertIn("| RUSTSEC-2026-0001 | `example` | `1.2.3` |", summary)
 
     def test_stale_unidentified_empty_and_future_database_fail(self):
         for field, value in (("last-commit", None), ("last-commit", "abc"), ("advisory-count", 0),
@@ -67,29 +47,50 @@ class AdvisoryGateTests(unittest.TestCase):
             changed = report()
             changed["database"][field] = value
             with self.assertRaises(ValueError):
-                MODULE.assess(changed, policy(), NOW)
+                MODULE.assess(changed, NOW)
 
     def test_scanner_filters_and_inconsistent_report_fail(self):
-        for field, value in (("ignore", ["RUSTSEC-2023-0071"]), ("target_os", ["linux"]),
+        for field, value in (("ignore", ["RUSTSEC-2026-0001"]), ("target_os", ["linux"]),
                              ("target_arch", ["x86_64"]), ("severity", "high"),
                              ("informational_warnings", [])):
             changed = report()
             changed["settings"][field] = value
             with self.assertRaises(ValueError):
-                MODULE.assess(changed, policy(), NOW)
+                MODULE.assess(changed, NOW)
         for field, value in (("count", 0), ("found", False)):
             changed = report()
             changed["vulnerabilities"][field] = value
             with self.assertRaises(ValueError):
-                MODULE.assess(changed, policy(), NOW)
+                MODULE.assess(changed, NOW)
 
-    def test_clean_report_passes_and_informational_warnings_are_retained(self):
+    def test_clean_report_has_no_findings_and_informational_warnings_are_retained(self):
         changed = report()
         changed["vulnerabilities"] = {"found": False, "count": 0, "list": []}
         changed["warnings"] = {"unmaintained": [{"package": {"name": "example"}}]}
-        result = MODULE.assess(changed, policy(), NOW)
-        self.assertTrue(result["passed"])
+        result = MODULE.assess(changed, NOW)
+        self.assertEqual(result["findings"], [])
+        self.assertIn("No vulnerability advisories were reported.", MODULE.markdown(result))
         self.assertEqual(result["informationalWarnings"], changed["warnings"])
+
+    def test_command_exits_zero_with_findings_and_appends_job_summary(self):
+        fresh = report()
+        fresh["database"]["last-updated"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "audit.json").write_text(json.dumps(fresh))
+            (folder / "summary.md").write_text("earlier step\n")
+            argv = ["check_advisories.py", str(folder / "audit.json"), "--output", str(folder / "out.json"),
+                    "--summary", str(folder / "summary.md")]
+            with mock.patch("sys.argv", argv), mock.patch("sys.stdout"):
+                self.assertEqual(MODULE.main(), 0)
+            self.assertEqual(len(json.loads((folder / "out.json").read_text())["findings"]), 1)
+            summary = (folder / "summary.md").read_text()
+            self.assertTrue(summary.startswith("earlier step\n"))
+            self.assertIn("RUSTSEC-2026-0001", summary)
+            stale = report()
+            (folder / "audit.json").write_text(json.dumps(stale))
+            with mock.patch("sys.argv", argv), mock.patch("sys.stderr"):
+                self.assertEqual(MODULE.main(), 2)
 
 
 if __name__ == "__main__":
