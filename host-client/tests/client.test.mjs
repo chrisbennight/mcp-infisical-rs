@@ -13,7 +13,7 @@ function fake(response, validator = () => true, caps = capabilities()) {
   const calls = [];
   const transport = { async callTool(request) {
     calls.push(request);
-    if (request.name === 'server.capabilities') return caps;
+    if (request.name === 'server_capabilities') return caps;
     return typeof response === 'function' ? response(request) : response;
   } };
   return { calls, connect: () => HostClient.connect(transport, validator) };
@@ -31,7 +31,7 @@ test('approval guidance stays redacted and a bound client explicitly reuses and 
   const session = { sessionId: 'B'.repeat(43), operation: 'projects.list', state: 'pending', mode: null,
     requestedScope: null, approvedBy: null, ageSeconds: 0, remainingSeconds: 900, remainingUses: null };
   const f = fake(request => {
-    if (request.name === 'approval.session') return { structuredContent: { enabled: true,
+    if (request.name === 'approval_session') return { structuredContent: { enabled: true,
       session: { ...session, state: request.arguments.action === 'close' ? 'closed' : 'active' } } };
     if (request.arguments.approvalToken) return { structuredContent: { items: [], next: null } };
     return { isError: true, structuredContent: {

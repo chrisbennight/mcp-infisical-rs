@@ -39,7 +39,7 @@ pub const MCP_ENDPOINT: &str = "/mcp";
 pub const MCP_PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// Security guidance returned to every MCP client during initialization.
-pub const MCP_INSTRUCTIONS: &str = "Manage Infisical through typed, bounded operations. Call operations.list with includeInputSchema true to find an operation and its arguments in one reply, or use operations.describe for its full contract. Pass operation_id and arguments to its tier's executor. infisical.read runs repeatable reads; infisical.readAudited runs reads Infisical records as access events; infisical.write applies changes this server does not classify as destructive; infisical.destroy applies the ones it does. Everything except infisical.read is sent exactly once and never replayed, so a failure is not retried for you. Collections are bounded and paginated, every input is validated before the first upstream call, and most destructive operations take their own explicit confirmation field, except dynamicSecretLeases.create, which issues a credential lease and takes none; some write operations take one too, so the field is the operation's property rather than the tier's and its schema is what states it. Secret values appear only from secrets.reveal, the one-time outputs of identityUniversalAuth.clientSecrets.create, identityTokenAuth.tokens.create, dynamicSecretLeases.create, sshCertificates.issue, certificates.issue with an Infisical-managed key, and certificates.renew, and the confirmed secretRotations.sql.generatedCredentials.get, kms.decrypt, kms.keys.privateKey.reveal, kms.keys.privateKeys.bulkReveal, certificates.bundle.reveal, certificates.privateKey.reveal, certificateProfiles.latestActiveBundle.reveal, certificateProfiles.acmeEabSecret.reveal, and certificateRequests.result.reveal operations; mutations never echo submitted secret values. When this deployment configures the reveal transfer plane, those operations return an opaque secretFile reference delivered out-of-band instead of the value, and an inline value requires the operation's delivery argument set to inlineValue. On such a deployment secrets.create and secrets.update also accept a secretValueFile reference to a value uploaded out-of-band, and certificates.import accepts certificateFile plus optional privateKeyFile and certificateChainFile uploads; every executor accepts resultDelivery set to file to receive any operation's whole structured result as an out-of-context resultFile reference instead of inline content.";
+pub const MCP_INSTRUCTIONS: &str = "Manage Infisical through typed, bounded operations. Call operations_list with includeInputSchema true to find an operation and its arguments in one reply, or use operations_describe for its full contract. Pass operation_id and arguments to its tier's executor. infisical_read runs repeatable reads; infisical_readAudited runs reads Infisical records as access events; infisical_write applies changes this server does not classify as destructive; infisical_destroy applies the ones it does. Everything except infisical_read is sent exactly once and never replayed, so a failure is not retried for you. Collections are bounded and paginated, every input is validated before the first upstream call, and most destructive operations take their own explicit confirmation field, except dynamicSecretLeases.create, which issues a credential lease and takes none; some write operations take one too, so the field is the operation's property rather than the tier's and its schema is what states it. Secret values appear only from secrets.reveal, the one-time outputs of identityUniversalAuth.clientSecrets.create, identityTokenAuth.tokens.create, dynamicSecretLeases.create, sshCertificates.issue, certificates.issue with an Infisical-managed key, and certificates.renew, and the confirmed secretRotations.sql.generatedCredentials.get, kms.decrypt, kms.keys.privateKey.reveal, kms.keys.privateKeys.bulkReveal, certificates.bundle.reveal, certificates.privateKey.reveal, certificateProfiles.latestActiveBundle.reveal, certificateProfiles.acmeEabSecret.reveal, and certificateRequests.result.reveal operations; mutations never echo submitted secret values. When this deployment configures the reveal transfer plane, those operations return an opaque secretFile reference delivered out-of-band instead of the value, and an inline value requires the operation's delivery argument set to inlineValue. On such a deployment secrets.create and secrets.update also accept a secretValueFile reference to a value uploaded out-of-band, and certificates.import accepts certificateFile plus optional privateKeyFile and certificateChainFile uploads; every executor accepts resultDelivery set to file to receive any operation's whole structured result as an out-of-context resultFile reference instead of inline content.";
 
 /// Typed MCP surface backed by a dedicated Infisical Machine Identity.
 #[derive(Clone)]
@@ -5312,7 +5312,7 @@ mod tests {
                 annotations.open_world_hint,
                 Some(!matches!(
                     tool.name.as_ref(),
-                    "server.info" | "server.capabilities" | "types.describe"
+                    "server_info" | "server_capabilities" | "types_describe"
                 ))
             );
         }
@@ -5322,7 +5322,7 @@ mod tests {
         assert_secret_output_boundaries(tools);
     }
 
-    /// `server.info` pins its identity in the schema, not only in its result.
+    /// `server_info` pins its identity in the schema, not only in its result.
     fn assert_server_info_output_schema(tools: &[Tool]) {
         let server_info = tools
             .iter()
@@ -6812,7 +6812,7 @@ mod tests {
             is_reviewed_gateway_family(name),
             "new tool family requires explicit gateway policy review: {name}"
         );
-        if is_local_discovery(name) || name == "approval.session" {
+        if is_local_discovery(name) || name == "approval_session" {
             "low"
         } else {
             "high"
@@ -6840,7 +6840,7 @@ mod tests {
 
     fn is_reviewed_gateway_family(name: &str) -> bool {
         is_local_discovery(name)
-            || name == "approval.session"
+            || name == "approval_session"
             || matches!(
                 name,
                 INFISICAL_READ_TOOL
@@ -6877,6 +6877,23 @@ mod tests {
              ceiling; shrink the published surface rather than raising the ceiling",
             serialized.len()
         );
+    }
+
+    #[test]
+    fn published_tool_names_are_portable() {
+        // Strict clients such as Google Antigravity reject a tool whose name
+        // contains anything outside letters, digits, underscore, and hyphen.
+        for tool in InfisicalMcp::list_tools_payload().tools {
+            let name = tool.name.as_ref();
+            assert!(
+                (1..=64).contains(&name.len())
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+                "{name} must match ^[a-zA-Z0-9_-]{{1,64}}$ so strict clients such as \
+                 Antigravity accept it"
+            );
+        }
     }
 
     #[test]
@@ -7070,7 +7087,7 @@ mod tests {
     fn operations_are_schema_complete_and_classified_by_side_effect() {
         // The operations are reached through executors rather than listed, but
         // their schemas and classifications are what an executor validates
-        // against and what operations.describe hands to a caller.
+        // against and what operations_describe hands to a caller.
         let operations: Vec<Tool> = tools::operations()
             .into_iter()
             .map(|tiered| tiered.tool)
@@ -7560,7 +7577,7 @@ mod tests {
     }
 
     async fn assert_dynamic_secret_type_description(client: &InfisicalClient) {
-        let request = CallToolRequestParams::new("types.describe").with_arguments(
+        let request = CallToolRequestParams::new("types_describe").with_arguments(
             json!({ "typeName": "dynamicSecretLeaseDetails" })
                 .as_object()
                 .unwrap()
@@ -7574,7 +7591,7 @@ mod tests {
         assert_eq!(described["typeName"], "dynamicSecretLeaseDetails");
         assert!(described["schema"]["properties"]["lease"].is_object());
 
-        let provider_request = CallToolRequestParams::new("types.describe").with_arguments(
+        let provider_request = CallToolRequestParams::new("types_describe").with_arguments(
             json!({ "typeName": "dynamicSecretProviderInput" })
                 .as_object()
                 .unwrap()
@@ -7590,7 +7607,7 @@ mod tests {
     }
 
     async fn assert_github_app_automation_type_descriptions(client: &InfisicalClient) {
-        let request = CallToolRequestParams::new("types.describe").with_arguments(
+        let request = CallToolRequestParams::new("types_describe").with_arguments(
             json!({ "typeName": "githubAppConnectionInput" })
                 .as_object()
                 .unwrap()
@@ -7604,7 +7621,7 @@ mod tests {
         assert_eq!(connection["typeName"], "githubAppConnectionInput");
         assert!(connection["schema"]["properties"]["credentials"].is_object());
 
-        let request = CallToolRequestParams::new("types.describe").with_arguments(
+        let request = CallToolRequestParams::new("types_describe").with_arguments(
             json!({ "typeName": "githubSecretSyncConfig" })
                 .as_object()
                 .unwrap()
@@ -7620,7 +7637,7 @@ mod tests {
     }
 
     async fn describe_type(client: &InfisicalClient, type_name: &str) -> Value {
-        let request = CallToolRequestParams::new("types.describe").with_arguments(
+        let request = CallToolRequestParams::new("types_describe").with_arguments(
             json!({ "typeName": type_name })
                 .as_object()
                 .unwrap()
@@ -7704,12 +7721,12 @@ mod tests {
     async fn local_discovery_tools_return_structured_content_and_reject_bad_arguments() {
         let mcp = mcp();
         let result =
-            tools::dispatch_tool(&mcp.client, None, CallToolRequestParams::new("server.info"))
+            tools::dispatch_tool(&mcp.client, None, CallToolRequestParams::new("server_info"))
                 .await
-                .expect("argument-free server.info succeeds");
+                .expect("argument-free server_info succeeds");
         let structured = result
             .structured_content
-            .expect("server.info has structured content");
+            .expect("server_info has structured content");
 
         assert_eq!(structured["name"], MCP_SERVER_NAME);
         assert_eq!(structured["protocolVersion"], MCP_PROTOCOL_VERSION);
@@ -7718,7 +7735,7 @@ mod tests {
 
         let mut unexpected = Map::new();
         unexpected.insert("extra".into(), Value::Bool(true));
-        let request = CallToolRequestParams::new("server.info").with_arguments(unexpected);
+        let request = CallToolRequestParams::new("server_info").with_arguments(unexpected);
         assert!(
             tools::dispatch_tool(&mcp.client, None, request)
                 .await
@@ -7728,7 +7745,7 @@ mod tests {
         let mut capabilities = tools::dispatch_tool(
             &mcp.client,
             None,
-            CallToolRequestParams::new("server.capabilities"),
+            CallToolRequestParams::new("server_capabilities"),
         )
         .await
         .unwrap()
@@ -7742,7 +7759,7 @@ mod tests {
             super::server_capabilities_payload().expect("serialize capability registry")
         );
 
-        let type_request = CallToolRequestParams::new("types.describe").with_arguments(
+        let type_request = CallToolRequestParams::new("types_describe").with_arguments(
             json!({ "typeName": "project" })
                 .as_object()
                 .unwrap()
@@ -7756,7 +7773,7 @@ mod tests {
         assert_eq!(described["typeName"], "project");
         assert!(described["schema"]["properties"]["id"].is_object());
 
-        let import_type_request = CallToolRequestParams::new("types.describe").with_arguments(
+        let import_type_request = CallToolRequestParams::new("types_describe").with_arguments(
             json!({ "typeName": "secretImport" })
                 .as_object()
                 .unwrap()
@@ -7774,7 +7791,7 @@ mod tests {
 
         assert_github_app_automation_type_descriptions(&mcp.client).await;
 
-        let token_type_request = CallToolRequestParams::new("types.describe").with_arguments(
+        let token_type_request = CallToolRequestParams::new("types_describe").with_arguments(
             json!({ "typeName": "tokenAuthToken" })
                 .as_object()
                 .unwrap()
@@ -7788,7 +7805,7 @@ mod tests {
         assert_eq!(described_token["typeName"], "tokenAuthToken");
         assert!(described_token["schema"]["properties"]["isAccessTokenRevoked"].is_object());
 
-        let kubernetes_type_request = CallToolRequestParams::new("types.describe").with_arguments(
+        let kubernetes_type_request = CallToolRequestParams::new("types_describe").with_arguments(
             json!({ "typeName": "kubernetesAuthConfig" })
                 .as_object()
                 .unwrap()

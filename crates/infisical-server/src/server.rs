@@ -779,16 +779,16 @@ mod tests {
     /// The typed operations are reached through these rather than listed, so a
     /// name appearing here is a change to what clients are offered.
     const EXPECTED_WIRE_TOOL_NAMES: [&str; 10] = [
-        "server.info",
-        "server.capabilities",
-        "operations.list",
-        "operations.describe",
-        "types.describe",
-        "infisical.read",
-        "infisical.readAudited",
-        "infisical.write",
-        "infisical.destroy",
-        "approval.session",
+        "server_info",
+        "server_capabilities",
+        "operations_list",
+        "operations_describe",
+        "types_describe",
+        "infisical_read",
+        "infisical_readAudited",
+        "infisical_write",
+        "infisical_destroy",
+        "approval_session",
     ];
 
     fn assert_wire_catalog(list_json: &Value) {
@@ -839,20 +839,20 @@ mod tests {
             let side_effects = !wire_is_local_discovery(name);
             assert_eq!(
                 tool["annotations"]["readOnlyHint"],
-                name != "infisical.readAudited"
-                    && name != "infisical.write"
-                    && name != "infisical.destroy"
-                    && name != "approval.session",
+                name != "infisical_readAudited"
+                    && name != "infisical_write"
+                    && name != "infisical_destroy"
+                    && name != "approval_session",
                 "{name} read-only annotation"
             );
             assert_eq!(
                 tool["annotations"]["destructiveHint"],
-                name == "infisical.destroy",
+                name == "infisical_destroy",
                 "{name} destructive annotation"
             );
             assert_eq!(
                 tool["annotations"]["openWorldHint"],
-                side_effects && name != "approval.session" || name == "infisical.read",
+                side_effects && name != "approval_session" || name == "infisical_read",
                 "{name} open-world annotation"
             );
         }
@@ -861,11 +861,11 @@ mod tests {
     fn wire_is_local_discovery(name: &str) -> bool {
         matches!(
             name,
-            "server.info"
-                | "server.capabilities"
-                | "operations.list"
-                | "operations.describe"
-                | "types.describe"
+            "server_info"
+                | "server_capabilities"
+                | "operations_list"
+                | "operations_describe"
+                | "types_describe"
         )
     }
 
@@ -879,7 +879,7 @@ mod tests {
                 router.clone(),
                 &identity,
                 2,
-                "operations.list",
+                "operations_list",
                 json!({"tier": tier}),
             )
             .await;
@@ -889,7 +889,7 @@ mod tests {
             assert!(!operations.is_empty());
             for operation in operations {
                 assert_eq!(operation["tier"], tier);
-                assert_eq!(operation["executor"], format!("infisical.{tier}"));
+                assert_eq!(operation["executor"], format!("infisical_{tier}"));
                 assert_eq!(
                     infisical_mcp::executor_for_operation(operation["name"].as_str().unwrap()),
                     operation["executor"].as_str()
@@ -901,7 +901,7 @@ mod tests {
                 router.clone(),
                 &identity,
                 3,
-                "infisical.read",
+                "infisical_read",
                 json!({"operation": operation, "arguments": {}}),
             )
             .await;
@@ -927,7 +927,7 @@ mod tests {
             router.clone(),
             &identity,
             2,
-            "operations.list",
+            "operations_list",
             json!({"namePrefix":"secrets."}),
         )
         .await;
@@ -943,11 +943,11 @@ mod tests {
             "secrets.metadata.list"
         );
         for name in [
-            "infisical.read",
-            "infisical.readAudited",
-            "infisical.write",
-            "infisical.destroy",
-            "operations.describe",
+            "infisical_read",
+            "infisical_readAudited",
+            "infisical_write",
+            "infisical_destroy",
+            "operations_describe",
             "secrets.reveal",
         ] {
             let response = router.clone().oneshot(raw_mcp_request(&json!({
@@ -1002,7 +1002,7 @@ mod tests {
             router.clone(),
             &identity,
             2,
-            "infisical.read",
+            "infisical_read",
             json!({"operation": "projects.list", "arguments": {"limit": 1}}),
         )
         .await;
@@ -1016,7 +1016,7 @@ mod tests {
             router.clone(),
             &identity,
             3,
-            "infisical.read",
+            "infisical_read",
             json!({"operation": "projects.list", "arguments": {"limit": 1, "offset": 1}}),
         )
         .await;
@@ -1026,7 +1026,7 @@ mod tests {
             "project-2"
         );
         assert!(second["result"]["structuredContent"]["next"].is_null());
-        let details = call_authenticated_tool(router.clone(), &identity, 4, "infisical.read",
+        let details = call_authenticated_tool(router.clone(), &identity, 4, "infisical_read",
             json!({"operation": "projects.list", "arguments": {"limit": 1, "includeDetails": true}})).await;
         assert!(details.to_string().contains("projection-detail-canary"));
         assert!(details.to_string().len() > first.to_string().len());
@@ -1035,7 +1035,7 @@ mod tests {
             router,
             &identity,
             5,
-            "operations.describe",
+            "operations_describe",
             json!({"operation": "projects.list", "includeOutputSchema": false}),
         )
         .await;
@@ -1081,7 +1081,7 @@ mod tests {
                 router.clone(),
                 &identity,
                 2,
-                "infisical.read",
+                "infisical_read",
                 json!({"operation": "secrets.metadata.list", "arguments": {
                     "projectId": "project-1", "environment": "prod", "path": "/payments",
                     "includeMetadata": include, "includeTags": include, "tagSlugs": ["team"]
@@ -1110,7 +1110,7 @@ mod tests {
             router.clone(),
             &identity,
             2,
-            "operations.list",
+            "operations_list",
             json!({"query": "rotate database password", "limit": 1}),
         )
         .await;
@@ -1122,7 +1122,7 @@ mod tests {
             router.clone(),
             &identity,
             3,
-            "operations.list",
+            "operations_list",
             json!({"namePrefix": "secrets.", "limit": 1}),
         )
         .await;
@@ -1138,7 +1138,7 @@ mod tests {
             router.clone(),
             &identity,
             4,
-            "operations.describe",
+            "operations_describe",
             json!({"operation": "projects.list", "includeOutputSchema": false}),
         )
         .await;
@@ -1149,7 +1149,7 @@ mod tests {
             router,
             &identity,
             5,
-            "operations.list",
+            "operations_list",
             json!({"namePrefix": "wire-discovery-canary".repeat(4)}),
         )
         .await;
@@ -1174,7 +1174,7 @@ mod tests {
                 router.clone(),
                 &identity,
                 2,
-                "server.capabilities",
+                "server_capabilities",
                 json!({}),
             )
             .await;
@@ -1200,7 +1200,7 @@ mod tests {
                 router,
                 &identity,
                 3,
-                "operations.describe",
+                "operations_describe",
                 json!({"operation": "certificates.import"}),
             )
             .await;
@@ -1311,7 +1311,7 @@ mod tests {
                     "jsonrpc": "2.0",
                     "id": 3,
                     "method": "tools/call",
-                    "params": { "name": "server.info", "arguments": {} }
+                    "params": { "name": "server_info", "arguments": {} }
                 }),
                 Some(CURRENT),
                 Some(&identity),
@@ -1355,7 +1355,7 @@ mod tests {
             router,
             &identity,
             2,
-            "infisical.read",
+            "infisical_read",
             json!({"operation": "projects.list", "arguments": {"limit": 100, "includeDetails": true}}),
         )
         .await;
@@ -1442,7 +1442,7 @@ mod tests {
         let (router, key, upstream) = test_router().await;
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        let invalid = call_authenticated_tool(router.clone(), &identity, 2, "infisical.read",
+        let invalid = call_authenticated_tool(router.clone(), &identity, 2, "infisical_read",
             json!({"operation": "projects.list", "arguments": {"limit": "invalid-sensitive-value-canary"}})).await;
         assert_eq!(invalid["result"]["isError"], true);
         let error = &invalid["result"]["structuredContent"]["error"];
@@ -1464,7 +1464,7 @@ mod tests {
             router.clone(),
             &identity,
             3,
-            "infisical.read",
+            "infisical_read",
             json!({"operation": "unknown-operation-canary", "arguments": {}}),
         )
         .await;
@@ -1474,7 +1474,7 @@ mod tests {
             router.clone(),
             &identity,
             4,
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.get", "arguments":{}}),
         )
         .await;
@@ -1489,7 +1489,7 @@ mod tests {
             router.clone(),
             &identity,
             5,
-            "infisical.write",
+            "infisical_write",
             json!({"operation_id":"secrets.create", "arguments":{
                 "target":{"projectId":3,"environment":"fixture","path":"/","name":"fixture"},
                 "secretValue":"sensitive-nested-value-canary"
@@ -1506,7 +1506,7 @@ mod tests {
             router,
             &identity,
             6,
-            "infisical.write",
+            "infisical_write",
             json!({"operation_id":"secrets.create", "arguments":{
                 "target":{"projectId":"fixture","environment":"fixture","path":"/","name":"fixture"},
                 "secretValue":981_742
@@ -1559,7 +1559,7 @@ mod tests {
                 router,
                 &identity,
                 2,
-                "infisical.read",
+                "infisical_read",
                 json!({"operation":"projects.list", "arguments":{}}),
             )
             .await;

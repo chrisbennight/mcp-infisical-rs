@@ -28,7 +28,7 @@ class CatalogSummaryTests(unittest.TestCase):
         policy = {
             "schemaRevision": "2026-09-25.4",
             "operations": [{
-                "operation": "secrets.reveal", "executor": "infisical.read",
+                "operation": "secrets.reveal", "executor": "infisical_read",
                 "profiles": ["secrets", "full"], "credentialDisclosure": True,
                 "requiresFileTransfer": False,
                 "inputSchema": {"properties": {"delivery": {"type": "string"}}},

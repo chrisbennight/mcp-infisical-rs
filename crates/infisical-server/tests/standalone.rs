@@ -47,7 +47,7 @@ fn initialize() -> Value {
 
 fn projects() -> Value {
     json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
-        "name":"infisical.read","arguments":{"operation_id":"projects.list","arguments":{"offset":0,"limit":10}}
+        "name":"infisical_read","arguments":{"operation_id":"projects.list","arguments":{"offset":0,"limit":10}}
     }})
 }
 
@@ -114,13 +114,13 @@ async fn stdio_initializes_discovers_and_reads_without_gateway_configuration() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|t| t["name"] == "infisical.read")
+            .any(|t| t["name"] == "infisical_read")
     );
     for tool in catalog["result"]["tools"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|tool| tool["name"] == "operations.describe" || tool["name"] == "infisical.read")
+        .filter(|tool| tool["name"] == "operations_describe" || tool["name"] == "infisical_read")
     {
         let properties = tool["inputSchema"]["properties"].as_object().unwrap();
         assert!(properties.contains_key("operation_id"));
@@ -131,7 +131,7 @@ async fn stdio_initializes_discovers_and_reads_without_gateway_configuration() {
     for alias in ["name", "operation", "operation_id", "tool"] {
         send_message(&mut child, &json!({
             "jsonrpc":"2.0","id":4,"method":"tools/call","params":{
-                "name":"operations.describe","arguments":{alias:"projects.list","includeOutputSchema":false},
+                "name":"operations_describe","arguments":{alias:"projects.list","includeOutputSchema":false},
             },
         })).await;
         let response = read_message(&mut reader).await;
@@ -186,10 +186,10 @@ async fn stdio_reports_delivery_requirements_without_probing_upstream_access() {
     )
     .await;
     for (name, arguments) in [
-        ("server.info", json!({})),
-        ("server.capabilities", json!({})),
+        ("server_info", json!({})),
+        ("server_capabilities", json!({})),
         (
-            "operations.describe",
+            "operations_describe",
             json!({"operation":"certificates.import"}),
         ),
     ] {
@@ -204,12 +204,12 @@ async fn stdio_reports_delivery_requirements_without_probing_upstream_access() {
         assert_eq!(response["result"]["isError"], false);
         let output = &response["result"]["structuredContent"];
         match name {
-            "server.info" => {
+            "server_info" => {
                 assert_eq!(output["transport"], "stdio");
                 assert!(output.get("httpProfile").is_none());
                 assert!(!output["schemaRevision"].as_str().unwrap().is_empty());
             }
-            "server.capabilities" => {
+            "server_capabilities" => {
                 let runtime = &output["runtime"];
                 assert_eq!(runtime["transport"], "stdio");
                 assert_eq!(runtime["limits"]["maxRequestBytes"], 4096);
@@ -263,7 +263,7 @@ async fn stdio_applies_operation_profile_before_upstream_authentication() {
             send_message(
                 &mut child,
                 &json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
-                    "name":"infisical.readAudited","arguments":{selector:operation,"args":{}}
+                    "name":"infisical_readAudited","arguments":{selector:operation,"args":{}}
                 }}),
             )
             .await;
@@ -273,7 +273,7 @@ async fn stdio_applies_operation_profile_before_upstream_authentication() {
     send_message(
         &mut child,
         &json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
-            "name":"server.capabilities","arguments":{}
+            "name":"server_capabilities","arguments":{}
         }}),
     )
     .await;
@@ -495,7 +495,7 @@ async fn standalone_http_authenticates_every_request_and_has_no_session_state() 
     );
     let capabilities = request(
         json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
-            "name":"server.capabilities","arguments":{}
+            "name":"server_capabilities","arguments":{}
         }}),
     )
     .bearer_auth(BEARER)
@@ -564,7 +564,7 @@ async fn stdio_returns_safe_structured_argument_errors_without_upstream_requests
     send_message(
         &mut child,
         &json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
-            "name":"infisical.read", "arguments":{"operation":"projects.list",
+            "name":"infisical_read", "arguments":{"operation":"projects.list",
                 "arguments":{"offset":"stdio-sensitive-input-canary"}}
         }}),
     )
@@ -614,7 +614,7 @@ async fn stdio_describes_arguments_and_refuses_invalid_calls_before_upstream() {
     send_message(
         &mut child,
         &json!({"jsonrpc":"2.0","id":2,"method":"tools/call",
-        "params":{"name":"operations.describe","arguments":{"operation":"projects.list"}}}),
+        "params":{"name":"operations_describe","arguments":{"operation":"projects.list"}}}),
     )
     .await;
     let description = read_message(&mut reader).await;
@@ -639,7 +639,7 @@ async fn stdio_describes_arguments_and_refuses_invalid_calls_before_upstream() {
         send_message(
             &mut child,
             &json!({"jsonrpc":"2.0","id":3,"method":"tools/call",
-            "params":{"name":"infisical.read","arguments":arguments}}),
+            "params":{"name":"infisical_read","arguments":arguments}}),
         )
         .await;
         let response = read_message(&mut reader).await;

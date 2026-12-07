@@ -28,7 +28,7 @@ certificate-authority, and KMS schema in context.
 [DECISIONS.md](../DECISIONS.md) already recorded the intent to avoid this:
 curation was applied when selecting which endpoints to implement, not when
 deciding what shape the published tools take. The capability registry returned
-by `server.capabilities` was evidence of the intended granularity — it describes
+by `server_capabilities` was evidence of the intended granularity — it describes
 the historical surface with roughly 155 capabilities using consolidated `.read` verbs, one
 layer above the tools that shattered those capabilities back into endpoints.
 
@@ -112,8 +112,8 @@ Nine tools are published: the five local discovery tools and one executor per
 operation tier. An executor takes an operation name and that operation's
 arguments, checks both that the operation is served and that it belongs to the
 executor's tier, and routes into the existing dispatch tree. Operation names
-and purposes are now discovered through `operations.list`; detailed schemas
-come from `operations.describe`. This leaves room for typed deployment
+and purposes are now discovered through `operations_list`; detailed schemas
+come from `operations_describe`. This leaves room for typed deployment
 capabilities within the unchanged catalog budget. Unknown and cross-tier calls
 are rejected by dispatch before upstream access.
 Only a published tool is reachable, so an operation cannot be called by

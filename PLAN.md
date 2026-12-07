@@ -77,7 +77,7 @@ token-refresh race produces one upstream login.
 
 ### 3. Read and discovery foundation
 
-- Implement `server.info`, `server.capabilities`, and `types.describe`.
+- Implement `server_info`, `server_capabilities`, and `types_describe`.
 - Add typed read workflows for projects, environments, folders, tags, secret
   metadata and version availability, organizations, memberships, groups,
   identities, roles, audit events, integrations, and feature availability.
@@ -115,7 +115,7 @@ scope validation makes a contract test fail.
 - Add dynamic-secret configuration and lease create, renew, and revoke flows.
 - Add closed tagged families for app connections, secret syncs, and secret
   rotations. Provider-specific tools share reusable lifecycle shapes while
-  `types.describe` exposes each implemented configuration schema on demand;
+  `types_describe` exposes each implemented configuration schema on demand;
   unsupported providers remain explicit capabilities rather than accepting
   arbitrary JSON.
 - Extend the implemented KMS and certificate-authority lifecycle with typed

@@ -14,10 +14,10 @@ capabilities. Invalid values stop startup without reflecting their contents.
 
 Membership is an explicit registry fact. A new operation is full-administration
 only until reviewed; adding a name to an existing family does not grant it to a
-restricted profile. `operations.list` and its search and pagination expose only
+restricted profile. `operations_list` and its search and pagination expose only
 enabled operations. Describe and execution reject disabled operations before
 upstream authentication, including wrong-executor and legacy direct-name calls.
-The executor tool catalog remains stable across profiles. `server.capabilities`
+The executor tool catalog remains stable across profiles. `server_capabilities`
 reports the active operation profile alongside the compiled capability ledger;
 compiled support does not imply enablement in this instance.
 

@@ -13,7 +13,7 @@ repositories.
 The Infisical API is broad, with hundreds of provider-specific connection,
 sync, and rotation variants. Publishing every route as a tool would overwhelm
 search and expose low-level transport details. Stable resource operations plus
-`types.describe` provide full coverage while keeping the catalog intelligible.
+`types_describe` provide full coverage while keeping the catalog intelligible.
 No arbitrary HTTP proxy or path/body escape hatch will be provided.
 
 ## Layered executors instead of one tool per operation

@@ -58,7 +58,7 @@ async fn gateway_tokens_are_bound_to_verified_subject_and_calling_actor() {
             &EncodingKey::from_ed_der(key.to_pkcs8_der().unwrap().as_bytes())).unwrap()
     };
     let owner = identity("client-a", "agent-a");
-    let call = |token: Option<&str>| json!({"name":"infisical.read","arguments":{"operation_id":"projects.list","approvalToken":token}});
+    let call = |token: Option<&str>| json!({"name":"infisical_read","arguments":{"operation_id":"projects.list","approvalToken":token}});
     let first = raw_rpc(&f.router, "tools/call", call(None), Some(&owner)).await;
     let (token, id) = offer(&first);
     f.decide(
@@ -77,7 +77,7 @@ async fn gateway_tokens_are_bound_to_verified_subject_and_calling_actor() {
         let close = raw_rpc(
             &f.router,
             "tools/call",
-            json!({"name":"approval.session","arguments":{"approvalToken":token,"action":"close"}}),
+            json!({"name":"approval_session","arguments":{"approvalToken":token,"action":"close"}}),
             Some(&wrong),
         )
         .await;
@@ -162,7 +162,7 @@ async fn approval_preserves_governed_uploads_and_result_files_and_revokes_downlo
     let arguments = json!({"target":{"projectId":"project-1","environment":"prod","path":"/","name":"APP_KEY"},"secretValueFile":upload["result"]["file"]["uri"]});
     let first = f
         .rpc(
-            "infisical.write",
+            "infisical_write",
             json!({"operation_id":"secrets.create","arguments":arguments}),
         )
         .await;
@@ -171,7 +171,7 @@ async fn approval_preserves_governed_uploads_and_result_files_and_revokes_downlo
     f.decide(id, json!({"decision":"once"})).await;
     let result = f
         .rpc(
-            "infisical.write",
+            "infisical_write",
             json!({"operation_id":"secrets.create","arguments":arguments,"approvalToken":token}),
         )
         .await;
@@ -181,7 +181,7 @@ async fn approval_preserves_governed_uploads_and_result_files_and_revokes_downlo
 
     let first = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","resultDelivery":"file"}),
         )
         .await;
@@ -193,7 +193,7 @@ async fn approval_preserves_governed_uploads_and_result_files_and_revokes_downlo
     .await;
     let result = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","resultDelivery":"file","approvalToken":token}),
         )
         .await;
@@ -214,7 +214,7 @@ async fn approval_preserves_governed_uploads_and_result_files_and_revokes_downlo
     );
     let another = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","resultDelivery":"file","approvalToken":token}),
         )
         .await;
@@ -246,7 +246,7 @@ async fn consumed_once_permission_keeps_its_withdrawal_window_for_an_outstanding
     f.router = build_router(&f.settings, &f.cancellation).unwrap();
     let first = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","resultDelivery":"file"}),
         )
         .await;
@@ -254,7 +254,7 @@ async fn consumed_once_permission_keeps_its_withdrawal_window_for_an_outstanding
     f.decide(id, json!({"decision":"once"})).await;
     let result = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","resultDelivery":"file","approvalToken":token}),
         )
         .await;
@@ -499,14 +499,14 @@ fn offer(response: &Value) -> (&str, &str) {
 #[allow(clippy::too_many_lines)]
 async fn human_approval_http_rejects_approves_retries_and_manages_sessions() {
     let f = Fixture::new().await;
-    let caps = f.rpc("server.capabilities", json!({})).await;
+    let caps = f.rpc("server_capabilities", json!({})).await;
     assert_eq!(
         caps["result"]["structuredContent"]["runtime"]["humanApproval"],
         true
     );
     let first = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","arguments":{"limit":5}}),
         )
         .await;
@@ -519,7 +519,7 @@ async fn human_approval_http_rejects_approves_retries_and_manages_sessions() {
     assert_eq!(f.requests().await, 0);
     let pending = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","arguments":{"limit":5},"approvalToken":token}),
         )
         .await;
@@ -538,7 +538,7 @@ async fn human_approval_http_rejects_approves_retries_and_manages_sessions() {
     assert_eq!(f.requests().await, 0);
     let changed = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","arguments":{"limit":1},"approvalToken":token}),
         )
         .await;
@@ -549,7 +549,7 @@ async fn human_approval_http_rejects_approves_retries_and_manages_sessions() {
     assert_eq!(f.requests().await, 0);
     let approved = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","arguments":{"limit":5},"approvalToken":token}),
         )
         .await;
@@ -561,7 +561,7 @@ async fn human_approval_http_rejects_approves_retries_and_manages_sessions() {
     assert_eq!(f.requests().await, 2);
     let repeated = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","arguments":{"limit":5},"approvalToken":token}),
         )
         .await;
@@ -572,7 +572,7 @@ async fn human_approval_http_rejects_approves_retries_and_manages_sessions() {
     assert_eq!(f.requests().await, 2);
 
     let timed = f
-        .rpc("infisical.read", json!({"operation_id":"projects.list"}))
+        .rpc("infisical_read", json!({"operation_id":"projects.list"}))
         .await;
     let (token, id) = offer(&timed);
     f.decide(
@@ -581,19 +581,19 @@ async fn human_approval_http_rejects_approves_retries_and_manages_sessions() {
     )
     .await;
     for limit in [1, 5] {
-        let result = f.rpc("infisical.read", json!({"operation_id":"projects.list","arguments":{"limit":limit},"approvalToken":token})).await;
+        let result = f.rpc("infisical_read", json!({"operation_id":"projects.list","arguments":{"limit":limit},"approvalToken":token})).await;
         assert_ne!(result["result"]["isError"], true);
     }
     assert_eq!(f.requests().await, 4);
     let status = f
-        .rpc("approval.session", json!({"approvalToken":token}))
+        .rpc("approval_session", json!({"approvalToken":token}))
         .await;
     let session = &status["result"]["structuredContent"]["session"];
     assert_eq!(session["state"], "active");
     assert!(session["remainingSeconds"].as_u64().unwrap() > 0);
     let closed = f
         .rpc(
-            "approval.session",
+            "approval_session",
             json!({"action":"close","approvalToken":token}),
         )
         .await;
@@ -603,7 +603,7 @@ async fn human_approval_http_rejects_approves_retries_and_manages_sessions() {
     );
     let denied = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","approvalToken":token}),
         )
         .await;
@@ -620,7 +620,7 @@ async fn scoped_approval_is_exact_to_project_environment_and_can_be_revoked() {
     let arguments = json!({"projectId":"project-1","environment":"prod","path":"/"});
     let request = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"secrets.metadata.list","arguments":arguments}),
         )
         .await;
@@ -634,14 +634,14 @@ async fn scoped_approval_is_exact_to_project_environment_and_can_be_revoked() {
         json!({"projectId":"project-2","environment":"prod","path":"/"}),
         json!({"projectId":"project-1","environment":"dev","path":"/"}),
     ] {
-        let result = f.rpc("infisical.read", json!({"operation_id":"secrets.metadata.list","arguments":target,"approvalToken":token})).await;
+        let result = f.rpc("infisical_read", json!({"operation_id":"secrets.metadata.list","arguments":target,"approvalToken":token})).await;
         assert_eq!(
             result["result"]["structuredContent"]["approval"]["reason"],
             "scopeMismatch"
         );
     }
     assert_eq!(f.requests().await, 0);
-    let result = f.rpc("infisical.read", json!({"operation_id":"secrets.metadata.list","arguments":arguments,"approvalToken":token})).await;
+    let result = f.rpc("infisical_read", json!({"operation_id":"secrets.metadata.list","arguments":arguments,"approvalToken":token})).await;
     assert_ne!(
         result["result"]["isError"], true,
         "{}",
@@ -649,7 +649,7 @@ async fn scoped_approval_is_exact_to_project_environment_and_can_be_revoked() {
     );
     assert_eq!(f.requests().await, 2);
     f.decide(id, json!({"decision":"revoke"})).await;
-    let result = f.rpc("infisical.read", json!({"operation_id":"secrets.metadata.list","arguments":arguments,"approvalToken":token})).await;
+    let result = f.rpc("infisical_read", json!({"operation_id":"secrets.metadata.list","arguments":arguments,"approvalToken":token})).await;
     assert_eq!(
         result["result"]["structuredContent"]["approval"]["reason"],
         "revoked"
@@ -754,7 +754,7 @@ async fn human_group_access_and_same_origin_decisions_are_enforced_by_the_server
         .unwrap();
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     let first = f
-        .rpc("infisical.read", json!({"operation_id":"projects.list"}))
+        .rpc("infisical_read", json!({"operation_id":"projects.list"}))
         .await;
     let (_, id) = offer(&first);
     let route = format!("/approval/api/sessions/{id}");
@@ -802,15 +802,15 @@ async fn every_executor_is_gated_and_human_views_omit_submitted_secrets() {
     let f = Fixture::new().await;
     let target = json!({"projectId":"project-1","environment":"prod","path":"/","name":"APP_KEY"});
     for (executor, operation, arguments) in [
-        ("infisical.read", "projects.list", json!({})),
-        ("infisical.readAudited", "auditLogs.list", json!({})),
+        ("infisical_read", "projects.list", json!({})),
+        ("infisical_readAudited", "auditLogs.list", json!({})),
         (
-            "infisical.write",
+            "infisical_write",
             "secrets.create",
             json!({"target":target,"secretValue":"submitted-secret-must-stay-out-of-dashboard"}),
         ),
         (
-            "infisical.destroy",
+            "infisical_destroy",
             "secrets.delete",
             json!({"target":target,"confirm":true}),
         ),
@@ -853,7 +853,7 @@ async fn every_executor_is_gated_and_human_views_omit_submitted_secrets() {
 async fn custom_duration_is_bounded_denial_and_restart_leave_no_permission() {
     let f = Fixture::new().await;
     let request = f
-        .rpc("infisical.read", json!({"operation_id":"projects.list"}))
+        .rpc("infisical_read", json!({"operation_id":"projects.list"}))
         .await;
     let (token, id) = offer(&request);
     let context = f.context().await;
@@ -873,7 +873,7 @@ async fn custom_duration_is_bounded_denial_and_restart_leave_no_permission() {
     )
     .await;
     let status = f
-        .rpc("approval.session", json!({"approvalToken":token}))
+        .rpc("approval_session", json!({"approvalToken":token}))
         .await;
     assert_eq!(
         status["result"]["structuredContent"]["session"]["state"],
@@ -882,7 +882,7 @@ async fn custom_duration_is_bounded_denial_and_restart_leave_no_permission() {
     let restarted = build_router(&f.settings, &f.cancellation).unwrap();
     let result = rpc(
         &restarted,
-        "infisical.read",
+        "infisical_read",
         json!({"operation_id":"projects.list","approvalToken":token}),
     )
     .await;
@@ -892,13 +892,13 @@ async fn custom_duration_is_bounded_denial_and_restart_leave_no_permission() {
     );
     assert_eq!(f.requests().await, 0);
     let denied = f
-        .rpc("infisical.read", json!({"operation_id":"projects.list"}))
+        .rpc("infisical_read", json!({"operation_id":"projects.list"}))
         .await;
     let (token, id) = offer(&denied);
     f.decide(id, json!({"decision":"deny"})).await;
     let result = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","approvalToken":token}),
         )
         .await;
@@ -917,7 +917,7 @@ async fn expired_approval_blocks_new_work_and_disabled_mode_remains_compatible()
     settings.limits.max_duration = Duration::from_secs(1);
     f.router = build_router(&f.settings, &f.cancellation).unwrap();
     let request = f
-        .rpc("infisical.read", json!({"operation_id":"projects.list"}))
+        .rpc("infisical_read", json!({"operation_id":"projects.list"}))
         .await;
     let (token, id) = offer(&request);
     f.decide(
@@ -928,7 +928,7 @@ async fn expired_approval_blocks_new_work_and_disabled_mode_remains_compatible()
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let result = f
         .rpc(
-            "infisical.read",
+            "infisical_read",
             json!({"operation_id":"projects.list","approvalToken":token}),
         )
         .await;
@@ -940,11 +940,11 @@ async fn expired_approval_blocks_new_work_and_disabled_mode_remains_compatible()
     f.settings.approval = None;
     f.router = build_router(&f.settings, &f.cancellation).unwrap();
     let result = f
-        .rpc("infisical.read", json!({"operation_id":"projects.list"}))
+        .rpc("infisical_read", json!({"operation_id":"projects.list"}))
         .await;
     assert_ne!(result["result"]["isError"], true);
     assert_eq!(f.requests().await, 2);
-    let status = f.rpc("approval.session", json!({})).await;
+    let status = f.rpc("approval_session", json!({})).await;
     assert_eq!(status["result"]["structuredContent"]["enabled"], false);
 }
 

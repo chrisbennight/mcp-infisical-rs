@@ -159,21 +159,21 @@ async fn metadata_gateway_denies_reveal_and_wrong_scope_without_forwarding() {
     }});
     assert!(metadata_gateway_accepts(
         &manifest,
-        "infisical.read",
+        "infisical_read",
         &valid,
         "project-1"
     ));
     assert!(!metadata_gateway_accepts(
         &manifest,
-        "infisical.read",
+        "infisical_read",
         &valid,
         "project-2"
     ));
     for executor in [
-        "infisical.read",
-        "infisical.readAudited",
-        "infisical.write",
-        "infisical.destroy",
+        "infisical_read",
+        "infisical_readAudited",
+        "infisical_write",
+        "infisical_destroy",
         "secrets.reveal",
     ] {
         let envelope = json!({"operation_id":"secrets.reveal","arguments":{
@@ -203,7 +203,7 @@ async fn metadata_gateway_denies_reveal_and_wrong_scope_without_forwarding() {
     ] {
         assert!(!metadata_gateway_accepts(
             &manifest,
-            "infisical.read",
+            "infisical_read",
             &envelope,
             "project-1"
         ));

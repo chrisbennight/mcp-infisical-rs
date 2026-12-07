@@ -441,25 +441,25 @@ def parse_capability_states(
     expected_version: str,
 ) -> dict[str, bool]:
     if not isinstance(payload, dict):
-        raise CoverageError("server.capabilities payload must be an object")
+        raise CoverageError("server_capabilities payload must be an object")
     if payload.get("targetInfisicalVersion") != expected_version:
         raise CoverageError(
-            "server.capabilities targetInfisicalVersion does not match the coverage rules"
+            "server_capabilities targetInfisicalVersion does not match the coverage rules"
         )
     capabilities = payload.get("capabilities")
     if not isinstance(capabilities, list) or not capabilities:
-        raise CoverageError("server.capabilities must contain a non-empty capability array")
+        raise CoverageError("server_capabilities must contain a non-empty capability array")
     states: dict[str, bool] = {}
     for capability in capabilities:
         if not isinstance(capability, dict):
-            raise CoverageError("server.capabilities contains a malformed capability")
+            raise CoverageError("server_capabilities contains a malformed capability")
         name = capability.get("name")
         available = capability.get("available")
         reason = capability.get("reason")
         if not isinstance(name, str) or not name or not isinstance(available, bool):
-            raise CoverageError("server.capabilities contains a malformed capability")
+            raise CoverageError("server_capabilities contains a malformed capability")
         if name in states:
-            raise CoverageError(f"server.capabilities contains duplicate {name!r}")
+            raise CoverageError(f"server_capabilities contains duplicate {name!r}")
         if available and reason is not None:
             raise CoverageError(f"available capability {name!r} must not include a reason")
         if not available and (not isinstance(reason, str) or not reason):
@@ -478,11 +478,11 @@ def capability_states(expected_version: str) -> dict[str, bool]:
     )
     if process.returncode != 0:
         detail = process.stderr.strip() or process.stdout.strip()
-        raise CoverageError(f"execute server.capabilities registry failed: {detail}")
+        raise CoverageError(f"execute server_capabilities registry failed: {detail}")
     try:
         payload = json.loads(process.stdout)
     except json.JSONDecodeError as error:
-        raise CoverageError("server.capabilities registry returned invalid JSON") from error
+        raise CoverageError("server_capabilities registry returned invalid JSON") from error
     return parse_capability_states(payload, expected_version)
 
 
@@ -992,7 +992,7 @@ def render_summary(
             "The default command is read-only. It reconstructs the endpoint tree "
             "from a checked-in minimal Git repository whose version tag resolves "
             "to the pinned commit, and executes the same serialized registry used "
-            "by `server.capabilities`. It fails on tag or source mismatch, an "
+            "by `server_capabilities`. It fails on tag or source mismatch, an "
             "invalid snapshot, an unmapped or multiply mapped exact endpoint "
             "signature, an unknown capability ID, a disposition/capability-state "
             "mismatch, an invalid declared workflow identifier link, or "

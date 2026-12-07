@@ -4,15 +4,15 @@ Generated from the executable `operation_policy` and `server_capabilities` expor
 Run `python3 scripts/catalog_summary.py --write` to regenerate;
 catalog validation checks this file for drift.
 
-Schema revision: `2026-11-16.1`. Pinned upstream: `0.160.12`.
+Schema revision: `2026-12-06.1`. Pinned upstream: `0.160.12`.
 
 This build serves **234 operations**. The separate capability ledger has
 **169 implemented** and
 **70 unavailable** entries. Ledger entries
 describe capabilities and are not a count of callable operations.
 
-These are build facts. Check the instance's `server.capabilities` and
-`operations.describe` for its profile and delivery prerequisites. Upstream
+These are build facts. Check the instance's `server_capabilities` and
+`operations_describe` for its profile and delivery prerequisites. Upstream
 permissions and edition entitlement are not probed by these exports. See
 [task guides](tasks.md), [operation policy](operation-policy.md), and
 [API coverage](api-coverage.md) for those separate decisions.
@@ -21,10 +21,10 @@ permissions and edition entitlement are not probed by these exports. See
 
 | Executor | Operations |
 | --- | ---: |
-| `infisical.read` | 38 |
-| `infisical.readAudited` | 66 |
-| `infisical.write` | 67 |
-| `infisical.destroy` | 63 |
+| `infisical_read` | 38 |
+| `infisical_readAudited` | 66 |
+| `infisical_write` | 67 |
+| `infisical_destroy` | 63 |
 
 Audited reads, mutation classes, destructive effects, credential disclosure,
 and confirmation fields are separate policy facts. A class is not caller

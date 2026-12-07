@@ -102,7 +102,7 @@ export class HostClient {
     this.#requiresApproval = requiresApproval; this.#approvalToken = token;
   }
   static async connect(transport: Transport, validator: Validate): Promise<HostClient> {
-    const result = payload(await call(transport, { name: 'server.capabilities', arguments: {} }));
+    const result = payload(await call(transport, { name: 'server_capabilities', arguments: {} }));
     const data = result.value;
     if (result.error || data.schemaRevision !== schemaRevision || !object(data.runtime) ||
         typeof data.runtime.operationProfile !== 'string' ||
@@ -128,7 +128,7 @@ export class HostClient {
   closeApproval(): Promise<HostValue<ApprovalSessionWire>> { return this.#session('close'); }
   async #session(action: 'status' | 'close'): Promise<HostValue<ApprovalSessionWire>> {
     if (!this.#approvalToken) throw new Error('Bind an approval credential before managing its session');
-    const response = payload(await call(this.#transport, { name: 'approval.session', arguments: { action, approvalToken: this.#approvalToken.read() } }));
+    const response = payload(await call(this.#transport, { name: 'approval_session', arguments: { action, approvalToken: this.#approvalToken.read() } }));
     if (response.error || !validate(this.#validate, manifest.approvalSessionSchema, response.value) ||
         action === 'close' && (!object(response.value.session) || response.value.session.state !== 'closed')) {
       throw new Error('Approval session state could not be confirmed; inspect it before proceeding');

@@ -98,7 +98,7 @@ metadata call, transport settings, rotation, and troubleshooting.
 ### Make a first call
 
 After the client initializes the MCP connection and lists tools, call
-`infisical.read` with these arguments:
+`infisical_read` with these arguments:
 
 ```json
 {
@@ -109,14 +109,14 @@ After the client initializes the MCP connection and lists tools, call
 
 Expect `structuredContent.items` containing project metadata visible to the
 configured machine identity. An empty list can be valid. This call does not
-reveal secret values. Use `operations.list` and `operations.describe` to find
+reveal secret values. Use `operations_list` and `operations_describe` to find
 other operations and their required arguments. See
 [troubleshooting](docs/standalone.md#troubleshooting) if the call fails.
 
 ## What to expect
 
 - Discovery tools describe the operation catalog. Calls go through typed
-  executors such as `infisical.read`; operation names are not separate MCP tools.
+  executors such as `infisical_read`; operation names are not separate MCP tools.
 - Infisical enforces the machine identity's permissions. A shared bearer does
   not distinguish users. Put per-user authorization in an upstream gateway.
 - Explicit reveal operations return secret values inline unless the optional
