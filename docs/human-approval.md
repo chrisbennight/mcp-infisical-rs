@@ -101,9 +101,9 @@ outstanding downloads. It cannot admit another attempt.
 
 ## Client contract and explicit retry
 
-`server.capabilities.runtime.humanApproval` reports the enabled setting.
+`server_capabilities.runtime.humanApproval` reports the enabled setting.
 All four executors accept optional `approvalToken` alongside `operation_id`,
-`arguments`, and `resultDelivery`. Discovery and `approval.session` do not need
+`arguments`, and `resultDelivery`. Discovery and `approval_session` do not need
 human permission. A refusal is a tool result with `isError: true`, matching
 structured content and JSON text, and this shape:
 
@@ -133,7 +133,7 @@ the token refers to the existing request and does no Infisical work. After
 approval, retry explicitly with the original operation and token. Timed
 permission permits subsequent covered calls to reuse it.
 
-Call `approval.session` with `{"approvalToken":"…"}` to inspect state, mode,
+Call `approval_session` with `{"approvalToken":"…"}` to inspect state, mode,
 remaining seconds, and remaining uses. Add `"action":"close"` to withdraw the
 client's permission. Reads never extend its lifetime. Pending, denied, expired,
 revoked, closed, consumed, and unknown-session refusals have structured reasons.

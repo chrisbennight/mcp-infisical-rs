@@ -241,7 +241,7 @@ fn intent_search_can_supply_the_exact_contract_without_another_describe_call() {
     .unwrap();
     let row = &expanded["operations"][0];
     assert_eq!(row["name"], "secrets.metadata.list");
-    assert_eq!(row["executor"], "infisical.read");
+    assert_eq!(row["executor"], "infisical_read");
     let described = dispatch_operations_describe(
         &mut request(
             OPERATIONS_DESCRIBE_TOOL,
@@ -270,12 +270,12 @@ fn metadata_read_and_secret_write_preparation_use_one_smaller_discovery_reply() 
     for (name, executor, arguments) in [
         (
             "secrets.metadata.list",
-            "infisical.read",
+            "infisical_read",
             json!({"projectId":"test-project","environment":"prod","path":"/"}),
         ),
         (
             "secrets.create",
-            "infisical.write",
+            "infisical_write",
             json!({
                 "target":{"projectId":"test-project","environment":"prod","path":"/","name":"EXAMPLE"},
                 "secretValueFile":"mcp-file://infisical/example-upload",

@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::files::SecretFilePlane;
 
 /// Revision of the discovery schemas; clients must include it in cache keys.
-pub const SCHEMA_REVISION: &str = "2026-11-16.1";
+pub const SCHEMA_REVISION: &str = "2026-12-06.1";
 
 /// gateway: bearer plus identity JWT; standalone: bearer only.
 #[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
@@ -51,7 +51,7 @@ pub enum Transport {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RuntimeCapabilities {
-    /// Approval required; use approvalToken and approval.session.
+    /// Approval required; use approvalToken and `approval_session`.
     pub human_approval: bool,
     /// Enabled operation profile.
     pub operation_profile: crate::policy::OperationProfile,

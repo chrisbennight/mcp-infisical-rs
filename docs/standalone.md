@@ -52,7 +52,7 @@ only to stdout. Diagnostics go to stderr. No HTTP listener, health endpoint,
 connection bearer, gateway issuer, or JWKS URL is needed.
 
 Have the client initialize using MCP `2025-11-25`, list tools, then call
-`infisical.read` with:
+`infisical_read` with:
 
 ```json
 {
@@ -63,8 +63,8 @@ Have the client initialize using MCP `2025-11-25`, list tools, then call
 
 The result contains `structuredContent.items`, with project metadata permitted
 by the configured identity, plus a JSON text compatibility result. An empty
-list can be valid. To discover other operations, call `operations.list` and
-`operations.describe`; operation names are dispatched through their tier's
+list can be valid. To discover other operations, call `operations_list` and
+`operations_describe`; operation names are dispatched through their tier's
 executor rather than appearing individually in `tools/list`.
 
 Closing stdin ends the connection. Process termination is supported even while
@@ -126,14 +126,14 @@ file delivery to inline secrets. Use HTTP when you need this extension.
 
 `certificates.import` accepts file references only, so it requires this HTTP
 extension and is unavailable over stdio. The shared catalog still lists it;
-`operations.describe` reports `availability.requiresFileTransfer: true` and
+`operations_describe` reports `availability.requiresFileTransfer: true` and
 `availability.enabledHere: false` before execution on an instance without files.
 Secret create/update operations also accept ordinary inline inputs and work
 without the extension. Stateless HTTP means no MCP sessions; an enabled file
 extension still keeps temporary, instance-local transfer state.
 
-Use `server.info` to identify the active transport, HTTP profile where applicable,
-build version, and discovery schema revision. `server.capabilities.runtime`
+Use `server_info` to identify the active transport, HTTP profile where applicable,
+build version, and discovery schema revision. `server_capabilities.runtime`
 reports effective ingress and upstream limits, supported secret and whole-result
 delivery modes, and the configured file expiry and staging ceiling. It omits
 credentials, routing addresses, and limits that the transport does not enforce.

@@ -40,13 +40,13 @@ generation.
 The [generated coverage matrix](api-coverage.md) pins that inventory to source
 commit `0a9dd1005f9d088c88b639760da3544fafd11388` and maps each endpoint document
 to an implemented, edition-gated, intentionally omitted, superseded, or
-deprecated disposition backed by a `server.capabilities` identifier. Coverage
+deprecated disposition backed by a `server_capabilities` identifier. Coverage
 decisions enumerate the exact document, method, and route; refresh also requires
 the tagged upstream checkout to have a clean working tree. Normal CI reconstructs
 the documentation subtree from a minimal checked-in Git repository, verifies
 that its version tag resolves to the pinned upstream commit, and obtains
 capability states by executing the same serialized registry returned by the
-`server.capabilities` MCP tool.
+`server_capabilities` MCP tool.
 
 The pinned generic `GET /api/v1/app-connections`,
 `GET /api/v1/secret-syncs`, and `GET /api/v2/secret-rotations` routes accept
@@ -355,7 +355,7 @@ and the official [Kubernetes Auth guidance](https://infisical.com/docs/documenta
 
 The remaining pinned provider and federated identity routers—AWS IAM, GCP,
 Azure, OIDC, JWT, LDAP, OCI, Alibaba Cloud, TLS Certificate, and SPIFFE—are
-deliberately not implemented. `server.capabilities` records each family as
+deliberately not implemented. `server_capabilities` records each family as
 unavailable so callers do not infer support from Infisical's upstream API or
 attempt to reach it through an untyped escape hatch.
 

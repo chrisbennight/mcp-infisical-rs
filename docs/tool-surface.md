@@ -2,8 +2,10 @@
 
 ## Catalog rules
 
-Tool names use `resource.action`. Each tool has a narrow typed input, typed
-output, title, field-level descriptions, corrective errors, and annotations.
+Published tool names use only letters, digits, and underscores (for example
+`infisical_read`); operation names use `resource.action`. Each tool has a
+narrow typed input, typed output, title, field-level descriptions, corrective
+errors, and annotations.
 There is no tool that accepts an arbitrary HTTP method, URL, or JSON body.
 
 Collections are paginated and bounded. Writes use the upstream API's exact
@@ -28,7 +30,7 @@ The catalog will cover these resource workflows:
 - secret scanning, integrations, webhooks, and audit events
 
 Provider-specific app connection, sync, and rotation mutation models are
-represented as tagged Rust variants. `types.describe` returns each implemented
+represented as tagged Rust variants. `types_describe` returns each implemented
 variant's exact configuration schema and constraints on demand, and CRUD tools
 reject unknown or mixed fields. Inventory returns a closed provider tag plus
 common value-free metadata. The implemented `githubAppConnectionInput`,
@@ -39,12 +41,12 @@ credential-rotation parameter and secret-mapping contract.
 
 ## Published catalog
 
-A client sees ten tools. Five provide local discovery: `server.info`,
-`server.capabilities`, `operations.list`, `operations.describe`, and
-`types.describe`. The local `approval.session` control reports remaining human
+A client sees ten tools. Five provide local discovery: `server_info`,
+`server_capabilities`, `operations_list`, `operations_describe`, and
+`types_describe`. The local `approval_session` control reports remaining human
 permission or closes it without contacting Infisical. Four executors serve the operation tiers:
-`infisical.read`, `infisical.readAudited`, `infisical.write`, and
-`infisical.destroy`.
+`infisical_read`, `infisical_readAudited`, `infisical_write`, and
+`infisical_destroy`.
 
 Publishing every operation separately is what the executors replace. Each
 operation carries a typed input and output schema, and the whole set is charged
@@ -52,7 +54,7 @@ against a caller's context before its first message even though any one turn
 uses one or two of them.
 
 An executor takes an `operation_id` and that operation's own `arguments`.
-`operations.list` gives names, executors, and purposes; `operations.describe`
+`operations_list` gives names, executors, and purposes; `operations_describe`
 returns one operation's input and output schema on demand. Names are discovered
 there rather than repeated in every connection's initial catalog. Dispatch
 rejects unknown names and wrong-tier calls before contacting Infisical.
@@ -61,7 +63,7 @@ When [human approval](human-approval.md) is enabled, every executor additionally
 requires `approvalToken`. An initial unapproved call returns a structured
 `approvalRequired` rejection, public approval URL, and inactive token before
 Infisical work. The human approves separately; the client explicitly retries
-with that token. `approval.session` accepts `approvalToken` and optional
+with that token. `approval_session` accepts `approvalToken` and optional
 `action: "status" | "close"`; it remains available while approval is pending.
 Tokens supplement the existing authentication, operation profile, and confirmations.
 
@@ -71,7 +73,7 @@ Supplying multiple spellings fails before authentication or submission.
 Published schemas show the canonical fields, and nested operation inputs keep
 their own field names.
 
-Discovery defaults to ten brief results. `operations.list` accepts a `query`
+Discovery defaults to ten brief results. `operations_list` accepts a `query`
 such as `rotate database password`, an exact `namePrefix`, and a `tier`.
 Search is local and deterministic: every query word must match the operation
 name, description, or a reviewed alias. Results rank name matches ahead of alias
@@ -85,12 +87,12 @@ for complete descriptions. Prefixes are limited to 64 characters and intent
 queries to 128 characters; handlers enforce these bounds. Set
 `includeInputSchema: true` to receive each selected operation's exact input
 schema in the discovery reply. The default omits schemas for compact discovery.
-Use `operations.describe` with `includeOutputSchema: false` for an input-only
+Use `operations_describe` with `includeOutputSchema: false` for an input-only
 schema or to inspect execution and deployment details.
 
 ### Collection cost and projections
 
-`operations.describe.pagination` identifies each resource list's upstream cost:
+`operations_describe.pagination` identifies each resource list's upstream cost:
 
 | Value | What a page does | Effect of a smaller `limit` |
 | --- | --- | --- |
@@ -101,7 +103,7 @@ schema or to inspect execution and deployment details.
 Offset pages are separate reads of mutable collections, not a stable snapshot.
 Use each returned continuation until it is absent or null, and allow for records
 moving between pages if the upstream collection changes. The effective upstream
-response-byte ceiling is reported by `server.capabilities.runtime.limits` and
+response-byte ceiling is reported by `server_capabilities.runtime.limits` and
 applies before local slicing or projection. No cross-caller inventory cache is
 introduced.
 
@@ -127,10 +129,10 @@ to the pinned API; the server does not send invented pagination parameters.
 
 ### Runtime capabilities
 
-`server.info` reports the active transport, HTTP authentication profile, build
-version, and schema revision. `server.capabilities` keeps the compiled capability
+`server_info` reports the active transport, HTTP authentication profile, build
+version, and schema revision. `server_capabilities` keeps the compiled capability
 catalog separate from `runtime`, which reports this instance's limits and delivery
-support. `operations.describe.availability` identifies mandatory file-transfer
+support. `operations_describe.availability` identifies mandatory file-transfer
 requirements and whether this deployment satisfies them. None of these local
 tools probes upstream permissions or license entitlements. Cache schemas by build
 version and schema revision; do not cache deployment readiness across instances.
@@ -299,7 +301,7 @@ provider configuration, sync options, secret mappings, generated credentials,
 job IDs, and provider status messages are consumed or ignored without entering
 the typed MCP result.
 These three inventory operations are audited reads reached through
-`infisical.readAudited`, which the manifest classifies high risk and
+`infisical_readAudited`, which the manifest classifies high risk and
 PII-bearing. Each invocation creates an Infisical audit event and exposes
 privileged automation topology, even though the projected records are
 value-free.
@@ -357,7 +359,7 @@ once. Generated credential reveal requires `confirmReveal: true`, returns one
 or two typed username/password pairs with a validated active index, and is the
 only SQL rotation result that contains credential values.
 
-`server.capabilities` reports GitHub connection administration, GitHub sync
+`server_capabilities` reports GitHub connection administration, GitHub sync
 administration, GitHub credential rotation, and GitHub manual sync available.
 GitHub import is unavailable because the pinned provider declares
 `canImportSecrets: false`. The pinned
@@ -965,9 +967,9 @@ coordinate contradicts the request.
 Infisical creates a `view-audit-logs` event whenever offset zero is requested.
 The tool therefore advertises `readOnlyHint: false`, `idempotentHint: false`,
 and `destructiveHint: false`; the behavior is documented rather than hidden
-behind an inaccurate read-only annotation. `server.capabilities` reports
+behind an inaccurate read-only annotation. `server_capabilities` reports
 `auditLogs.read` available. This PII-bearing, externally observable operation is
-reached through `infisical.readAudited`, which the manifest classifies high
+reached through `infisical_readAudited`, which the manifest classifies high
 risk. Its upstream GET is attempted
 only once and is never automatically replayed after authentication rejection.
 
@@ -1046,7 +1048,7 @@ touched; owned-resource cleanup failure is returned rather than hidden. Because
 lease creation executes the configured privileged SQL, it advertises
 `destructiveHint: true`.
 
-`server.capabilities` reports configuration/lease reads, provider-neutral
+`server_capabilities` reports configuration/lease reads, provider-neutral
 settings updates, SQL-database creation, configuration deletion, SQL lease
 creation, lease renewal, and lease revocation available. Provider-input
 replacement is unavailable for every provider family; creation and credential
@@ -1079,7 +1081,7 @@ argument failures with `isError: true`. Both `structuredContent.error` and the
 matching JSON text carry `category`, `operation`, `effect`, `recovery`, and
 `correction`. A safe `fieldPath`, validated `requestId`, and bounded
 `retryAfterSeconds` appear when available. Inspect the error before interpreting
-the operation's success schema. `types.describe` accepts `executionError` for
+the operation's success schema. `types_describe` accepts `executionError` for
 the error object's schema.
 
 `recovery` distinguishes correcting arguments, waiting, inspecting configuration,
@@ -1171,7 +1173,7 @@ protection, and is marked destructive because Infisical also revokes the
 identity's authentication tokens.
 
 The pinned core organization read and administration routes accept user JWTs,
-not Universal Auth identity tokens. `server.capabilities` reports
+not Universal Auth identity tokens. `server_capabilities` reports
 `organizations.read` and `organizations.admin` unavailable instead of routing
 around the dedicated Machine Identity boundary.
 
@@ -1204,7 +1206,7 @@ role state.
 Temporary membership roles cannot be created or scheduled through a generic
 string boundary. Confirmed complete role replacement can remove an omitted
 temporary assignment.
-`server.capabilities` reports `projectMemberships.temporaryRoles.update`
+`server_capabilities` reports `projectMemberships.temporaryRoles.update`
 unavailable until relative durations and start timestamps have a bounded,
 validated representation. Permanent custom-role assignment is supported by
 slug, and the role discovery tools provide the stable slugs needed for that
@@ -1226,7 +1228,7 @@ description, and a derived `builtIn` marker instead. Custom role definitions
 remain discoverable without exposing a generic permission or route passthrough.
 
 Custom project- and organization-role creation and update require Infisical's
-RBAC plan feature. `server.capabilities` reports `projectRoles.admin` and
+RBAC plan feature. `server_capabilities` reports `projectRoles.admin` and
 `organizationRoles.admin` unavailable. The server does not offer deletion as
 an isolated partial administration path when it cannot safely provide the
 complete role lifecycle.
@@ -1250,7 +1252,7 @@ the nullable `joinedGroupAt` timestamp preserves the assignment state rather
 than presenting every organization project as a membership.
 
 Group creation, update, and deletion require Infisical's Groups plan feature.
-`server.capabilities` therefore reports `groups.admin` unavailable. Project
+`server_capabilities` therefore reports `groups.admin` unavailable. Project
 group-membership administration is also unavailable because a useful complete
 lifecycle depends on that plan-gated group administration, and this build does
 not implement temporary role scheduling. The read capabilities remain explicit
@@ -1429,7 +1431,7 @@ at a retry. Without the plane, `resultDelivery: "file"` is refused before any
 upstream call. Tool errors are always returned inline.
 
 The pinned `v0.160.12` secret-version listing route accepts user JWTs but not
-Universal Auth identity tokens. `server.capabilities` therefore reports version
+Universal Auth identity tokens. `server_capabilities` therefore reports version
 history as unavailable for this deployment instead of routing around the
 Machine Identity boundary. Version mutations remain out of scope until
 Infisical exposes a compatible authenticated contract.
@@ -1480,18 +1482,18 @@ an entry is missing, duplicated, reordered, assigned the reserved `medium`
 class, or given side-effect, risk, or PII metadata that contradicts the reviewed
 rules below.
 
-- local discovery — `server.info`, `server.capabilities`, `operations.list`,
-  `operations.describe`, `types.describe`: `risk: low`, `side_effects: false`,
+- local discovery — `server_info`, `server_capabilities`, `operations_list`,
+  `operations_describe`, `types_describe`: `risk: low`, `side_effects: false`,
   `pii: false`. They contact nothing and return build metadata, capability
   descriptions, or schemas.
-- the four executors — `infisical.read`, `infisical.readAudited`,
-  `infisical.write`, `infisical.destroy`: `risk: high`, `pii: true`.
+- the four executors — `infisical_read`, `infisical_readAudited`,
+  `infisical_write`, `infisical_destroy`: `risk: high`, `pii: true`.
   `side_effects` follows the read-only annotation, so it is false only for
-  `infisical.read`.
+  `infisical_read`.
 
 The executors are classified this way because the gateway authorizes on the tool
 name and cannot see which operation a request carries. An executor is therefore
-classified for the most sensitive thing it can reach: `infisical.read` serves
+classified for the most sensitive thing it can reach: `infisical_read` serves
 both `projects.list` and `secrets.reveal`, so it takes the classification of the
 reveal.
 
@@ -1526,6 +1528,6 @@ read-only capability; unknown capability IDs; disposition/capability-state
 mismatches; dirty tagged source checkouts; and hand-edited generated output.
 The normal gate reconstructs the documentation subtree from a minimal Git
 repository, verifies its version tag resolves to the pinned upstream commit, and
-executes the registry serialized by `server.capabilities`. Refreshing the
+executes the registry serialized by `server_capabilities`. Refreshing the
 snapshot therefore cannot silently add or change an upstream endpoint,
 capability, or provider family outside the MCP product contract.

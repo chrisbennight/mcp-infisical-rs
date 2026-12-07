@@ -7,43 +7,43 @@ session:
   isolation: per_call
   scope: per_principal
 tools:
-  - name: server.info
+  - name: server_info
     risk: low
     side_effects: false
     pii: false
-  - name: server.capabilities
+  - name: server_capabilities
     risk: low
     side_effects: false
     pii: false
-  - name: operations.list
+  - name: operations_list
     risk: low
     side_effects: false
     pii: false
-  - name: operations.describe
+  - name: operations_describe
     risk: low
     side_effects: false
     pii: false
-  - name: types.describe
+  - name: types_describe
     risk: low
     side_effects: false
     pii: false
-  - name: infisical.read
+  - name: infisical_read
     risk: high
     side_effects: false
     pii: true
-  - name: infisical.readAudited
-    risk: high
-    side_effects: true
-    pii: true
-  - name: infisical.write
+  - name: infisical_readAudited
     risk: high
     side_effects: true
     pii: true
-  - name: infisical.destroy
+  - name: infisical_write
     risk: high
     side_effects: true
     pii: true
-  - name: approval.session
+  - name: infisical_destroy
+    risk: high
+    side_effects: true
+    pii: true
+  - name: approval_session
     risk: low
     side_effects: true
     pii: true

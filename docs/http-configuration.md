@@ -147,7 +147,7 @@ references.
 ### Transfer lifetime and uncertain receipt
 
 Before an operation that can issue a credential once, inspect
-the `runtime.delivery.fileTransfer` field from `server.capabilities` and the
+the `runtime.delivery.fileTransfer` field from `server_capabilities` and the
 operation's delivery schema.
 The capability reports this server's extension identifier and version, effective
 expiry, instance locality, and restart loss. It does not assert that the client

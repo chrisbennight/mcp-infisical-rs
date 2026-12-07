@@ -29,7 +29,7 @@ The five local discovery tools contact nothing and return build metadata,
 capability descriptions, or schemas, so they are low risk and carry no personal
 data. The four executors are high risk and marked for personal data.
 
-The `approval.session` tool is low risk, has side effects because it can close
+The `approval_session` tool is low risk, has side effects because it can close
 permission, and is marked for personal data. Its scope is the authenticated
 owner and the supplied approval token. Include this explicit manifest entry
 when refreshing the served catalog.
@@ -48,13 +48,13 @@ mutation retry or substitute a gateway-wide approval token.
 Each call still requires the service bearer and signed caller identity.
 Approval belongs to the verified issuer, subject, and calling actor. Preserve
 those identities across retries; another caller cannot borrow permission or
-close the session. Permit authenticated discovery and `approval.session` while
+close the session. Permit authenticated discovery and `approval_session` while
 work is pending. A compatible gateway needs no custom approval HTTP header,
 elicitation support, or persistent MCP transport session.
 
 That is coarser than it was. The gateway authorizes on the tool name, and an
 executor carries every operation of its tier, so the gateway can no longer tell
-`projects.list` from `secrets.reveal` — both arrive as `infisical.read`. Each
+`projects.list` from `secrets.reveal` — both arrive as `infisical_read`. Each
 executor is therefore classified for the most sensitive thing it can reach,
 which never under-classifies a request but does mean a principal permitted to
 read at all is permitted to reveal. This changes no access here, because the

@@ -151,15 +151,15 @@ use serde_json::{Map, Value};
 use crate::runtime::{RuntimeCapabilities, RuntimeSettings, SCHEMA_REVISION, Transport};
 use crate::{MCP_PROTOCOL_VERSION, MCP_SERVER_NAME};
 
-pub(crate) const SERVER_INFO_TOOL: &str = "server.info";
-pub(crate) const SERVER_CAPABILITIES_TOOL: &str = "server.capabilities";
-pub(crate) const TYPES_DESCRIBE_TOOL: &str = "types.describe";
-pub(crate) const OPERATIONS_LIST_TOOL: &str = "operations.list";
-pub(crate) const OPERATIONS_DESCRIBE_TOOL: &str = "operations.describe";
-pub(crate) const INFISICAL_READ_TOOL: &str = "infisical.read";
-pub(crate) const INFISICAL_READ_AUDITED_TOOL: &str = "infisical.readAudited";
-pub(crate) const INFISICAL_WRITE_TOOL: &str = "infisical.write";
-pub(crate) const INFISICAL_DESTROY_TOOL: &str = "infisical.destroy";
+pub(crate) const SERVER_INFO_TOOL: &str = "server_info";
+pub(crate) const SERVER_CAPABILITIES_TOOL: &str = "server_capabilities";
+pub(crate) const TYPES_DESCRIBE_TOOL: &str = "types_describe";
+pub(crate) const OPERATIONS_LIST_TOOL: &str = "operations_list";
+pub(crate) const OPERATIONS_DESCRIBE_TOOL: &str = "operations_describe";
+pub(crate) const INFISICAL_READ_TOOL: &str = "infisical_read";
+pub(crate) const INFISICAL_READ_AUDITED_TOOL: &str = "infisical_readAudited";
+pub(crate) const INFISICAL_WRITE_TOOL: &str = "infisical_write";
+pub(crate) const INFISICAL_DESTROY_TOOL: &str = "infisical_destroy";
 pub(crate) const AUDIT_LOGS_LIST_TOOL: &str = "auditLogs.list";
 pub(crate) const APP_CONNECTIONS_LIST_TOOL: &str = "appConnections.list";
 pub(crate) const GITHUB_APP_CONNECTION_GET_TOOL: &str = "appConnections.github.get";
@@ -8993,7 +8993,7 @@ fn secret_file_input_schema() -> schemars::Schema {
 
 /// Minimal upload annotation used by the generic write executor schema.
 ///
-/// `operations.describe` publishes each operation's complete field schema. The
+/// `operations_describe` publishes each operation's complete field schema. The
 /// executor only needs to expose the annotations that a file-aware intermediary
 /// evaluates before it can populate the otherwise open `arguments` object.
 fn secret_file_annotation_schema() -> schemars::Schema {
@@ -9346,14 +9346,14 @@ struct EnvironmentsListOutput {
 /// The typed operations are not published individually. Their schemas are
 /// charged against a caller's context before its first message, and the whole
 /// set is larger than the window most callers have, while any one turn uses one
-/// or two of them. Callers discover names through `operations.list` and fetch
-/// one schema through `operations.describe` before using its executor.
+/// or two of them. Callers discover names through `operations_list` and fetch
+/// one schema through `operations_describe` before using its executor.
 pub(crate) fn catalog() -> ListToolsResult {
     let mut tools = vec![
         read_tool::<EmptyInput, ServerInfoOutput>(
             SERVER_INFO_TOOL,
             "Report build, schema revision, MCP protocol, and active transport locally. \
-             Use server.capabilities for deployment limits and compiled support.",
+             Use server_capabilities for deployment limits and compiled support.",
             false,
         )
         .materialize(),
@@ -9367,7 +9367,7 @@ pub(crate) fn catalog() -> ListToolsResult {
         read_tool::<OperationsListInput, OperationsListOutput>(
             OPERATIONS_LIST_TOOL,
             "Find operations by intent, tier, or prefix. Set includeInputSchema true for usable \
-             arguments in this reply; otherwise use operations.describe. Keep filters with nextOffset.",
+             arguments in this reply; otherwise use operations_describe. Keep filters with nextOffset.",
             false,
         )
         .materialize(),
@@ -9381,7 +9381,7 @@ pub(crate) fn catalog() -> ListToolsResult {
         read_tool::<TypeDescribeInput, TypeDescribeOutput>(
             TYPES_DESCRIBE_TOOL,
             "Get a resource's data model, such as a project, a secret's metadata, or a dynamic secret. \
-             Use operations.describe for a call's arguments and result.",
+             Use operations_describe for a call's arguments and result.",
             false,
         )
         .materialize(),
@@ -9389,7 +9389,7 @@ pub(crate) fn catalog() -> ListToolsResult {
     tools.extend(executor_tools());
     tools.push(
         Tool::new(
-            "approval.session",
+            "approval_session",
             "Inspect or close human approval. Keep approvalToken private.",
             Arc::new(schema_object::<crate::approval::SessionInput>()),
         )
@@ -9425,7 +9425,7 @@ pub(crate) fn tool_tier(name: &str) -> Option<ToolTier> {
 
 /// The typed operations an executor can reach, with their tiers.
 ///
-/// These are served by dispatch and described by `operations.describe`, but are
+/// These are served by dispatch and described by `operations_describe`, but are
 /// no longer listed as individual tools.
 #[cfg(test)]
 pub(crate) fn operations() -> Vec<TieredTool> {
@@ -10804,7 +10804,7 @@ impl ToolTier {
     }
 }
 
-/// Tier an `operations.list` caller can filter by.
+/// Tier an `operations_list` caller can filter by.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 enum OperationTierFilter {
@@ -10890,7 +10890,7 @@ struct OperationsListOutput {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OperationsDescribeInput {
-    /// Name from operations.list.
+    /// Name from `operations_list`.
     #[schemars(length(min = 3, max = 128))]
     #[serde(
         rename = "operation_id",
@@ -10957,7 +10957,7 @@ struct ExecuteInput {
     )]
     #[schemars(with = "Option<String>", length(min = 43, max = 43))]
     approval_token: Option<crate::approval::ApprovalToken>,
-    /// Name from operations.list.
+    /// Name from `operations_list`.
     #[schemars(length(min = 3, max = 128))]
     #[serde(
         rename = "operation_id",
@@ -11141,22 +11141,22 @@ const fn executor_description(tier: ToolTier) -> &'static str {
     match tier {
         ToolTier::Read => {
             "Run a repeatable read. Example: {\"operation_id\":\"projects.list\",\"arguments\":{\"limit\":20}}. \
-             Discover arguments with operations.describe. Safe to repeat after transport failure."
+             Discover arguments with operations_describe. Safe to repeat after transport failure."
         }
         ToolTier::ReadAudited => {
             "Read that Infisical records as access. Example: {\"operation_id\":\"auditLogs.list\",\"arguments\":{}}. \
-             Sent once and never replayed; repeating records another access. Discover arguments with operations.describe."
+             Sent once and never replayed; repeating records another access. Discover arguments with operations_describe."
         }
         ToolTier::Write => {
             "Change resources; sent once, never replayed. \
              Example: {\"operation_id\":\"projects.create\",\"arguments\":{\"name\":\"Example\"}}. \
-             Discover arguments and confirmations with operations.describe. \
-             Inspect state after failure. Delete/revoke with infisical.destroy."
+             Discover arguments and confirmations with operations_describe. \
+             Inspect state after failure. Delete/revoke with infisical_destroy."
         }
         ToolTier::Destroy => {
             "Run a destructive operation; sent once, never replayed. Reconcile failures. \
              Example: {\"operation_id\":\"projects.delete\",\"arguments\":{\"projectId\":\"project-1\",\"confirm\":true}}. \
-             Use operations.describe. Confirmation required except for \
+             Use operations_describe. Confirmation required except for \
              dynamicSecretLeases.create; some writes need it. \
              environments.delete is a soft delete undone by environments.restore."
         }
@@ -11215,7 +11215,7 @@ fn executor_input_schema(tier: ToolTier) -> Map<String, Value> {
     let mut schema = schema_object::<ExecuteInput>();
 
     // A file-aware intermediary evaluates this published schema, not the per-operation
-    // schemas behind operations.describe, so the file-input annotation must live here:
+    // schemas behind operations_describe, so the file-input annotation must live here:
     // write-tier arguments may carry the supported upload fields, and operations
     // that do not accept them reject those fields before any upstream call.
     if tier == ToolTier::Write {
@@ -11679,10 +11679,10 @@ pub(crate) async fn dispatch_with_approval(
         >());
     }
 
-    if params.name == "approval.session" {
+    if params.name == "approval_session" {
         let input = parse_arguments::<crate::approval::SessionInput>(
             &mut params,
-            "approval.session arguments do not match its schema",
+            "approval_session arguments do not match its schema",
         )?;
         return structured(match approval {
             Some(context) => context
@@ -11760,7 +11760,7 @@ fn is_published_tool(name: &str) -> bool {
 /// derived one and cannot carry anything back.
 fn unknown_operation() -> McpError {
     McpError::invalid_params(
-        "The requested operation is not one this server provides. Call operations.list to see \
+        "The requested operation is not one this server provides. Call operations_list to see \
          the names this server serves; it accepts a name prefix such as \
          {\"namePrefix\": \"secrets.\"} to narrow the result.",
         None,
@@ -11840,7 +11840,7 @@ async fn dispatch_executor(
         let mut effective = Value::Object(effective);
         if !validator.is_valid(&effective["arguments"]) {
             return Err(McpError::invalid_params(
-                "Arguments do not match the operation schema. Use operations.describe to correct the request.",
+                "Arguments do not match the operation schema. Use operations_describe to correct the request.",
                 None,
             ));
         }
@@ -12277,7 +12277,7 @@ fn dispatch_operations_list_for_profile(
 ) -> Result<CallToolResult, McpError> {
     let input = parse_arguments::<OperationsListInput>(
         params,
-        "operations.list arguments do not match the declared schema",
+        "operations_list arguments do not match the declared schema",
     )?;
     if input
         .name_prefix
@@ -12374,7 +12374,7 @@ fn dispatch_operations_describe_for_profile(
 ) -> Result<CallToolResult, McpError> {
     let input = parse_arguments::<OperationsDescribeInput>(
         params,
-        "operations.describe arguments do not match the declared schema",
+        "operations_describe arguments do not match the declared schema",
     )?;
     if !(3..=128).contains(&input.operation.chars().count()) {
         return Err(McpError::invalid_params(
@@ -12427,7 +12427,7 @@ fn dispatch_local(
     runtime.operation_profile = profile;
     match params.name.as_ref() {
         SERVER_INFO_TOOL => {
-            parse_arguments::<EmptyInput>(params, "server.info does not accept arguments")?;
+            parse_arguments::<EmptyInput>(params, "server_info does not accept arguments")?;
             structured(ServerInfoOutput {
                 name: MCP_SERVER_NAME,
                 version: env!("CARGO_PKG_VERSION"),
@@ -12442,7 +12442,7 @@ fn dispatch_local(
             dispatch_operations_describe_for_profile(params, files_enabled, profile)
         }
         SERVER_CAPABILITIES_TOOL => {
-            parse_arguments::<EmptyInput>(params, "server.capabilities does not accept arguments")?;
+            parse_arguments::<EmptyInput>(params, "server_capabilities does not accept arguments")?;
             let mut output = capabilities();
             output.runtime = Some(runtime);
             structured(output)
@@ -12450,7 +12450,7 @@ fn dispatch_local(
         TYPES_DESCRIBE_TOOL => {
             let input = parse_arguments::<TypeDescribeInput>(
                 params,
-                "types.describe arguments do not match the declared schema",
+                "types_describe arguments do not match the declared schema",
             )?;
             let schema = match input.type_name {
                 TypeName::ExecutionError => {
@@ -17321,7 +17321,7 @@ mod schema_portability_tests {
             &operation_description,
             &serde_json::json!({
                 "name": "projects.list",
-                "executor": "infisical.read",
+                "executor": "infisical_read",
                 "tier": "read",
                 "description": "List projects",
                 "availability": {
@@ -26127,7 +26127,7 @@ mod tests {
             assert!(is_ssh_tool(name), "{name}");
         }
         for name in [
-            "server.info",
+            "server_info",
             "certificateAuthorities.list",
             "codeSigners.list",
             "sshCertificateAuthorities.sign",
@@ -26875,7 +26875,7 @@ mod tests {
             &client,
             None,
             request(
-                "infisical.write",
+                "infisical_write",
                 &json!({
                     "operation": "secrets.create",
                     "arguments": {
@@ -26916,7 +26916,7 @@ mod tests {
             &client,
             Some(&plane),
             request(
-                "infisical.write",
+                "infisical_write",
                 &json!({
                     "operation": "identityTokenAuth.tokens.create",
                     "arguments": {"identityId": "identity-1", "delivery": "reference"}
@@ -26997,7 +26997,7 @@ mod tests {
             &client,
             Some(&plane),
             request(
-                "infisical.read",
+                "infisical_read",
                 &json!({
                     "operation": "secrets.reveal",
                     "arguments": { "target": reveal_target() }
@@ -27038,7 +27038,7 @@ mod tests {
             &client,
             Some(&plane),
             request(
-                "infisical.read",
+                "infisical_read",
                 &json!({
                     "operation": "secrets.reveal",
                     "arguments": {
@@ -27068,7 +27068,7 @@ mod tests {
             &client,
             None,
             request(
-                "infisical.read",
+                "infisical_read",
                 &json!({
                     "operation": "secrets.reveal",
                     "arguments": {
@@ -27118,7 +27118,7 @@ mod tests {
         let executor = catalog
             .tools
             .iter()
-            .find(|tool| tool.name == "infisical.write")
+            .find(|tool| tool.name == "infisical_write")
             .expect("the write executor is published");
         let schema = Value::Object((*executor.input_schema).clone());
         for field in [
@@ -27139,9 +27139,9 @@ mod tests {
             "a file-aware intermediary evaluates referenced annotations in the executor schema"
         );
         for name in [
-            "infisical.read",
-            "infisical.readAudited",
-            "infisical.destroy",
+            "infisical_read",
+            "infisical_readAudited",
+            "infisical_destroy",
         ] {
             let other = catalog
                 .tools
@@ -27212,7 +27212,7 @@ mod tests {
             &client,
             Some(&plane),
             request(
-                "infisical.read",
+                "infisical_read",
                 &json!({
                     "operation": "projects.list",
                     "arguments": { "limit": 5 },
@@ -27246,7 +27246,7 @@ mod tests {
             &client,
             None,
             request(
-                "infisical.read",
+                "infisical_read",
                 &json!({
                     "operation": "projects.list",
                     "arguments": {},
@@ -27347,7 +27347,7 @@ mod tests {
             &client,
             Some(&plane),
             request(
-                "infisical.write",
+                "infisical_write",
                 &json!({
                     "operation": "secrets.create",
                     "arguments": {
@@ -27386,7 +27386,7 @@ mod tests {
                 &client,
                 Some(&plane),
                 request(
-                    "infisical.write",
+                    "infisical_write",
                     &json!({ "operation": "secrets.create", "arguments": arguments }),
                 ),
             )
@@ -27409,7 +27409,7 @@ mod tests {
             &client,
             None,
             request(
-                "infisical.write",
+                "infisical_write",
                 &json!({
                     "operation": "secrets.create",
                     "arguments": {
@@ -27439,7 +27439,7 @@ mod tests {
             &client,
             Some(&plane),
             request(
-                "infisical.write",
+                "infisical_write",
                 &json!({
                     "operation": "secrets.create",
                     "arguments": { "target": reveal_target(), "secretValueFile": uri }
@@ -27502,7 +27502,7 @@ mod tests {
             &client,
             None,
             request(
-                "infisical.read",
+                "infisical_read",
                 &json!({ "operation": "secrets.delete", "arguments": {} }),
             ),
         )
@@ -27511,7 +27511,7 @@ mod tests {
 
         assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS);
         assert!(
-            error.message.contains("infisical.destroy"),
+            error.message.contains("infisical_destroy"),
             "the refusal must name the executor that does serve it: {}",
             error.message
         );
@@ -27658,14 +27658,14 @@ mod tests {
             &client,
             None,
             request(
-                "infisical.read",
+                "infisical_read",
                 &json!({ "operation": "secrets.delete", "arguments": {} }),
             ),
         )
         .await
         .unwrap_err();
         assert!(
-            wrong_tier.message.contains("infisical.destroy"),
+            wrong_tier.message.contains("infisical_destroy"),
             "a tier mismatch must name the executor that serves it: {}",
             wrong_tier.message
         );
@@ -27674,7 +27674,7 @@ mod tests {
         assert!(
             wrong_tier
                 .message
-                .contains("Resend this request to infisical.destroy"),
+                .contains("Resend this request to infisical_destroy"),
             "a tier mismatch must say to resend the request there: {}",
             wrong_tier.message
         );
@@ -27693,7 +27693,7 @@ mod tests {
             &client,
             None,
             request(
-                "infisical.read",
+                "infisical_read",
                 &json!({
                     "operation": "secrets.delete",
                     "arguments": { "secretValue": "refusal-echo-canary" }
@@ -27726,7 +27726,7 @@ mod tests {
                 &client,
                 None,
                 request(
-                    "infisical.read",
+                    "infisical_read",
                     &json!({ "operation": operation, "arguments": {} }),
                 ),
             )
@@ -27737,7 +27737,7 @@ mod tests {
 
         let first = &refusals[0];
         assert!(
-            first.contains("operations.list"),
+            first.contains("operations_list"),
             "a refusal must say how to find a real name: {first}"
         );
         for refusal in &refusals {
@@ -27938,7 +27938,7 @@ mod tests {
                 &client,
                 None,
                 request(
-                    "infisical.read",
+                    "infisical_read",
                     &json!({
                         "operation_id":"projects.list", "arguments":arguments
                     }),
@@ -27982,7 +27982,7 @@ mod tests {
             &client,
             None,
             request(
-                "infisical.read",
+                "infisical_read",
                 &json!({ "operation": "projects.list", "arguments": { "limit": 100, "includeDetails": true } }),
             ),
         )
@@ -28012,7 +28012,7 @@ mod tests {
         );
     }
 
-    /// Every resource the `types.describe` description offers as an example
+    /// Every resource the `types_describe` description offers as an example
     /// must be one the tool actually accepts.
     ///
     /// The description is the only guidance a model gets while choosing what to
@@ -28027,7 +28027,7 @@ mod tests {
             .iter()
             .find(|tool| tool.name == TYPES_DESCRIBE_TOOL)
             .and_then(|tool| tool.description.clone())
-            .expect("types.describe is published with a description");
+            .expect("types_describe is published with a description");
 
         // The examples the description offers, as the caller would send them.
         for offered in ["project", "secretMetadata", "dynamicSecret"] {

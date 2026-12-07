@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DESTINATION = ROOT / "docs" / "generated-catalog.md"
 IDENTIFIER = re.compile(r"[A-Za-z0-9_.-]+\Z")
 PROFILES = ("metadata", "secrets", "pkiSsh", "full")
-EXECUTORS = ("infisical.read", "infisical.readAudited", "infisical.write", "infisical.destroy")
+EXECUTORS = ("infisical_read", "infisical_readAudited", "infisical_write", "infisical_destroy")
 
 
 def identifier(value: object) -> str:
@@ -132,8 +132,8 @@ def render(policy: dict, capabilities: dict, workflows: list[dict] | None = None
         f"**{sum(item['available'] for item in ledger)} implemented** and",
         f"**{sum(not item['available'] for item in ledger)} unavailable** entries. Ledger entries",
         "describe capabilities and are not a count of callable operations.", "",
-        "These are build facts. Check the instance's `server.capabilities` and",
-        "`operations.describe` for its profile and delivery prerequisites. Upstream",
+        "These are build facts. Check the instance's `server_capabilities` and",
+        "`operations_describe` for its profile and delivery prerequisites. Upstream",
         "permissions and edition entitlement are not probed by these exports. See",
         "[task guides](tasks.md), [operation policy](operation-policy.md), and",
         "[API coverage](api-coverage.md) for those separate decisions.", "",

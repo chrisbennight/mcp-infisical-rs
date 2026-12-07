@@ -91,7 +91,7 @@ These unavailable capabilities are recorded as unfinished work, not as enduring 
 
 ## Maintenance
 
-The default command is read-only. It reconstructs the endpoint tree from a checked-in minimal Git repository whose version tag resolves to the pinned commit, and executes the same serialized registry used by `server.capabilities`. It fails on tag or source mismatch, an invalid snapshot, an unmapped or multiply mapped exact endpoint signature, an unknown capability ID, a disposition/capability-state mismatch, an invalid declared workflow identifier link, or generated-file drift:
+The default command is read-only. It reconstructs the endpoint tree from a checked-in minimal Git repository whose version tag resolves to the pinned commit, and executes the same serialized registry used by `server_capabilities`. It fails on tag or source mismatch, an invalid snapshot, an unmapped or multiply mapped exact endpoint signature, an unknown capability ID, a disposition/capability-state mismatch, an invalid declared workflow identifier link, or generated-file drift:
 
 ```sh
 python3 scripts/check_api_coverage.py
