@@ -34,6 +34,12 @@ permission, and is marked for personal data. Its scope is the authenticated
 owner and the supplied approval token. Include this explicit manifest entry
 when refreshing the served catalog.
 
+A release that renames published tools must change the gateway catalog, any
+authorization rules that name those tools, and the image digest together. Roll
+them back together as well: an image whose tool names differ from the gateway
+catalog leaves its tools unclassified, so a gateway that requires explicit
+classification refuses them.
+
 ## Human approval through a gateway
 
 The optional [human approval capability](human-approval.md) uses the same
