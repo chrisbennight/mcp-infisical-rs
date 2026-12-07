@@ -85,7 +85,7 @@ has been qualified merely by adding this workflow.
 4. It rebuilds the validated Dockerfile for Linux/amd64 under a unique candidate
    tag with build provenance. It scans that candidate by digest and produces a
    runtime SBOM. It then qualifies the exact executable and prepares the native
-   archive. After both gates pass, it assigns version and full-commit
+   archive. After both checks pass, it assigns version and full-commit
    tags to that same digest without rebuilding, verifies both tags, and attaches
    a GitHub-signed image attestation. The registry digest identifies the immutable
    artifact; tags are convenient references, not an immutability guarantee.
@@ -105,7 +105,7 @@ not claim byte-for-byte reproducibility with the earlier smoke image.
 
 Release metadata records the source commit, version, platform, image digest,
 declared dependency licenses, runtime SBOM, image vulnerability scan and
-dispositions, scanner version, and the project and upstream-documentation
+findings, scanner version, and the project and upstream-documentation
 notices. On successful publication, `SHA256SUMS` covers those metadata files.
 Source metadata also records the GitHub run ID and attempt. The artifact name
 includes both identities, so a failed attempt's evidence remains separate from
@@ -116,7 +116,7 @@ attempt. These records contain no deployment settings or credentials.
 Initial preparation requires an empty evidence directory and preserves existing
 files on refusal. Retain a previous attempt's evidence separately before starting
 a new preparation; rerunning preparation cannot relabel old qualification files.
-See [Security evidence](security-evidence.md) for policy and expiring exceptions.
+See [Security evidence](security-evidence.md) for how scan findings are reported and decided.
 Verify the checksums after extraction:
 
 ```sh

@@ -77,7 +77,7 @@ jobs:
             "${CRATES_INDEX_URL}" >> .cargo/config.toml
           echo "cargo source replacement written"
 
-      - name: Dependency advisory gate
+      - name: Dependency advisory report
         if: steps.scope.outputs.deps == 'true'
         run: |
           set -euo pipefail
@@ -96,8 +96,10 @@ jobs:
           if [ "$audit_status" -ne 0 ] && [ "$audit_status" -ne 1 ]; then
             exit "$audit_status"
           fi
+          # Findings are reported here and in the job summary for a person to
+          # decide on in the pull request or an issue; they do not fail the job.
           python3 scripts/check_advisories.py .security/cargo-audit.json \
-            --output .security/advisory-dispositions.json
+            --output .security/advisory-findings.json --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Format
         if: steps.scope.outputs.rust == 'true'
@@ -232,7 +234,8 @@ jobs:
           image_id="$(sudo docker image inspect --format '{{.Id}}' "$SMOKE_IMAGE")"
           python3 scripts/check_image_security.py .security/image-scan.json \
             --scanner-metadata .security/trivy-metadata.json \
-            --image-id "$image_id" --output .security/image-dispositions.json
+            --image-id "$image_id" --output .security/image-findings.json \
+            --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Qualify image executable
         if: steps.scope.outputs.image == 'true'

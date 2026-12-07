@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Require image identity and Rust/OS inventory before applying image scan policy."""
+"""Check that an image scan is current and matches the exact image, then report its findings.
+
+Findings do not fail this check. People decide what to do about each finding on
+the pull request or in an issue; the repository keeps no waiver files. The check
+fails only when the evidence is missing, stale, inconsistent, or for another image.
+"""
 
 from __future__ import annotations
 
@@ -10,42 +15,10 @@ import re
 import sys
 from pathlib import Path
 
-from check_advisories import MAX_EXCEPTION_AGE, ROOT, validate_exceptions
-
 MAX_SCAN_AGE = dt.timedelta(hours=24)
 MAX_DATABASE_AGE = dt.timedelta(hours=48)
 CLOCK_SKEW = dt.timedelta(minutes=5)
-
-
-def validate_image_exceptions(policy: dict, today: dt.date) -> dict[tuple[str, str, str, str], dict]:
-    """Keep OS acceptance separate from Rust advisories and exact to the package."""
-    entries = policy.get("imageExceptions", [])
-    if not isinstance(entries, list):
-        raise ValueError("imageExceptions must be an array")
-    required = {"advisory", "distribution", "package", "version", "owner", "reviewed", "expires", "rationale"}
-    indexed = {}
-    for entry in entries:
-        if not isinstance(entry, dict) or set(entry) != required:
-            raise ValueError("image exception fields must match the documented policy")
-        if any(not isinstance(value, str) or not value.strip() for value in entry.values()):
-            raise ValueError("every image exception field must be nonempty text")
-        if not re.fullmatch(r"CVE-\d{4}-\d{4,}", entry["advisory"]):
-            raise ValueError("image exception must name one exact CVE")
-        if entry["distribution"] != "debian":
-            raise ValueError("image exception must name the supported Debian distribution")
-        if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", entry["package"]):
-            raise ValueError("image exception must name one exact Debian package")
-        if not re.fullmatch(r"[0-9][0-9A-Za-z.+:~_-]*", entry["version"]):
-            raise ValueError("image exception must name one exact Debian package version")
-        reviewed = dt.date.fromisoformat(entry["reviewed"])
-        expires = dt.date.fromisoformat(entry["expires"])
-        if not reviewed <= today < expires or expires - reviewed > MAX_EXCEPTION_AGE:
-            raise ValueError("image exception is expired, future-dated, or exceeds 90 days")
-        key = (entry["distribution"], entry["advisory"], entry["package"], entry["version"])
-        if key in indexed:
-            raise ValueError("duplicate image exception")
-        indexed[key] = entry
-    return indexed
+SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")
 
 
 def timestamp(value: object) -> dt.datetime:
@@ -57,10 +30,8 @@ def timestamp(value: object) -> dt.datetime:
     return parsed
 
 
-def assess(report: dict, policy: dict, now: dt.datetime, image_id: str | None, digest: str | None,
+def assess(report: dict, now: dt.datetime, image_id: str | None, digest: str | None,
            scanner: dict) -> dict:
-    exceptions = validate_exceptions(policy, now.date())
-    image_exceptions = validate_image_exceptions(policy, now.date())
     identity = image_id or digest
     if bool(image_id) == bool(digest) or not re.fullmatch(r"sha256:[0-9a-f]{64}", identity or ""):
         raise ValueError("one exact image ID or published digest is required")
@@ -95,58 +66,73 @@ def assess(report: dict, policy: dict, now: dt.datetime, image_id: str | None, d
     rust_packages = {package["Name"] for item in rust_results for package in item.get("Packages", [])}
     if not {"infisical-server", "infisical-api", "infisical-mcp"} <= rust_packages:
         raise ValueError("scan must include the auditable service binary and its Rust dependencies")
-    dispositions = []
+    findings = []
     for item in results:
         for finding in item.get("Vulnerabilities") or []:
             severity = finding["Severity"]
-            if severity not in {"UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"}:
+            if severity not in SEVERITIES:
                 raise ValueError("unrecognized vulnerability severity")
-            key = (finding["VulnerabilityID"], finding["PkgName"], finding["InstalledVersion"])
-            exception = None
-            if item["Type"] == "rustbinary":
-                exception = exceptions.get(key)
-            elif item["Class"] == "os-pkgs":
-                exception = image_exceptions.get((item["Type"], *key))
-            disposition = "temporary exception" if exception else (
-                "blocked" if severity in {"UNKNOWN", "HIGH", "CRITICAL"} else "retained for review"
-            )
-            dispositions.append({
-                "advisory": key[0], "package": key[1], "version": key[2],
-                "severity": severity, "target": item["Target"],
-                "disposition": disposition, "exception": exception,
+            if any(not isinstance(finding[key], str) or not finding[key].strip()
+                   for key in ("VulnerabilityID", "PkgName", "InstalledVersion")):
+                raise ValueError("every finding must name its advisory, package, and version as text")
+            findings.append({
+                "advisory": finding["VulnerabilityID"], "package": finding["PkgName"],
+                "version": finding["InstalledVersion"], "fixedVersion": finding.get("FixedVersion"),
+                "severity": severity, "target": item["Target"], "type": item["Type"],
             })
     return {
-        "passed": all(item["disposition"] != "blocked" for item in dispositions),
         "imageId": metadata["ImageID"], "publishedDigest": digest,
         "scannedAt": scanned.isoformat(), "validatedAt": now.isoformat(),
         "scannerVersion": scanner["Version"],
         "database": {key: database[key] for key in ("Version", "UpdatedAt", "DownloadedAt", "NextUpdate")},
-        "dispositions": dispositions,
-        "policy": "High, critical, and unclassified image findings block unless explicitly excepted; lower severities remain in evidence. The separate RustSec gate covers all Rust advisory severities.",
+        "findings": findings,
+        "policy": "Findings of every severity are reported for people to decide on the pull request "
+                  "or in an issue; they do not fail this check.",
     }
+
+
+def markdown(result: dict) -> str:
+    """Render findings for the GitHub job summary, most severe first."""
+    identity = result["publishedDigest"] or result["imageId"]
+    lines = ["## Image scan findings", "", f"Image `{identity}`, scanned {result['scannedAt']}.", ""]
+    findings = sorted(result["findings"], key=lambda item: (SEVERITIES.index(item["severity"]),
+                                                            item["package"], item["advisory"]))
+    if findings:
+        lines += ["| Severity | Advisory | Package | Installed | Fixed | Target |",
+                  "| --- | --- | --- | --- | --- | --- |"]
+        lines += [f"| {item['severity']} | {item['advisory']} | `{item['package']}` | "
+                  f"`{item['version']}` | {item['fixedVersion'] or 'none'} | {item['target']} |"
+                  for item in findings]
+    else:
+        lines.append("No vulnerabilities were reported.")
+    lines += ["", "Findings do not fail this check. Decide on them in the pull request or an issue.", ""]
+    return "\n".join(lines)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
-    parser.add_argument("--policy", type=Path, default=ROOT / "security" / "advisory-exceptions.json")
     parser.add_argument("--scanner-metadata", type=Path, required=True)
     identity = parser.add_mutually_exclusive_group(required=True)
     identity.add_argument("--image-id")
     identity.add_argument("--digest")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--summary", type=Path, help="append a Markdown summary to this file")
     args = parser.parse_args()
     try:
-        result = assess(json.loads(args.report.read_text()), json.loads(args.policy.read_text()),
-                        dt.datetime.now(dt.timezone.utc), args.image_id, args.digest,
-                        json.loads(args.scanner_metadata.read_text()))
+        result = assess(json.loads(args.report.read_text()), dt.datetime.now(dt.timezone.utc),
+                        args.image_id, args.digest, json.loads(args.scanner_metadata.read_text()))
     except (OSError, ValueError, KeyError, TypeError) as error:
-        print(f"image gate: invalid evidence: {error}", file=sys.stderr)
+        print(f"image check: invalid evidence: {error}", file=sys.stderr)
         return 2
     args.output.write_text(json.dumps(result, indent=2) + "\n")
-    for finding in result["dispositions"]:
-        print(f"{finding['advisory']} {finding['package']} {finding['version']}: {finding['disposition']}")
-    return 0 if result["passed"] else 1
+    for finding in result["findings"]:
+        print(f"finding: {finding['severity']} {finding['advisory']} {finding['package']} {finding['version']}")
+    print(f"image findings: {len(result['findings'])}")
+    if args.summary:
+        with args.summary.open("a") as summary:
+            summary.write(markdown(result))
+    return 0
 
 
 if __name__ == "__main__":
