@@ -63,6 +63,15 @@ class AdvisoryCheckTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MODULE.assess(changed, NOW)
 
+    def test_malformed_finding_fields_are_invalid_evidence(self):
+        for path, value in ((("advisory", "id"), ["RUSTSEC-2026-0001"]), (("package", "name"), ""),
+                            (("package", "version"), ["1.2.3"]), (("package", "version"), None)):
+            with self.subTest(path=path, value=value):
+                changed = report()
+                changed["vulnerabilities"]["list"][0][path[0]][path[1]] = value
+                with self.assertRaises(ValueError):
+                    MODULE.assess(changed, NOW)
+
     def test_clean_report_has_no_findings_and_informational_warnings_are_retained(self):
         changed = report()
         changed["vulnerabilities"] = {"found": False, "count": 0, "list": []}

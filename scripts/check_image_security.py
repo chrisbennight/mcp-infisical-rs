@@ -72,6 +72,9 @@ def assess(report: dict, now: dt.datetime, image_id: str | None, digest: str | N
             severity = finding["Severity"]
             if severity not in SEVERITIES:
                 raise ValueError("unrecognized vulnerability severity")
+            if any(not isinstance(finding[key], str) or not finding[key].strip()
+                   for key in ("VulnerabilityID", "PkgName", "InstalledVersion")):
+                raise ValueError("every finding must name its advisory, package, and version as text")
             findings.append({
                 "advisory": finding["VulnerabilityID"], "package": finding["PkgName"],
                 "version": finding["InstalledVersion"], "fixedVersion": finding.get("FixedVersion"),

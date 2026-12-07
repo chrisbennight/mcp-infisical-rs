@@ -144,6 +144,18 @@ class ImageCheckTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MODULE.assess(changed, NOW, IMAGE_ID, None, scanner())
 
+    def test_malformed_finding_fields_are_invalid_evidence(self):
+        for key, value in (("VulnerabilityID", ["CVE-2026-12345"]), ("PkgName", ""),
+                           ("InstalledVersion", ["1.0.0"]), ("InstalledVersion", None)):
+            with self.subTest(key=key, value=value):
+                changed = report()
+                changed["Results"][0]["Vulnerabilities"] = [{
+                    "VulnerabilityID": "CVE-2026-12345", "PkgName": "libc6",
+                    "InstalledVersion": "2.41-1", "Severity": "LOW", key: value,
+                }]
+                with self.assertRaises(ValueError):
+                    MODULE.assess(changed, NOW, IMAGE_ID, None, scanner())
+
     def test_clean_scan_summary_says_nothing_was_found(self):
         result = MODULE.assess(report(), NOW, None, DIGEST, scanner())
         self.assertEqual(result["findings"], [])

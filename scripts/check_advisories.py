@@ -42,6 +42,10 @@ def assess(report: dict, now: dt.datetime) -> dict:
         raise ValueError("incomplete vulnerability report")
     if vulnerabilities["found"] is not bool(findings):
         raise ValueError("inconsistent vulnerability report")
+    for finding in findings:
+        if any(not isinstance(value, str) or not value.strip() for value in (
+                finding["advisory"]["id"], finding["package"]["name"], finding["package"]["version"])):
+            raise ValueError("every finding must name its advisory, package, and version as text")
     warnings = report["warnings"]
     if not isinstance(warnings, dict) or any(not isinstance(v, list) for v in warnings.values()):
         raise ValueError("incomplete informational warning report")
