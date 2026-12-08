@@ -306,30 +306,12 @@ impl IdentityVerifier {
     }
 
     async fn key_for(&self, key_id: &str) -> Result<Jwk, IdentityVerifierError> {
-        self.key_for_waiting(key_id, true).await
-    }
-
-    /// Without `wait`, a caller never queues behind a fetch already in
-    /// progress; it is refused at once with a short `Retry-After` instead.
-    async fn key_for_waiting(
-        &self,
-        key_id: &str,
-        wait: bool,
-    ) -> Result<Jwk, IdentityVerifierError> {
         let now = Instant::now();
         if let KeyLookup::Hit(key) = self.cache.read().await.lookup(key_id, now) {
             return Ok(key.clone());
         }
 
-        let mut retry_at = if wait {
-            self.refresh.lock().await
-        } else {
-            self.refresh
-                .try_lock()
-                .map_err(|_| IdentityVerifierError::KeyRefreshCooldown {
-                    retry_after_seconds: 1,
-                })?
-        };
+        let mut retry_at = self.refresh.lock().await;
         let now = Instant::now();
         if let KeyLookup::Hit(key) = self.cache.read().await.lookup(key_id, now) {
             return Ok(key.clone());
@@ -480,9 +462,7 @@ impl AuthentikVerifier {
             return Err(IdentityVerifierError::InvalidHeader);
         }
         let key_id = header.kid.ok_or(IdentityVerifierError::MissingKeyId)?;
-        // A caller that has proven nothing yet never waits on another
-        // caller's fetch, so it cannot hold a request slot open meanwhile.
-        let jwk = self.keys.key_for_waiting(&key_id, false).await?;
+        let jwk = self.keys.key_for(&key_id).await?;
         validate_authentik_jwk(&jwk)?;
         let key = DecodingKey::from_jwk(&jwk).map_err(|_| IdentityVerifierError::InvalidJwks)?;
 
@@ -1320,51 +1300,6 @@ mod tests {
         gateway_key.common.key_algorithm = Some(KeyAlgorithm::RS256);
         assert!(validate_authentik_jwk(&gateway_key).is_err());
         assert!(validate_authentik_jwk(&signature_jwk()).is_err());
-    }
-
-    #[tokio::test]
-    async fn authentik_lookups_never_queue_behind_a_fetch_in_progress() {
-        use wiremock::{
-            Mock, ResponseTemplate,
-            matchers::{method, path},
-        };
-        let server = MockServer::start().await;
-        let started = Arc::new(tokio::sync::Notify::new());
-        let observed = Arc::clone(&started);
-        Mock::given(method("GET"))
-            .and(path("/jwks"))
-            .respond_with(move |_: &wiremock::Request| {
-                observed.notify_one();
-                ResponseTemplate::new(200)
-                    .set_delay(Duration::from_secs(3))
-                    .set_body_json(JwkSet {
-                        keys: vec![authentik_jwk()],
-                    })
-            })
-            .expect(1)
-            .mount(&server)
-            .await;
-        let verifier = IdentityVerifier::new(IdentityVerifierSettings {
-            jwks_url: Url::parse(&format!("{}/jwks", server.uri())).unwrap(),
-            issuer: "https://auth.example/application/o/x/".into(),
-            allow_private_http: false,
-            request_timeout: Duration::from_secs(10),
-            cache_ttl: Duration::from_mins(1),
-        })
-        .unwrap();
-        let fetching = verifier.clone();
-        let first =
-            tokio::spawn(async move { fetching.key_for_waiting("authentik-test", false).await });
-        tokio::time::timeout(Duration::from_secs(2), started.notified())
-            .await
-            .unwrap();
-        assert!(matches!(
-            verifier.key_for_waiting("authentik-test", false).await,
-            Err(IdentityVerifierError::KeyRefreshCooldown {
-                retry_after_seconds: 1
-            })
-        ));
-        assert!(first.await.unwrap().is_ok());
     }
 
     #[test]
