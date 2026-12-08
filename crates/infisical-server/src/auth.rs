@@ -33,6 +33,11 @@ const MAXIMUM_IDENTITY_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAXIMUM_JWKS_CACHE_TTL: Duration = Duration::from_hours(1);
 const UNKNOWN_KEY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
 const FAILED_KEY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
+/// Least time between early Authentik key refreshes asked for by unknown key IDs.
+const AUTHENTIK_EARLY_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
+/// First and largest wait before retrying a failed Authentik key fetch.
+const AUTHENTIK_RETRY_INITIAL: Duration = Duration::from_secs(1);
+const AUTHENTIK_RETRY_MAXIMUM: Duration = Duration::from_mins(1);
 /// Smallest RSA modulus accepted for Authentik signatures, in bits.
 const MINIMUM_RSA_MODULUS_BITS: usize = 2048;
 
@@ -401,14 +406,26 @@ pub struct AuthentikVerifierSettings {
 
 /// Verifies Authentik-issued access tokens presented as the bearer.
 ///
-/// Keys are fetched and cached by the same bounded fetcher used for gateway
-/// identities, but only RS256 signatures from RSA keys are accepted here, and
-/// the gateway's `EdDSA` keys are never consulted.
+/// Requests never fetch keys. A background task started with
+/// [`AuthentikVerifier::spawn_refresh`] reads the key set at startup and then
+/// on a fixed interval, through the same bounded, redirect-free client used
+/// for gateway identities; a request only reads the keys already held. Only
+/// RS256 signatures from RSA keys are accepted, and the gateway's `EdDSA`
+/// keys are never consulted.
 #[derive(Clone)]
 pub struct AuthentikVerifier {
-    keys: IdentityVerifier,
+    fetcher: IdentityVerifier,
+    held: Arc<RwLock<Option<HeldKeys>>>,
+    early_refresh: Arc<tokio::sync::Notify>,
+    last_early_refresh: Arc<std::sync::Mutex<Option<Instant>>>,
     audience: Arc<str>,
     actor: Arc<str>,
+}
+
+/// The last key set read successfully, and when.
+struct HeldKeys {
+    set: JwkSet,
+    fetched_at: Instant,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -431,7 +448,7 @@ impl AuthentikVerifier {
         if settings.audience.is_empty() || settings.actor.is_empty() {
             return Err(IdentityVerifierError::EmptyAuthentikBinding);
         }
-        let keys = IdentityVerifier::new(IdentityVerifierSettings {
+        let fetcher = IdentityVerifier::new(IdentityVerifierSettings {
             jwks_url: settings.jwks_url,
             issuer: settings.issuer,
             // Authentik is reached over HTTPS; private cleartext is never enabled here.
@@ -440,14 +457,85 @@ impl AuthentikVerifier {
             cache_ttl: settings.cache_ttl,
         })?;
         Ok(Self {
-            keys,
+            fetcher,
+            held: Arc::new(RwLock::new(None)),
+            early_refresh: Arc::new(tokio::sync::Notify::new()),
+            last_early_refresh: Arc::new(std::sync::Mutex::new(None)),
             audience: settings.audience.into(),
             actor: settings.actor.into(),
         })
     }
 
     pub(crate) fn issuer(&self) -> &str {
-        &self.keys.settings.issuer
+        &self.fetcher.settings.issuer
+    }
+
+    /// Start the only task that reads Authentik's key set: once now, then
+    /// every refresh interval, early when an unknown key ID asks for it, and
+    /// with doubling waits after a failure. A failure never stops the server;
+    /// the static bearer path keeps working and Authentik tokens are refused
+    /// until a read succeeds.
+    pub fn spawn_refresh(&self, cancellation: tokio_util::sync::CancellationToken) {
+        let verifier = self.clone();
+        tokio::spawn(async move {
+            let mut retry = AUTHENTIK_RETRY_INITIAL;
+            loop {
+                let wait = if verifier.refresh_once().await {
+                    retry = AUTHENTIK_RETRY_INITIAL;
+                    verifier.fetcher.settings.cache_ttl
+                } else {
+                    let wait = retry;
+                    retry = (retry * 2).min(AUTHENTIK_RETRY_MAXIMUM);
+                    wait
+                };
+                tokio::select! {
+                    () = cancellation.cancelled() => return,
+                    () = tokio::time::sleep(wait) => {}
+                    () = verifier.early_refresh.notified() => {}
+                }
+            }
+        });
+    }
+
+    /// Read the key set once and hold it if it parses; report whether it did.
+    async fn refresh_once(&self) -> bool {
+        match self.fetcher.fetch_jwks().await {
+            Ok(set) => {
+                *self.held.write().await = Some(HeldKeys {
+                    set,
+                    fetched_at: Instant::now(),
+                });
+                true
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not read Authentik's signing keys; Authentik tokens are refused until a read succeeds");
+                false
+            }
+        }
+    }
+
+    /// The held key a token names, without any network access. Keys older
+    /// than the maximum cache age are not used, so a key set that cannot be
+    /// refreshed stops being trusted. An unknown key ID asks the background
+    /// task for an early refresh, at most once per interval.
+    async fn held_key(&self, key_id: &str) -> Result<Jwk, IdentityVerifierError> {
+        let found = self.held.read().await.as_ref().and_then(|held| {
+            (held.fetched_at.elapsed() <= MAXIMUM_JWKS_CACHE_TTL)
+                .then(|| held.set.find(key_id).cloned())
+                .flatten()
+        });
+        if let Some(key) = found {
+            return Ok(key);
+        }
+        let mut last = self
+            .last_early_refresh
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if last.is_none_or(|at| at.elapsed() >= AUTHENTIK_EARLY_REFRESH_INTERVAL) {
+            *last = Some(Instant::now());
+            self.early_refresh.notify_one();
+        }
+        Err(IdentityVerifierError::KeyUnavailable)
     }
 
     /// Verify an Authentik access token and return the caller it names.
@@ -462,7 +550,7 @@ impl AuthentikVerifier {
             return Err(IdentityVerifierError::InvalidHeader);
         }
         let key_id = header.kid.ok_or(IdentityVerifierError::MissingKeyId)?;
-        let jwk = self.keys.key_for(&key_id).await?;
+        let jwk = self.held_key(&key_id).await?;
         validate_authentik_jwk(&jwk)?;
         let key = DecodingKey::from_jwk(&jwk).map_err(|_| IdentityVerifierError::InvalidJwks)?;
 
@@ -664,18 +752,9 @@ pub async fn require_mcp_authentication(
         if request.headers().contains_key(IDENTITY_HEADER) {
             return unauthorized();
         }
-        let principal = match authentik.verify(bearer).await {
-            Ok(principal) => principal,
-            Err(IdentityVerifierError::KeyRefreshCooldown {
-                retry_after_seconds,
-            }) => {
-                let mut response = unauthorized();
-                response
-                    .headers_mut()
-                    .insert(header::RETRY_AFTER, retry_after_seconds.into());
-                return response;
-            }
-            Err(_) => return unauthorized(),
+        // Verification reads only keys already held; it never waits on Authentik.
+        let Ok(principal) = authentik.verify(bearer).await else {
+            return unauthorized();
         };
         // Refuse rather than admit a caller whose ownership cannot be recorded.
         let Ok(owner) = infisical_mcp::approval::ApprovalOwner::new(

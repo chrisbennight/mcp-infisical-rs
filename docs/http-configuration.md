@@ -51,11 +51,21 @@ a required `exp` and an optional `nbf` (with the same 30-second clock
 allowance), a non-empty `sub`, and the exact outermost `act.sub`. A nested
 `act` is ignored. When `iat` is present it must precede `exp` and be no more
 than 30 seconds in the future. A request that also carries `X-MCP-Identity` is refused, so only one
-identity applies. The Authentik key set uses the same bounded cache, refresh
-cooldown and `Retry-After` behaviour as the gateway's, but its keys are never
-used for `X-MCP-Identity`, and the gateway's keys are never used here. A request
-whose key needs a key-set fetch waits for it, for at most the three-second fetch
-timeout, while holding its request slot.
+identity applies. Authentik's keys are never used for `X-MCP-Identity`, and the
+gateway's keys are never used here.
+
+Requests never fetch Authentik's keys. A background task reads the key set at
+startup, then every five minutes, through the same bounded, redirect-free client
+as the gateway's key set. If a read fails, the server keeps running: the static
+bearer path is unaffected, Authentik tokens are refused until a read succeeds,
+and the task retries after 1 second, doubling to at most 1 minute. A request is
+verified only against the keys already held, so it never waits on Authentik. A
+token whose `kid` is not held is refused like any other bad token and asks the
+task to refresh early, at most once every 30 seconds. Held keys are not used
+once they are more than an hour old, so a key set that cannot be refreshed
+stops being trusted. A token signed with a key added in Authentik since the
+last read is refused until the next read; Authentik's key rotation overlap
+covers that window.
 
 An admitted token's `sub` and `act.sub` become the caller and actor. Approval
 sessions and files are owned by the Authentik issuer, subject and actor, so
@@ -65,8 +75,7 @@ and the reverse. The server refuses to start if the Authentik issuer equals
 refuses Authentik tokens with file transfers but without human approval,
 because no file owner is recorded in that mode. A token whose owner cannot be
 recorded is refused. Any bearer that is not a static bearer can make the server
-read the Authentik key set: an unknown key ID causes at most one refresh every
-five seconds, in addition to the normal refresh when the cache expires.
+read the Authentik key set early, at most once every 30 seconds.
 
 See [.env.example](../.env.example) for an HTTP configuration example. In particular,
 operators must set the Host allowlist to the advertised service

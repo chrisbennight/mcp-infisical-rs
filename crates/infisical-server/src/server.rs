@@ -93,6 +93,9 @@ pub fn build_router(
         .clone()
         .map(AuthentikVerifier::new)
         .transpose()?;
+    if let Some(authentik) = &authentik {
+        authentik.spawn_refresh(cancellation.child_token());
+    }
     let auth = IngressAuth::new(
         Arc::clone(&settings.bearers),
         verifier,
@@ -622,6 +625,33 @@ mod tests {
     /// Authentik's keys are served beside the gateway's `EdDSA` keys from the
     /// same isolated fake, at a separate path.
     async fn authentik_test_router() -> (Router, TestKey, MockServer) {
+        let (router, key, jwks) = authentik_test_router_serving(200).await;
+        wait_for_first_authentik_read(&jwks).await;
+        (router, key, jwks)
+    }
+
+    /// Wait until the background task has read Authentik's keys once. Waiting
+    /// on the key server, not on a request, keeps requests from asking for an
+    /// early refresh before a test counts them.
+    async fn wait_for_first_authentik_read(jwks: &MockServer) {
+        for _ in 0..100 {
+            if authentik_fetches(&jwks.received_requests().await.unwrap()) > 0 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("Authentik keys were never read");
+    }
+
+    fn authentik_fetches(requests: &[wiremock::Request]) -> usize {
+        requests
+            .iter()
+            .filter(|request| request.url.path() == "/authentik/jwks/")
+            .count()
+    }
+
+    async fn authentik_test_router_serving(status: u16) -> (Router, TestKey, MockServer) {
         let (mut settings, key, jwks_server) = test_settings(
             Duration::from_secs(5),
             Duration::ZERO,
@@ -635,7 +665,7 @@ mod tests {
         .expect("valid Authentik JWK fixture");
         Mock::given(method("GET"))
             .and(path("/authentik/jwks/"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(JwkSet {
+            .respond_with(ResponseTemplate::new(status).set_body_json(JwkSet {
                 keys: vec![authentik_key],
             }))
             .mount(&jwks_server)
@@ -733,15 +763,81 @@ mod tests {
             StatusCode::OK
         );
 
-        // Keys are cached: three admitted tokens cost one Authentik fetch.
-        let authentik_fetches = jwks
-            .received_requests()
-            .await
-            .unwrap()
-            .iter()
-            .filter(|request| request.url.path() == "/authentik/jwks/")
-            .count();
-        assert_eq!(authentik_fetches, 1);
+        let _ = jwks;
+    }
+
+    #[tokio::test]
+    async fn authentik_requests_never_fetch_keys() {
+        let (router, _key, jwks) = authentik_test_router().await;
+        let before = authentik_fetches(&jwks.received_requests().await.unwrap());
+        let now = unix_timestamp();
+        for _ in 0..5 {
+            assert_eq!(
+                initialize_status(&router, &sign_authentik(&authentik_claims(now)), None).await,
+                StatusCode::OK
+            );
+        }
+        assert_eq!(
+            authentik_fetches(&jwks.received_requests().await.unwrap()),
+            before
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_authentik_key_is_refused_and_asks_for_one_early_refresh() {
+        let (router, _key, jwks) = authentik_test_router().await;
+        let before = authentik_fetches(&jwks.received_requests().await.unwrap());
+        let claims = authentik_claims(unix_timestamp());
+        let mut header = Header::new(Algorithm::RS256);
+        header.kid = Some("rotated-in".to_owned());
+        let der = URL_SAFE_NO_PAD
+            .decode(
+                include_str!("../test-fixtures/authentik-rsa-2048-pkcs1-private-key.txt")
+                    .lines()
+                    .filter(|line| !line.starts_with("-----"))
+                    .collect::<String>()
+                    .trim_end_matches('=')
+                    .replace('+', "-")
+                    .replace('/', "_"),
+            )
+            .unwrap();
+        let unknown = encode(&header, &claims, &EncodingKey::from_rsa_der(&der)).unwrap();
+        for _ in 0..5 {
+            assert_eq!(
+                initialize_status(&router, &unknown, None).await,
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        let mut after = before;
+        for _ in 0..100 {
+            after = authentik_fetches(&jwks.received_requests().await.unwrap());
+            if after > before {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(
+            authentik_fetches(&jwks.received_requests().await.unwrap()),
+            before + 1,
+            "five unknown key IDs cause exactly one early refresh (saw {after} after waiting)"
+        );
+    }
+
+    #[tokio::test]
+    async fn unreadable_authentik_keys_leave_the_static_path_working() {
+        let (router, key, jwks) = authentik_test_router_serving(503).await;
+        wait_for_first_authentik_read(&jwks).await;
+        let now = unix_timestamp();
+        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
+        assert_eq!(
+            initialize_status(&router, CURRENT, Some(&identity)).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            initialize_status(&router, &sign_authentik(&authentik_claims(now)), None).await,
+            StatusCode::UNAUTHORIZED
+        );
     }
 
     #[tokio::test]
