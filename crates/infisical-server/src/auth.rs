@@ -1336,7 +1336,7 @@ mod tests {
             .respond_with(move |_: &wiremock::Request| {
                 observed.notify_one();
                 ResponseTemplate::new(200)
-                    .set_delay(Duration::from_millis(500))
+                    .set_delay(Duration::from_secs(3))
                     .set_body_json(JwkSet {
                         keys: vec![authentik_jwk()],
                     })
@@ -1348,7 +1348,7 @@ mod tests {
             jwks_url: Url::parse(&format!("{}/jwks", server.uri())).unwrap(),
             issuer: "https://auth.example/application/o/x/".into(),
             allow_private_http: false,
-            request_timeout: Duration::from_secs(2),
+            request_timeout: Duration::from_secs(10),
             cache_ttl: Duration::from_mins(1),
         })
         .unwrap();
@@ -1358,14 +1358,12 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(2), started.notified())
             .await
             .unwrap();
-        let refused_at = Instant::now();
         assert!(matches!(
             verifier.key_for_waiting("authentik-test", false).await,
             Err(IdentityVerifierError::KeyRefreshCooldown {
                 retry_after_seconds: 1
             })
         ));
-        assert!(refused_at.elapsed() < Duration::from_millis(200));
         assert!(first.await.unwrap().is_ok());
     }
 

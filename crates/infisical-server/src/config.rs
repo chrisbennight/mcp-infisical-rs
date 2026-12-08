@@ -86,6 +86,16 @@ impl StdioSettings {
                 message: "human approval requires HTTP transport; select an HTTP profile".into(),
             });
         }
+        if let Some(variable) = AUTHENTIK_VARIABLES
+            .into_iter()
+            .find(|variable| env::var_os(variable).is_some())
+        {
+            return Err(SettingsError::Invalid {
+                variable,
+                message: "Authentik tokens require the HTTP gateway profile; unset this variable for stdio"
+                    .into(),
+            });
+        }
         if optional("INFISICAL_MCP_FILE_PUBLIC_URL").is_some() {
             return Err(SettingsError::Invalid {
                 variable: "INFISICAL_MCP_FILE_PUBLIC_URL",
@@ -256,29 +266,55 @@ fn checked_authentik(
 ) -> Result<Option<AuthentikVerifierSettings>, SettingsError> {
     // Read raw values so a variable that is set but blank is refused rather
     // than silently treated as unset.
+    if let Some(variable) = AUTHENTIK_VARIABLES
+        .into_iter()
+        .find(|variable| matches!(env::var(variable), Err(env::VarError::NotUnicode(_))))
+    {
+        return Err(SettingsError::Invalid {
+            variable,
+            message: "must be valid UTF-8".into(),
+        });
+    }
     let Some(authentik) = authentik_from_lookup(|variable| env::var(variable).ok())? else {
         return Ok(None);
     };
-    let refuse = |message: &str| {
-        Err(SettingsError::Invalid {
+    let refusal = if profile == HttpProfile::Gateway {
+        authentik_conflict(identity, &authentik, approval_enabled, files_enabled)
+    } else {
+        Some("Authentik tokens are accepted only in the gateway profile")
+    };
+    if let Some(message) = refusal {
+        return Err(SettingsError::Invalid {
             variable: AUTHENTIK_VARIABLES[0],
             message: message.into(),
-        })
-    };
-    if profile != HttpProfile::Gateway {
-        return refuse("Authentik tokens are accepted only in the gateway profile");
+        });
     }
+    Ok(Some(authentik))
+}
+
+/// Why Authentik tokens cannot be combined with the rest of the settings, if
+/// they cannot. Shared by the environment parser and the router, so settings
+/// built in code are held to the same rules.
+pub(crate) fn authentik_conflict(
+    identity: Option<&IdentityVerifierSettings>,
+    authentik: &AuthentikVerifierSettings,
+    approval_enabled: bool,
+    files_enabled: bool,
+) -> Option<&'static str> {
+    let Some(identity) = identity else {
+        return Some("Authentik tokens are accepted only in the gateway profile");
+    };
     // Approval owners include the issuer; distinct issuers keep work started
     // through one path out of reach of the other.
-    if identity.is_some_and(|identity| identity.issuer == authentik.issuer) {
-        return refuse("must differ from INFISICAL_MCP_IDENTITY_ISSUER");
+    if identity.issuer == authentik.issuer {
+        return Some("must differ from INFISICAL_MCP_IDENTITY_ISSUER");
     }
     // Without human approval no file owner is recorded, so callers from both
     // paths would share secret file references.
     if files_enabled && !approval_enabled {
-        return refuse("Authentik tokens with file transfers require human approval");
+        return Some("Authentik tokens with file transfers require human approval");
     }
-    Ok(Some(authentik))
+    None
 }
 
 const AUTHENTIK_VARIABLES: [&str; 4] = [

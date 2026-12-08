@@ -48,6 +48,8 @@ pub enum RouterError {
     Identity(#[from] IdentityVerifierError),
     #[error(transparent)]
     Approval(#[from] infisical_mcp::approval::ApprovalError),
+    #[error("Authentik token settings: {0}")]
+    Authentik(&'static str),
 }
 
 /// Compose the independently healthy endpoint and authenticated MCP service.
@@ -76,6 +78,16 @@ pub fn build_router(
         .clone()
         .map(IdentityVerifier::new)
         .transpose()?;
+    if let Some(authentik) = &settings.authentik
+        && let Some(conflict) = crate::config::authentik_conflict(
+            settings.identity.as_ref(),
+            authentik,
+            settings.approval.is_some(),
+            settings.files.is_some(),
+        )
+    {
+        return Err(RouterError::Authentik(conflict));
+    }
     let authentik = settings
         .authentik
         .clone()
@@ -863,6 +875,46 @@ mod tests {
                 "{case}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn router_refuses_authentik_settings_that_break_ownership_rules() {
+        let authentik = |issuer: &str| crate::auth::AuthentikVerifierSettings {
+            jwks_url: Url::parse("https://auth.test/application/o/x/jwks/").unwrap(),
+            issuer: issuer.into(),
+            audience: AUTHENTIK_AUDIENCE.into(),
+            actor: AUTHENTIK_ACTOR.into(),
+            request_timeout: Duration::from_secs(2),
+            cache_ttl: Duration::from_mins(1),
+        };
+        let cancellation = CancellationToken::new();
+        let refused = |settings: &Settings| {
+            matches!(
+                build_router(settings, &cancellation),
+                Err(crate::server::RouterError::Authentik(_))
+            )
+        };
+        let (mut settings, _key, _jwks) = test_settings(
+            Duration::from_secs(5),
+            Duration::ZERO,
+            None,
+            infisical_mcp::policy::OperationProfile::Full,
+        )
+        .await;
+        settings.authentik = Some(authentik(ISSUER));
+        assert!(refused(&settings), "same issuer as the gateway");
+        settings.authentik = Some(authentik(AUTHENTIK_ISSUER));
+        assert!(!refused(&settings));
+        settings.files = Some(crate::config::FileSettings {
+            public_origin: "http://localhost:8000".into(),
+            ttl: Duration::from_mins(1),
+            max_staged: 4,
+            max_staged_bytes: 4 * infisical_mcp::files::MAX_ENVELOPE_BYTES,
+        });
+        assert!(refused(&settings), "files without human approval");
+        settings.files = None;
+        settings.identity = None;
+        assert!(refused(&settings), "standalone profile");
     }
 
     #[tokio::test]

@@ -33,8 +33,8 @@ configured; `Host` is always matched against exact authorities.
 The gateway profile can also accept an access token issued by Authentik, for
 example one that Tyk Plus obtained through token exchange. Set all four of these
 variables to enable it; set none to keep only the path above. The server refuses
-to start with a partial set, with a variable that is set but blank, or with any
-of them in the standalone profile.
+to start with a partial set, with a variable that is set but blank or not valid
+UTF-8, or with any of them in the standalone profile or over stdio.
 
 | Variable | Meaning |
 |---|---|

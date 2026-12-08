@@ -211,6 +211,21 @@ fn server_refuses_authentik_tokens_with_files_but_no_human_approval() {
 }
 
 #[test]
+fn authentik_settings_are_refused_for_stdio() {
+    let output = Command::new(server_binary())
+        .args(["--transport", "stdio"])
+        .env_clear()
+        .env("INFISICAL_MCP_AUTHENTIK_ACTOR", "tyk-exchange")
+        .output()
+        .expect("server command must start");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8(output.stderr).unwrap().contains(
+        "INFISICAL_MCP_AUTHENTIK_ACTOR: Authentik tokens require the HTTP gateway profile"
+    ));
+}
+
+#[test]
 fn server_rejects_a_malformed_private_http_opt_in() {
     for invalid in ["", " ", " true ", "false ", "TRUE", "yes"] {
         let output = configured_server_command("http://server:8080")
