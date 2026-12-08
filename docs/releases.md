@@ -12,6 +12,10 @@ session controls, and governed file-transfer integration. See
 It also retains schema-derived argument corrections and validates inputs before
 Infisical work begins.
 
+The v0.4.0 source can also accept Authentik access tokens in place of the
+static bearer and gateway identity, when explicitly configured. See
+[Optional Authentik tokens](http-configuration.md#optional-authentik-tokens).
+
 ## Compiler and client qualification
 
 The digest-pinned Rust 1.96.1 builder supplies the bootstrap toolchain and Debian

@@ -10,6 +10,7 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use infisical_api::{
     PrivateHttpResolver, ResolutionPolicy, SecretValue, SystemResolver, url_resolution_policy,
 };
@@ -32,6 +33,8 @@ const MAXIMUM_IDENTITY_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAXIMUM_JWKS_CACHE_TTL: Duration = Duration::from_hours(1);
 const UNKNOWN_KEY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
 const FAILED_KEY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
+/// Smallest RSA modulus accepted for Authentik signatures, in bytes (2048 bits).
+const MINIMUM_RSA_MODULUS_BYTES: usize = 256;
 
 /// Current and optional previous HTTP connection credentials.
 pub struct GatewayBearers {
@@ -213,6 +216,8 @@ pub enum IdentityVerifierError {
     InvalidToken,
     #[error("identity JWT claims are inconsistent")]
     InvalidClaims,
+    #[error("Authentik audience and actor must be non-empty")]
+    EmptyAuthentikBinding,
 }
 
 impl IdentityVerifier {
@@ -380,6 +385,145 @@ impl IdentityVerifier {
     }
 }
 
+/// Where Authentik publishes its signing keys and which token it must issue.
+///
+/// These tokens reach this server through Tyk Plus token exchange. They replace
+/// both the static bearer and `X-MCP-Identity` for that one request.
+#[derive(Debug, Clone)]
+pub struct AuthentikVerifierSettings {
+    pub jwks_url: Url,
+    pub issuer: String,
+    pub audience: String,
+    pub actor: String,
+    pub request_timeout: Duration,
+    pub cache_ttl: Duration,
+}
+
+/// Verifies Authentik-issued access tokens presented as the bearer.
+///
+/// Keys are fetched and cached by the same bounded fetcher used for gateway
+/// identities, but only RS256 signatures from RSA keys are accepted here, and
+/// the gateway's `EdDSA` keys are never consulted.
+#[derive(Clone)]
+pub struct AuthentikVerifier {
+    keys: IdentityVerifier,
+    audience: Arc<str>,
+    actor: Arc<str>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct AuthentikClaims {
+    sub: String,
+    exp: i64,
+    #[serde(default)]
+    iat: Option<i64>,
+    act: ActClaim,
+}
+
+impl AuthentikVerifier {
+    /// Construct a verifier with a bounded, redirect-free, HTTPS-or-loopback JWKS client.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for an unsafe JWKS URL, an empty issuer, audience or
+    /// actor, unbounded timing settings, or an HTTP client construction failure.
+    pub fn new(settings: AuthentikVerifierSettings) -> Result<Self, IdentityVerifierError> {
+        if settings.audience.is_empty() || settings.actor.is_empty() {
+            return Err(IdentityVerifierError::EmptyAuthentikBinding);
+        }
+        let keys = IdentityVerifier::new(IdentityVerifierSettings {
+            jwks_url: settings.jwks_url,
+            issuer: settings.issuer,
+            // Authentik is reached over HTTPS; private cleartext is never enabled here.
+            allow_private_http: false,
+            request_timeout: settings.request_timeout,
+            cache_ttl: settings.cache_ttl,
+        })?;
+        Ok(Self {
+            keys,
+            audience: settings.audience.into(),
+            actor: settings.actor.into(),
+        })
+    }
+
+    pub(crate) fn issuer(&self) -> &str {
+        &self.keys.settings.issuer
+    }
+
+    /// Verify an Authentik access token and return the caller it names.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the algorithm, key, signature, issuer, audience,
+    /// temporal claims, subject, or outermost actor is invalid.
+    pub async fn verify(&self, token: &str) -> Result<IdentityPrincipal, IdentityVerifierError> {
+        let header = decode_header(token).map_err(|_| IdentityVerifierError::InvalidHeader)?;
+        if header.alg != Algorithm::RS256 {
+            return Err(IdentityVerifierError::InvalidHeader);
+        }
+        let key_id = header.kid.ok_or(IdentityVerifierError::MissingKeyId)?;
+        let jwk = self.keys.key_for(&key_id).await?;
+        validate_authentik_jwk(&jwk)?;
+        let key = DecodingKey::from_jwk(&jwk).map_err(|_| IdentityVerifierError::InvalidJwks)?;
+
+        let mut validation = Validation::new(Algorithm::RS256);
+        validation.set_issuer(&[self.issuer()]);
+        validation.set_audience(&[&*self.audience]);
+        validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+        validation.validate_nbf = true;
+        validation.leeway = CLOCK_SKEW_SECONDS.unsigned_abs();
+        let claims = decode::<AuthentikClaims>(token, &key, &validation)
+            .map_err(|_| IdentityVerifierError::InvalidToken)?
+            .claims;
+
+        let now = unix_timestamp()?;
+        validate_authentik_claims(&claims, &self.actor, now)?;
+
+        Ok(IdentityPrincipal {
+            subject: claims.sub,
+            actor_subject: claims.act.sub,
+            groups: Vec::new(),
+        })
+    }
+}
+
+/// Only the outermost `act` is read; a nested delegation chain is ignored.
+fn validate_authentik_claims(
+    claims: &AuthentikClaims,
+    actor: &str,
+    now: i64,
+) -> Result<(), IdentityVerifierError> {
+    if claims.sub.is_empty() || claims.act.sub != actor {
+        return Err(IdentityVerifierError::InvalidClaims);
+    }
+    if let Some(issued_at) = claims.iat
+        && (claims.exp <= issued_at || issued_at > now.saturating_add(CLOCK_SKEW_SECONDS))
+    {
+        return Err(IdentityVerifierError::InvalidClaims);
+    }
+    Ok(())
+}
+
+fn validate_authentik_jwk(jwk: &Jwk) -> Result<(), IdentityVerifierError> {
+    if jwk.common.public_key_use != Some(PublicKeyUse::Signature) {
+        return Err(IdentityVerifierError::InvalidJwks);
+    }
+    if jwk.common.key_algorithm != Some(KeyAlgorithm::RS256) {
+        return Err(IdentityVerifierError::InvalidJwks);
+    }
+    let AlgorithmParameters::RSA(parameters) = &jwk.algorithm else {
+        return Err(IdentityVerifierError::InvalidJwks);
+    };
+    let modulus = URL_SAFE_NO_PAD
+        .decode(&parameters.n)
+        .map_err(|_| IdentityVerifierError::InvalidJwks)?;
+    let significant = modulus.iter().skip_while(|byte| **byte == 0).count();
+    if significant < MINIMUM_RSA_MODULUS_BYTES {
+        return Err(IdentityVerifierError::InvalidJwks);
+    }
+    Ok(())
+}
+
 fn extend_bounded_jwks_body(body: &mut Vec<u8>, chunk: &[u8]) -> Result<(), IdentityVerifierError> {
     let new_length = body
         .len()
@@ -446,6 +590,7 @@ fn validate_jwk(jwk: &Jwk) -> Result<(), IdentityVerifierError> {
 pub struct IngressAuth {
     bearers: Arc<GatewayBearers>,
     verifier: Option<IdentityVerifier>,
+    authentik: Option<AuthentikVerifier>,
     allowed_hosts: Arc<[String]>,
     allowed_origins: Arc<[String]>,
 }
@@ -461,9 +606,17 @@ impl IngressAuth {
         Self {
             bearers,
             verifier,
+            authentik: None,
             allowed_hosts: allowed_hosts.into(),
             allowed_origins: allowed_origins.into(),
         }
+    }
+
+    /// Also accept an Authentik access token in place of the static bearer.
+    #[must_use]
+    pub fn with_authentik(mut self, authentik: Option<AuthentikVerifier>) -> Self {
+        self.authentik = authentik;
+        self
     }
 }
 
@@ -489,7 +642,38 @@ pub async fn require_mcp_authentication(
         return unauthorized();
     };
     if !auth.bearers.accepts(bearer.as_bytes()) {
-        return unauthorized();
+        // Static bearers are always compared first; only a bearer that matches
+        // none of them is considered as an Authentik token.
+        let Some(authentik) = &auth.authentik else {
+            return unauthorized();
+        };
+        // One request carries one identity: a token naming its own caller
+        // must not arrive beside a gateway identity naming another.
+        if request.headers().contains_key(IDENTITY_HEADER) {
+            return unauthorized();
+        }
+        let principal = match authentik.verify(bearer).await {
+            Ok(principal) => principal,
+            Err(IdentityVerifierError::KeyRefreshCooldown {
+                retry_after_seconds,
+            }) => {
+                let mut response = unauthorized();
+                response
+                    .headers_mut()
+                    .insert(header::RETRY_AFTER, retry_after_seconds.into());
+                return response;
+            }
+            Err(_) => return unauthorized(),
+        };
+        if let Ok(owner) = infisical_mcp::approval::ApprovalOwner::new(
+            authentik.issuer().to_owned(),
+            principal.subject.clone(),
+            principal.actor_subject.clone(),
+        ) {
+            request.extensions_mut().insert(owner);
+        }
+        request.extensions_mut().insert(principal);
+        return next.run(request).await;
     }
     if let Some(verifier) = &auth.verifier {
         let Some(identity) = single_header(request.headers(), IDENTITY_HEADER) else {
@@ -591,11 +775,12 @@ mod tests {
     };
 
     use super::{
-        ActClaim, BearerConfigError, GatewayBearers, IdentityClaims, IdentityVerifier,
-        IdentityVerifierError, IdentityVerifierSettings, KeyCache, KeyLookup,
-        MAXIMUM_IDENTITY_REQUEST_TIMEOUT, MAXIMUM_JWKS_BYTES, MAXIMUM_JWKS_CACHE_TTL,
-        UNKNOWN_KEY_REFRESH_COOLDOWN, allowed_host, allowed_origin, bearer_token,
-        constant_time_equal, extend_bounded_jwks_body, validate_claim_invariants, validate_jwk,
+        ActClaim, AuthentikClaims, AuthentikVerifier, AuthentikVerifierSettings, BearerConfigError,
+        GatewayBearers, IdentityClaims, IdentityVerifier, IdentityVerifierError,
+        IdentityVerifierSettings, KeyCache, KeyLookup, MAXIMUM_IDENTITY_REQUEST_TIMEOUT,
+        MAXIMUM_JWKS_BYTES, MAXIMUM_JWKS_CACHE_TTL, UNKNOWN_KEY_REFRESH_COOLDOWN, allowed_host,
+        allowed_origin, bearer_token, constant_time_equal, extend_bounded_jwks_body,
+        validate_authentik_claims, validate_authentik_jwk, validate_claim_invariants, validate_jwk,
         validate_jwks_url,
     };
     use axum::{
@@ -1057,6 +1242,131 @@ mod tests {
         };
         parameters.curve = EllipticCurve::P256;
         assert!(validate_jwk(&wrong_curve).is_err());
+    }
+
+    fn authentik_jwk() -> Jwk {
+        serde_json::from_str(include_str!(
+            "../test-fixtures/authentik-rsa-2048-public-jwk.json"
+        ))
+        .expect("valid Authentik JWK fixture")
+    }
+
+    #[test]
+    fn authentik_jwk_must_be_a_large_rsa_rs256_signature_key() {
+        let valid = authentik_jwk();
+        assert!(validate_authentik_jwk(&valid).is_ok());
+
+        let mut wrong_use = valid.clone();
+        wrong_use.common.public_key_use = None;
+        assert!(validate_authentik_jwk(&wrong_use).is_err());
+
+        let mut wrong_algorithm = valid.clone();
+        wrong_algorithm.common.key_algorithm = Some(KeyAlgorithm::RS512);
+        assert!(validate_authentik_jwk(&wrong_algorithm).is_err());
+
+        let mut small = valid;
+        let AlgorithmParameters::RSA(parameters) = &mut small.algorithm else {
+            panic!("test fixture must be an RSA key");
+        };
+        parameters.n = "AQAB".repeat(80);
+        assert!(validate_authentik_jwk(&small).is_err());
+
+        let mut gateway_key = signature_jwk();
+        gateway_key.common.key_algorithm = Some(KeyAlgorithm::RS256);
+        assert!(validate_authentik_jwk(&gateway_key).is_err());
+        assert!(validate_authentik_jwk(&signature_jwk()).is_err());
+    }
+
+    #[test]
+    fn authentik_verifier_requires_its_bindings_and_a_safe_key_url() {
+        let settings = |jwks_url: &str, audience: &str, actor: &str| AuthentikVerifierSettings {
+            jwks_url: Url::parse(jwks_url).unwrap(),
+            issuer: "https://auth.example/application/o/x/".into(),
+            audience: audience.into(),
+            actor: actor.into(),
+            request_timeout: Duration::from_secs(3),
+            cache_ttl: Duration::from_mins(5),
+        };
+        let url = "https://auth.example/application/o/x/jwks/";
+        assert!(
+            AuthentikVerifier::new(settings(
+                url,
+                "http://infisical-mcp:8000/mcp",
+                "tyk-exchange"
+            ))
+            .is_ok()
+        );
+        assert!(matches!(
+            AuthentikVerifier::new(settings(url, "", "tyk-exchange")),
+            Err(IdentityVerifierError::EmptyAuthentikBinding)
+        ));
+        assert!(matches!(
+            AuthentikVerifier::new(settings(url, "http://infisical-mcp:8000/mcp", "")),
+            Err(IdentityVerifierError::EmptyAuthentikBinding)
+        ));
+        assert!(matches!(
+            AuthentikVerifier::new(settings(
+                "http://authentik-server:9000/application/o/x/jwks/",
+                "http://infisical-mcp:8000/mcp",
+                "tyk-exchange"
+            )),
+            Err(IdentityVerifierError::UnsafeJwksUrl)
+        ));
+    }
+
+    #[test]
+    fn authentik_claims_check_the_outermost_actor_and_issue_time() {
+        let now = 1_000;
+        let claims = |sub: &str, actor: &str, iat: Option<i64>, exp: i64| AuthentikClaims {
+            sub: sub.into(),
+            exp,
+            iat,
+            act: ActClaim { sub: actor.into() },
+        };
+        assert!(
+            validate_authentik_claims(
+                &claims("u", "tyk-exchange", Some(now), now + 240),
+                "tyk-exchange",
+                now
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_authentik_claims(
+                &claims("u", "tyk-exchange", None, now + 240),
+                "tyk-exchange",
+                now
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_authentik_claims(
+                &claims("", "tyk-exchange", None, now + 240),
+                "tyk-exchange",
+                now
+            )
+            .is_err()
+        );
+        assert!(
+            validate_authentik_claims(&claims("u", "tyk", None, now + 240), "tyk-exchange", now)
+                .is_err()
+        );
+        assert!(
+            validate_authentik_claims(
+                &claims("u", "tyk-exchange", Some(now + 31), now + 240),
+                "tyk-exchange",
+                now
+            )
+            .is_err()
+        );
+        assert!(
+            validate_authentik_claims(
+                &claims("u", "tyk-exchange", Some(now), now),
+                "tyk-exchange",
+                now
+            )
+            .is_err()
+        );
     }
 
     #[test]

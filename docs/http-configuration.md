@@ -12,7 +12,8 @@ never replaces the ingress authentication described here.
 `pkiSsh`, or `full` capabilities in every transport. See [Operation policy](operation-policy.md).
 
 In the gateway profile, all `/mcp` requests require both `Authorization: Bearer …` and
-`X-MCP-Identity: …`. The bearer must contain at least 32 bytes and the identity
+`X-MCP-Identity: …`, unless the optional [Authentik token](#optional-authentik-tokens)
+path is configured and used. The bearer must contain at least 32 bytes and the identity
 JWT must use EdDSA with a known `kid`, the configured issuer, audience
 `infisical` (fixed by the server), and valid temporal claims. A fresh unknown
 `kid` triggers a single-flight JWKS refresh limited to once every five seconds.
@@ -26,6 +27,40 @@ rejected unless `INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP=true` explicitly
 enables the same DNS-pinned private-authority policy used by the Infisical API
 client. A present browser `Origin` is rejected unless it is explicitly
 configured; `Host` is always matched against exact authorities.
+
+## Optional Authentik tokens
+
+The gateway profile can also accept an access token issued by Authentik, for
+example one that Tyk Plus obtained through token exchange. Set all four of these
+variables to enable it; set none to keep only the path above. The server refuses
+to start with a partial set, or with any of them in the standalone profile.
+
+| Variable | Meaning |
+|---|---|
+| `INFISICAL_MCP_AUTHENTIK_ISSUER` | Exact `iss`, including any trailing slash |
+| `INFISICAL_MCP_AUTHENTIK_JWKS_URL` | Authentik's key set; HTTPS, or loopback HTTP for local tests |
+| `INFISICAL_MCP_AUTHENTIK_AUDIENCE` | Value `aud` must contain, normally this server's MCP URL |
+| `INFISICAL_MCP_AUTHENTIK_ACTOR` | Exact outermost `act.sub`, the client that performed the exchange |
+
+The static bearer is always checked first, so a request with the current or
+previous bearer follows the path above unchanged. Any other bearer is verified
+as an Authentik token: RS256 only, with a 2048-bit or larger RSA signature key
+selected by `kid` from the configured key set, the exact issuer, the audience,
+a required `exp` and an optional `nbf` (with the same 30-second clock
+allowance), a non-empty `sub`, and the exact outermost `act.sub`. A nested
+`act` is ignored. When `iat` is present it must precede `exp` and not be in the
+future. A request that also carries `X-MCP-Identity` is refused, so only one
+identity applies. The Authentik key set uses the same bounded cache, refresh
+cooldown and `Retry-After` behaviour as the gateway's, but its keys are never
+used for `X-MCP-Identity`, and the gateway's keys are never used here.
+
+An admitted token's `sub` and `act.sub` become the caller and actor. Approval
+sessions and files are owned by the Authentik issuer, subject and actor, so
+work started through the MCP gateway is not visible through Authentik tokens,
+and the reverse. The server refuses to start if the Authentik issuer equals
+`INFISICAL_MCP_IDENTITY_ISSUER`, which keeps those owners distinct. Any bearer
+that is not a static bearer can make the server read the Authentik key set, at
+most once every five seconds.
 
 See [.env.example](../.env.example) for an HTTP configuration example. In particular,
 operators must set the Host allowlist to the advertised service

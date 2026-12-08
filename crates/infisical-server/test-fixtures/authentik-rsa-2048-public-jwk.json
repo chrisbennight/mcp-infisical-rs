@@ -1,0 +1,8 @@
+{
+  "kty": "RSA",
+  "use": "sig",
+  "alg": "RS256",
+  "kid": "authentik-test",
+  "n": "x43FAb123JnPOSw4ahpmbzi6amsSpeEkf-fHEzASL8RVMO5Jo8WsUzzR5MqQ8AHnXifS4qGZ5hMh7hTUix4IGo_oDkHEfyndY-siFYvybzojfjnq4AsZeWdvoW69rMjQoYPgIYIciELUJL6OWlF1kDHrA6equbCuv-AbiJ2dYnla4e3Sy77mHyY31r3B74rzSN10CpI5Z-IOCMW7I1sjNwHEN6FOmcxXOHw6a3d0OVYZ1FStRSgttqemCunW0eGQSRRFfjJFNE10lAKqH1QXIsyYJ8q1-MsRqkFU87A7yemjHvmOl9dHw7VQVxt9jBsW0Rdg3yUGrIJ3mRWYCYHCsw",
+  "e": "AQAB"
+}

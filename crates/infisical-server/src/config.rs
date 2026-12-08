@@ -5,7 +5,9 @@ use infisical_api::{ClientConfigError, ClientSettings, InfisicalClient, SecretVa
 use thiserror::Error;
 use url::Url;
 
-use crate::auth::{BearerConfigError, GatewayBearers, IdentityVerifierSettings};
+use crate::auth::{
+    AuthentikVerifierSettings, BearerConfigError, GatewayBearers, IdentityVerifierSettings,
+};
 
 const DEFAULT_HOST: &str = "0.0.0.0";
 const DEFAULT_PORT: u16 = 8000;
@@ -31,6 +33,8 @@ pub struct Settings {
     pub max_body_bytes: usize,
     pub bearers: Arc<GatewayBearers>,
     pub identity: Option<IdentityVerifierSettings>,
+    /// Optional Authentik token path; `None` keeps only the static bearer path.
+    pub authentik: Option<AuthentikVerifierSettings>,
     pub infisical: InfisicalClient,
     pub files: Option<FileSettings>,
 }
@@ -181,6 +185,23 @@ impl Settings {
         } else {
             None
         };
+        let authentik = authentik_from_lookup(optional)?;
+        if authentik.is_some() && profile != HttpProfile::Gateway {
+            return Err(SettingsError::Invalid {
+                variable: AUTHENTIK_VARIABLES[0],
+                message: "Authentik tokens are accepted only in the gateway profile".into(),
+            });
+        }
+        // Approval owners include the issuer; distinct issuers keep work
+        // started through one path out of reach of the other.
+        if let (Some(identity), Some(authentik)) = (&identity, &authentik)
+            && identity.issuer == authentik.issuer
+        {
+            return Err(SettingsError::Invalid {
+                variable: AUTHENTIK_VARIABLES[0],
+                message: "must differ from INFISICAL_MCP_IDENTITY_ISSUER".into(),
+            });
+        }
         let infisical = infisical_from_env()?;
 
         Ok(Self {
@@ -216,6 +237,7 @@ impl Settings {
             )?,
             bearers,
             identity,
+            authentik,
             infisical,
             files: file_settings_from_env()?,
         })
@@ -231,6 +253,46 @@ impl Settings {
             host: value_or("INFISICAL_MCP_HOST", DEFAULT_HOST),
             port: parse_number("INFISICAL_MCP_PORT", DEFAULT_PORT, 1, u16::MAX)?,
         })
+    }
+}
+
+const AUTHENTIK_VARIABLES: [&str; 4] = [
+    "INFISICAL_MCP_AUTHENTIK_ISSUER",
+    "INFISICAL_MCP_AUTHENTIK_JWKS_URL",
+    "INFISICAL_MCP_AUTHENTIK_AUDIENCE",
+    "INFISICAL_MCP_AUTHENTIK_ACTOR",
+];
+
+/// Read the optional Authentik token settings: all four values, or none.
+///
+/// A partial set is refused so a typo cannot silently leave the path off, or
+/// half configured.
+fn authentik_from_lookup(
+    lookup: impl Fn(&'static str) -> Option<String>,
+) -> Result<Option<AuthentikVerifierSettings>, SettingsError> {
+    let [issuer, jwks_url, audience, actor] = AUTHENTIK_VARIABLES.map(&lookup);
+    match (issuer, jwks_url, audience, actor) {
+        (None, None, None, None) => Ok(None),
+        (Some(issuer), Some(jwks_url), Some(audience), Some(actor)) => {
+            Ok(Some(AuthentikVerifierSettings {
+                jwks_url: parse_url(AUTHENTIK_VARIABLES[1], &jwks_url)?,
+                issuer,
+                audience,
+                actor,
+                request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
+                cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
+            }))
+        }
+        _ => {
+            let missing = AUTHENTIK_VARIABLES
+                .into_iter()
+                .find(|variable| lookup(variable).is_none())
+                .unwrap_or(AUTHENTIK_VARIABLES[0]);
+            Err(SettingsError::Invalid {
+                variable: missing,
+                message: "set all four INFISICAL_MCP_AUTHENTIK_* variables, or none of them".into(),
+            })
+        }
     }
 }
 
@@ -548,7 +610,8 @@ fn parse_csv(value: &str) -> impl Iterator<Item = &str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        parse_allowed_hosts, parse_allowed_origins, parse_boolean, parse_file_public_origin,
+        AUTHENTIK_VARIABLES, authentik_from_lookup, parse_allowed_hosts, parse_allowed_origins,
+        parse_boolean, parse_file_public_origin,
     };
 
     #[test]
@@ -584,6 +647,50 @@ mod tests {
         );
         assert!(parse_allowed_origins("").unwrap().is_empty());
         assert!(parse_allowed_origins("https://mcp.example/path").is_err());
+    }
+
+    #[test]
+    fn authentik_settings_are_all_or_nothing() {
+        let full = |variable: &'static str| {
+            Some(
+                match variable {
+                    "INFISICAL_MCP_AUTHENTIK_ISSUER" => "https://auth.example/application/o/x/",
+                    "INFISICAL_MCP_AUTHENTIK_JWKS_URL" => {
+                        "https://auth.example/application/o/x/jwks/"
+                    }
+                    "INFISICAL_MCP_AUTHENTIK_AUDIENCE" => "http://infisical-mcp:8000/mcp",
+                    "INFISICAL_MCP_AUTHENTIK_ACTOR" => "tyk-exchange",
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        };
+        assert!(authentik_from_lookup(|_| None).unwrap().is_none());
+        let settings = authentik_from_lookup(full).unwrap().unwrap();
+        assert_eq!(settings.issuer, "https://auth.example/application/o/x/");
+        assert_eq!(settings.audience, "http://infisical-mcp:8000/mcp");
+        assert_eq!(settings.actor, "tyk-exchange");
+
+        for omitted in AUTHENTIK_VARIABLES {
+            let partial = |variable: &'static str| {
+                if variable == omitted {
+                    None
+                } else {
+                    full(variable)
+                }
+            };
+            match authentik_from_lookup(partial) {
+                Err(super::SettingsError::Invalid { variable, .. }) => {
+                    assert_eq!(variable, omitted);
+                }
+                other => panic!("partial settings must fail, got {:?}", other.is_ok()),
+            }
+        }
+        let only_issuer = |variable: &'static str| {
+            (variable == "INFISICAL_MCP_AUTHENTIK_ISSUER")
+                .then(|| "https://auth.example/application/o/x/".to_owned())
+        };
+        assert!(authentik_from_lookup(only_issuer).is_err());
     }
 
     #[test]
