@@ -38,6 +38,9 @@ const AUTHENTIK_EARLY_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 /// First and largest wait before retrying a failed Authentik key fetch.
 const AUTHENTIK_RETRY_INITIAL: Duration = Duration::from_secs(1);
 const AUTHENTIK_RETRY_MAXIMUM: Duration = Duration::from_mins(1);
+/// Held Authentik keys are trusted for at most two refresh intervals after
+/// they were read, so a key withdrawn while refreshes fail stops working soon.
+const AUTHENTIK_HELD_KEY_INTERVALS: u32 = 2;
 /// Smallest RSA modulus accepted for Authentik signatures, in bits.
 const MINIMUM_RSA_MODULUS_BITS: usize = 2048;
 
@@ -223,6 +226,8 @@ pub enum IdentityVerifierError {
     InvalidClaims,
     #[error("Authentik audience and actor must be non-empty")]
     EmptyAuthentikBinding,
+    #[error("Authentik issuer and actor must be at most 512 bytes without control characters")]
+    InvalidAuthentikOwner,
 }
 
 impl IdentityVerifier {
@@ -448,6 +453,14 @@ impl AuthentikVerifier {
         if settings.audience.is_empty() || settings.actor.is_empty() {
             return Err(IdentityVerifierError::EmptyAuthentikBinding);
         }
+        // Every admitted caller's approval owner is built from the issuer and
+        // actor; refuse at startup a binding that could never build one.
+        infisical_mcp::approval::ApprovalOwner::new(
+            settings.issuer.clone(),
+            "startup-check".into(),
+            settings.actor.clone(),
+        )
+        .map_err(|_| IdentityVerifierError::InvalidAuthentikOwner)?;
         let fetcher = IdentityVerifier::new(IdentityVerifierSettings {
             jwks_url: settings.jwks_url,
             issuer: settings.issuer,
@@ -480,18 +493,22 @@ impl AuthentikVerifier {
         tokio::spawn(async move {
             let mut retry = AUTHENTIK_RETRY_INITIAL;
             loop {
-                let wait = if verifier.refresh_once().await {
+                if verifier.refresh_once().await {
                     retry = AUTHENTIK_RETRY_INITIAL;
-                    verifier.fetcher.settings.cache_ttl
+                    tokio::select! {
+                        () = cancellation.cancelled() => return,
+                        () = tokio::time::sleep(verifier.fetcher.settings.cache_ttl) => {}
+                        () = verifier.early_refresh.notified() => {}
+                    }
                 } else {
+                    // While reads fail, only the backoff decides the next try;
+                    // unknown key IDs cannot shorten it.
                     let wait = retry;
                     retry = (retry * 2).min(AUTHENTIK_RETRY_MAXIMUM);
-                    wait
-                };
-                tokio::select! {
-                    () = cancellation.cancelled() => return,
-                    () = tokio::time::sleep(wait) => {}
-                    () = verifier.early_refresh.notified() => {}
+                    tokio::select! {
+                        () = cancellation.cancelled() => return,
+                        () = tokio::time::sleep(wait) => {}
+                    }
                 }
             }
         });
@@ -508,19 +525,20 @@ impl AuthentikVerifier {
                 true
             }
             Err(error) => {
-                tracing::warn!(%error, "could not read Authentik's signing keys; Authentik tokens are refused until a read succeeds");
+                tracing::warn!(%error, "could not read Authentik's signing keys; keys read in the last two refresh intervals stay in use, and Authentik tokens are refused after that until a read succeeds");
                 false
             }
         }
     }
 
-    /// The held key a token names, without any network access. Keys older
-    /// than the maximum cache age are not used, so a key set that cannot be
-    /// refreshed stops being trusted. An unknown key ID asks the background
+    /// The held key a token names, without any network access. Keys read
+    /// more than two refresh intervals ago are not used, so a key set that
+    /// cannot be refreshed stops being trusted. An unknown key ID asks the background
     /// task for an early refresh, at most once per interval.
     async fn held_key(&self, key_id: &str) -> Result<Jwk, IdentityVerifierError> {
         let found = self.held.read().await.as_ref().and_then(|held| {
-            (held.fetched_at.elapsed() <= MAXIMUM_JWKS_CACHE_TTL)
+            (held.fetched_at.elapsed()
+                <= self.fetcher.settings.cache_ttl * AUTHENTIK_HELD_KEY_INTERVALS)
                 .then(|| held.set.find(key_id).cloned())
                 .flatten()
         });
@@ -1407,6 +1425,22 @@ mod tests {
         assert!(matches!(
             AuthentikVerifier::new(settings(url, "http://infisical-mcp:8000/mcp", "")),
             Err(IdentityVerifierError::EmptyAuthentikBinding)
+        ));
+        assert!(matches!(
+            AuthentikVerifier::new(settings(
+                url,
+                "http://infisical-mcp:8000/mcp",
+                &"a".repeat(513)
+            )),
+            Err(IdentityVerifierError::InvalidAuthentikOwner)
+        ));
+        assert!(matches!(
+            AuthentikVerifier::new(settings(
+                url,
+                "http://infisical-mcp:8000/mcp",
+                "tyk\nexchange"
+            )),
+            Err(IdentityVerifierError::InvalidAuthentikOwner)
         ));
         assert!(matches!(
             AuthentikVerifier::new(settings(

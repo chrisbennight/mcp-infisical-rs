@@ -788,8 +788,6 @@ mod tests {
         let (router, _key, jwks) = authentik_test_router().await;
         let before = authentik_fetches(&jwks.received_requests().await.unwrap());
         let claims = authentik_claims(unix_timestamp());
-        let mut header = Header::new(Algorithm::RS256);
-        header.kid = Some("rotated-in".to_owned());
         let der = URL_SAFE_NO_PAD
             .decode(
                 include_str!("../test-fixtures/authentik-rsa-2048-pkcs1-private-key.txt")
@@ -801,8 +799,11 @@ mod tests {
                     .replace('/', "_"),
             )
             .unwrap();
-        let unknown = encode(&header, &claims, &EncodingKey::from_rsa_der(&der)).unwrap();
-        for _ in 0..5 {
+        // Distinct unknown key IDs, so a per-key limit could not pass.
+        for index in 0..5 {
+            let mut header = Header::new(Algorithm::RS256);
+            header.kid = Some(format!("rotated-in-{index}"));
+            let unknown = encode(&header, &claims, &EncodingKey::from_rsa_der(&der)).unwrap();
             assert_eq!(
                 initialize_status(&router, &unknown, None).await,
                 StatusCode::UNAUTHORIZED

@@ -56,14 +56,14 @@ gateway's keys are never used here.
 
 Requests never fetch Authentik's keys. A background task reads the key set at
 startup, then every five minutes, through the same bounded, redirect-free client
-as the gateway's key set. If a read fails, the server keeps running: the static
-bearer path is unaffected, Authentik tokens are refused until a read succeeds,
-and the task retries after 1 second, doubling to at most 1 minute. A request is
+as the gateway's key set. If a read fails, the server keeps running and the
+static bearer path is unaffected. Keys from the last successful read stay in use
+for at most ten minutes after that read; after that, Authentik tokens are
+refused until a read succeeds. The task retries after 1 second, doubling to at
+most 1 minute, and unknown key IDs cannot shorten that wait. A request is
 verified only against the keys already held, so it never waits on Authentik. A
 token whose `kid` is not held is refused like any other bad token and asks the
-task to refresh early, at most once every 30 seconds. Held keys are not used
-once they are more than an hour old, so a key set that cannot be refreshed
-stops being trusted. A token signed with a key added in Authentik since the
+task to refresh early, at most once every 30 seconds. A token signed with a key added in Authentik since the
 last read is refused until the next read; Authentik's key rotation overlap
 covers that window.
 
