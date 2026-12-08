@@ -183,6 +183,34 @@ fn server_refuses_an_authentik_issuer_equal_to_the_gateway_issuer() {
 }
 
 #[test]
+fn server_refuses_authentik_tokens_with_files_but_no_human_approval() {
+    let output = configured_server_command("http://127.0.0.1:9")
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_ISSUER",
+            "https://auth.test/application/o/tyk-upstream-infisical/",
+        )
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_JWKS_URL",
+            "https://auth.test/application/o/tyk-upstream-infisical/jwks/",
+        )
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_AUDIENCE",
+            "http://infisical-mcp:8000/mcp",
+        )
+        .env("INFISICAL_MCP_AUTHENTIK_ACTOR", "tyk-exchange")
+        .env("INFISICAL_MCP_FILE_PUBLIC_URL", "http://infisical-mcp:8000")
+        .env_remove("INFISICAL_MCP_HUMAN_APPROVAL_ENABLED")
+        .output()
+        .expect("server command must start");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
+        "configuration error: invalid value for INFISICAL_MCP_AUTHENTIK_ISSUER: Authentik tokens with file transfers require human approval\n"
+    );
+}
+
+#[test]
 fn server_rejects_a_malformed_private_http_opt_in() {
     for invalid in ["", " ", " true ", "false ", "TRUE", "yes"] {
         let output = configured_server_command("http://server:8080")

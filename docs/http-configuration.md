@@ -48,8 +48,8 @@ as an Authentik token: RS256 only, with a 2048-bit or larger RSA signature key
 selected by `kid` from the configured key set, the exact issuer, the audience,
 a required `exp` and an optional `nbf` (with the same 30-second clock
 allowance), a non-empty `sub`, and the exact outermost `act.sub`. A nested
-`act` is ignored. When `iat` is present it must precede `exp` and not be in the
-future. A request that also carries `X-MCP-Identity` is refused, so only one
+`act` is ignored. When `iat` is present it must precede `exp` and be no more
+than 30 seconds in the future. A request that also carries `X-MCP-Identity` is refused, so only one
 identity applies. The Authentik key set uses the same bounded cache, refresh
 cooldown and `Retry-After` behaviour as the gateway's, but its keys are never
 used for `X-MCP-Identity`, and the gateway's keys are never used here.
@@ -58,9 +58,12 @@ An admitted token's `sub` and `act.sub` become the caller and actor. Approval
 sessions and files are owned by the Authentik issuer, subject and actor, so
 work started through the MCP gateway is not visible through Authentik tokens,
 and the reverse. The server refuses to start if the Authentik issuer equals
-`INFISICAL_MCP_IDENTITY_ISSUER`, which keeps those owners distinct. Any bearer
-that is not a static bearer can make the server read the Authentik key set, at
-most once every five seconds.
+`INFISICAL_MCP_IDENTITY_ISSUER`, which keeps those owners distinct. It also
+refuses Authentik tokens with file transfers but without human approval,
+because no file owner is recorded in that mode. A token whose owner cannot be
+recorded is refused. Any bearer that is not a static bearer can make the server
+read the Authentik key set: an unknown key ID causes at most one refresh every
+five seconds, in addition to the normal refresh when the cache expires.
 
 See [.env.example](../.env.example) for an HTTP configuration example. In particular,
 operators must set the Host allowlist to the advertised service

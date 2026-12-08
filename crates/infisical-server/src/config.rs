@@ -185,28 +185,19 @@ impl Settings {
         } else {
             None
         };
-        let authentik = authentik_from_lookup(optional)?;
-        if authentik.is_some() && profile != HttpProfile::Gateway {
-            return Err(SettingsError::Invalid {
-                variable: AUTHENTIK_VARIABLES[0],
-                message: "Authentik tokens are accepted only in the gateway profile".into(),
-            });
-        }
-        // Approval owners include the issuer; distinct issuers keep work
-        // started through one path out of reach of the other.
-        if let (Some(identity), Some(authentik)) = (&identity, &authentik)
-            && identity.issuer == authentik.issuer
-        {
-            return Err(SettingsError::Invalid {
-                variable: AUTHENTIK_VARIABLES[0],
-                message: "must differ from INFISICAL_MCP_IDENTITY_ISSUER".into(),
-            });
-        }
         let infisical = infisical_from_env()?;
+        let approval = approval_settings_from_env()?;
+        let files = file_settings_from_env()?;
+        let authentik = checked_authentik(
+            profile,
+            identity.as_ref(),
+            approval.is_some(),
+            files.is_some(),
+        )?;
 
         Ok(Self {
             host: listener.host,
-            approval: approval_settings_from_env()?,
+            approval,
             operation_profile: operation_profile_from_env()?,
             port: listener.port,
             log_level: value_or("INFISICAL_MCP_LOG_LEVEL", "info"),
@@ -239,7 +230,7 @@ impl Settings {
             identity,
             authentik,
             infisical,
-            files: file_settings_from_env()?,
+            files,
         })
     }
 
@@ -254,6 +245,38 @@ impl Settings {
             port: parse_number("INFISICAL_MCP_PORT", DEFAULT_PORT, 1, u16::MAX)?,
         })
     }
+}
+
+/// The Authentik settings, refused in combinations that would weaken ownership.
+fn checked_authentik(
+    profile: HttpProfile,
+    identity: Option<&IdentityVerifierSettings>,
+    approval_enabled: bool,
+    files_enabled: bool,
+) -> Result<Option<AuthentikVerifierSettings>, SettingsError> {
+    let Some(authentik) = authentik_from_lookup(optional)? else {
+        return Ok(None);
+    };
+    let refuse = |message: &str| {
+        Err(SettingsError::Invalid {
+            variable: AUTHENTIK_VARIABLES[0],
+            message: message.into(),
+        })
+    };
+    if profile != HttpProfile::Gateway {
+        return refuse("Authentik tokens are accepted only in the gateway profile");
+    }
+    // Approval owners include the issuer; distinct issuers keep work started
+    // through one path out of reach of the other.
+    if identity.is_some_and(|identity| identity.issuer == authentik.issuer) {
+        return refuse("must differ from INFISICAL_MCP_IDENTITY_ISSUER");
+    }
+    // Without human approval no file owner is recorded, so callers from both
+    // paths would share secret file references.
+    if files_enabled && !approval_enabled {
+        return refuse("Authentik tokens with file transfers require human approval");
+    }
+    Ok(Some(authentik))
 }
 
 const AUTHENTIK_VARIABLES: [&str; 4] = [

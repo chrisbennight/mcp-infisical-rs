@@ -786,6 +786,10 @@ mod tests {
             ),
             ("empty subject", mutate(&|c| c["sub"] = json!(""))),
             (
+                "subject too long to own approvals",
+                mutate(&|c| c["sub"] = json!("u".repeat(513))),
+            ),
+            (
                 "no subject",
                 mutate(&|c| {
                     c.as_object_mut().unwrap().remove("sub");

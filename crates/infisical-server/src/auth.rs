@@ -33,8 +33,8 @@ const MAXIMUM_IDENTITY_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAXIMUM_JWKS_CACHE_TTL: Duration = Duration::from_hours(1);
 const UNKNOWN_KEY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
 const FAILED_KEY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
-/// Smallest RSA modulus accepted for Authentik signatures, in bytes (2048 bits).
-const MINIMUM_RSA_MODULUS_BYTES: usize = 256;
+/// Smallest RSA modulus accepted for Authentik signatures, in bits.
+const MINIMUM_RSA_MODULUS_BITS: usize = 2048;
 
 /// Current and optional previous HTTP connection credentials.
 pub struct GatewayBearers {
@@ -504,6 +504,19 @@ fn validate_authentik_claims(
     Ok(())
 }
 
+/// Length of a big-endian unsigned integer in bits, ignoring leading zeros.
+fn modulus_bits(modulus: &[u8]) -> usize {
+    let Some(start) = modulus.iter().position(|byte| *byte != 0) else {
+        return 0;
+    };
+    let Some((first, rest)) = modulus.get(start..).and_then(<[u8]>::split_first) else {
+        return 0;
+    };
+    rest.len()
+        .saturating_mul(8)
+        .saturating_add(8_usize.saturating_sub(first.leading_zeros() as usize))
+}
+
 fn validate_authentik_jwk(jwk: &Jwk) -> Result<(), IdentityVerifierError> {
     if jwk.common.public_key_use != Some(PublicKeyUse::Signature) {
         return Err(IdentityVerifierError::InvalidJwks);
@@ -517,8 +530,7 @@ fn validate_authentik_jwk(jwk: &Jwk) -> Result<(), IdentityVerifierError> {
     let modulus = URL_SAFE_NO_PAD
         .decode(&parameters.n)
         .map_err(|_| IdentityVerifierError::InvalidJwks)?;
-    let significant = modulus.iter().skip_while(|byte| **byte == 0).count();
-    if significant < MINIMUM_RSA_MODULUS_BYTES {
+    if modulus_bits(&modulus) < MINIMUM_RSA_MODULUS_BITS {
         return Err(IdentityVerifierError::InvalidJwks);
     }
     Ok(())
@@ -665,13 +677,15 @@ pub async fn require_mcp_authentication(
             }
             Err(_) => return unauthorized(),
         };
-        if let Ok(owner) = infisical_mcp::approval::ApprovalOwner::new(
+        // Refuse rather than admit a caller whose ownership cannot be recorded.
+        let Ok(owner) = infisical_mcp::approval::ApprovalOwner::new(
             authentik.issuer().to_owned(),
             principal.subject.clone(),
             principal.actor_subject.clone(),
-        ) {
-            request.extensions_mut().insert(owner);
-        }
+        ) else {
+            return unauthorized();
+        };
+        request.extensions_mut().insert(owner);
         request.extensions_mut().insert(principal);
         return next.run(request).await;
     }
@@ -788,6 +802,7 @@ mod tests {
         http::{HeaderMap, HeaderValue, header},
         routing::get,
     };
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use infisical_api::ResolutionPolicy;
     use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, Jwk, JwkSet, KeyAlgorithm};
     use reqwest::dns::{Addrs, Name, Resolve, Resolving};
@@ -1264,12 +1279,22 @@ mod tests {
         wrong_algorithm.common.key_algorithm = Some(KeyAlgorithm::RS512);
         assert!(validate_authentik_jwk(&wrong_algorithm).is_err());
 
-        let mut small = valid;
-        let AlgorithmParameters::RSA(parameters) = &mut small.algorithm else {
-            panic!("test fixture must be an RSA key");
+        let with_modulus = |bytes: &[u8]| {
+            let mut key = authentik_jwk();
+            let AlgorithmParameters::RSA(parameters) = &mut key.algorithm else {
+                panic!("test fixture must be an RSA key");
+            };
+            parameters.n = URL_SAFE_NO_PAD.encode(bytes);
+            key
         };
-        parameters.n = "AQAB".repeat(80);
-        assert!(validate_authentik_jwk(&small).is_err());
+        let mut exactly_2048 = vec![0xff; 256];
+        assert!(validate_authentik_jwk(&with_modulus(&exactly_2048)).is_ok());
+        exactly_2048.insert(0, 0);
+        assert!(validate_authentik_jwk(&with_modulus(&exactly_2048)).is_ok());
+        let mut bits_2047 = vec![0xff; 256];
+        bits_2047[0] = 0x7f;
+        assert!(validate_authentik_jwk(&with_modulus(&bits_2047)).is_err());
+        assert!(validate_authentik_jwk(&with_modulus(&[0xff; 128])).is_err());
 
         let mut gateway_key = signature_jwk();
         gateway_key.common.key_algorithm = Some(KeyAlgorithm::RS256);
