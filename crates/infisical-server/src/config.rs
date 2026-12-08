@@ -254,7 +254,9 @@ fn checked_authentik(
     approval_enabled: bool,
     files_enabled: bool,
 ) -> Result<Option<AuthentikVerifierSettings>, SettingsError> {
-    let Some(authentik) = authentik_from_lookup(optional)? else {
+    // Read raw values so a variable that is set but blank is refused rather
+    // than silently treated as unset.
+    let Some(authentik) = authentik_from_lookup(|variable| env::var(variable).ok())? else {
         return Ok(None);
     };
     let refuse = |message: &str| {
@@ -296,12 +298,27 @@ fn authentik_from_lookup(
     let [issuer, jwks_url, audience, actor] = AUTHENTIK_VARIABLES.map(&lookup);
     match (issuer, jwks_url, audience, actor) {
         (None, None, None, None) => Ok(None),
+        values
+            if [&values.0, &values.1, &values.2, &values.3]
+                .into_iter()
+                .flatten()
+                .any(|value| value.trim().is_empty()) =>
+        {
+            let blank = AUTHENTIK_VARIABLES
+                .into_iter()
+                .find(|variable| lookup(variable).is_some_and(|value| value.trim().is_empty()))
+                .unwrap_or(AUTHENTIK_VARIABLES[0]);
+            Err(SettingsError::Invalid {
+                variable: blank,
+                message: "must not be blank; unset it to disable Authentik tokens".into(),
+            })
+        }
         (Some(issuer), Some(jwks_url), Some(audience), Some(actor)) => {
             Ok(Some(AuthentikVerifierSettings {
-                jwks_url: parse_url(AUTHENTIK_VARIABLES[1], &jwks_url)?,
-                issuer,
-                audience,
-                actor,
+                jwks_url: parse_url(AUTHENTIK_VARIABLES[1], jwks_url.trim())?,
+                issuer: issuer.trim().to_owned(),
+                audience: audience.trim().to_owned(),
+                actor: actor.trim().to_owned(),
                 request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
                 cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
             }))
@@ -709,6 +726,23 @@ mod tests {
                 other => panic!("partial settings must fail, got {:?}", other.is_ok()),
             }
         }
+        let blank_audience = |variable: &'static str| {
+            if variable == "INFISICAL_MCP_AUTHENTIK_AUDIENCE" {
+                Some("  ".to_owned())
+            } else {
+                full(variable)
+            }
+        };
+        match authentik_from_lookup(blank_audience) {
+            Err(super::SettingsError::Invalid { variable, .. }) => {
+                assert_eq!(variable, "INFISICAL_MCP_AUTHENTIK_AUDIENCE");
+            }
+            other => panic!("a blank setting must fail, got {:?}", other.is_ok()),
+        }
+        let only_blank = |variable: &'static str| {
+            (variable == "INFISICAL_MCP_AUTHENTIK_ACTOR").then(String::new)
+        };
+        assert!(authentik_from_lookup(only_blank).is_err());
         let only_issuer = |variable: &'static str| {
             (variable == "INFISICAL_MCP_AUTHENTIK_ISSUER")
                 .then(|| "https://auth.example/application/o/x/".to_owned())

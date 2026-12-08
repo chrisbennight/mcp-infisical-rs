@@ -33,7 +33,8 @@ configured; `Host` is always matched against exact authorities.
 The gateway profile can also accept an access token issued by Authentik, for
 example one that Tyk Plus obtained through token exchange. Set all four of these
 variables to enable it; set none to keep only the path above. The server refuses
-to start with a partial set, or with any of them in the standalone profile.
+to start with a partial set, with a variable that is set but blank, or with any
+of them in the standalone profile.
 
 | Variable | Meaning |
 |---|---|
@@ -52,7 +53,10 @@ allowance), a non-empty `sub`, and the exact outermost `act.sub`. A nested
 than 30 seconds in the future. A request that also carries `X-MCP-Identity` is refused, so only one
 identity applies. The Authentik key set uses the same bounded cache, refresh
 cooldown and `Retry-After` behaviour as the gateway's, but its keys are never
-used for `X-MCP-Identity`, and the gateway's keys are never used here.
+used for `X-MCP-Identity`, and the gateway's keys are never used here. A token
+whose key would have to wait for a key-set fetch already in progress is refused
+at once with `Retry-After: 1`, so unverified callers never hold a request slot
+while Authentik answers.
 
 An admitted token's `sub` and `act.sub` become the caller and actor. Approval
 sessions and files are owned by the Authentik issuer, subject and actor, so
