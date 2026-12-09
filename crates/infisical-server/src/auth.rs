@@ -378,6 +378,12 @@ impl IdentityVerifier {
     }
 
     async fn fetch_jwks(&self) -> Result<JwkSet, IdentityVerifierError> {
+        let body = self.fetch_jwks_body().await?;
+        serde_json::from_slice(&body).map_err(|_| IdentityVerifierError::InvalidJwks)
+    }
+
+    /// The key set document, read within the size limit but not yet parsed.
+    async fn fetch_jwks_body(&self) -> Result<Vec<u8>, IdentityVerifierError> {
         let mut response = self
             .client
             .get(self.settings.jwks_url.clone())
@@ -396,7 +402,7 @@ impl IdentityVerifier {
         {
             extend_bounded_jwks_body(&mut body, &chunk)?;
         }
-        serde_json::from_slice(&body).map_err(|_| IdentityVerifierError::InvalidJwks)
+        Ok(body)
     }
 }
 
@@ -586,18 +592,15 @@ impl AuthentikVerifier {
     /// Read the key set once and hold exactly its usable keys; report whether
     /// it had any.
     async fn refresh_once(&self) -> bool {
-        match self.fetcher.fetch_jwks().await {
-            Ok(mut set) => {
+        let read = match self.fetcher.fetch_jwks_body().await {
+            Ok(body) => usable_authentik_keys(&body),
+            Err(error) => Err(error),
+        };
+        match read {
+            Ok(set) => {
                 // A successful read is authoritative: the held keys become the
                 // usable keys it published, even none, so a key Authentik
-                // withdraws stops working at once. A key without an identifier
-                // can never be selected, and one that cannot build a verifier
-                // could never check a signature.
-                set.keys.retain(|jwk| {
-                    jwk.common.key_id.is_some()
-                        && validate_authentik_jwk(jwk).is_ok()
-                        && DecodingKey::from_jwk(jwk).is_ok()
-                });
+                // withdraws stops working at once.
                 let usable = !set.keys.is_empty();
                 *self.held.write().await = Some(HeldKeys {
                     set,
@@ -714,6 +717,33 @@ fn modulus_bits(modulus: &[u8]) -> usize {
     rest.len()
         .saturating_mul(8)
         .saturating_add(8_usize.saturating_sub(first.leading_zeros() as usize))
+}
+
+/// Authentik's key set document, read one entry at a time.
+#[derive(Deserialize)]
+struct PublishedKeys {
+    keys: Vec<serde_json::Value>,
+}
+
+/// The usable keys in a key set document. One entry this server cannot read
+/// is skipped rather than failing the whole read, so it cannot keep keys that
+/// the same document has withdrawn. A key without an identifier can never be
+/// selected, and one that cannot build a verifier could never check a
+/// signature.
+fn usable_authentik_keys(body: &[u8]) -> Result<JwkSet, IdentityVerifierError> {
+    let published: PublishedKeys =
+        serde_json::from_slice(body).map_err(|_| IdentityVerifierError::InvalidJwks)?;
+    let keys = published
+        .keys
+        .into_iter()
+        .filter_map(|entry| serde_json::from_value::<Jwk>(entry).ok())
+        .filter(|jwk| {
+            jwk.common.key_id.is_some()
+                && validate_authentik_jwk(jwk).is_ok()
+                && DecodingKey::from_jwk(jwk).is_ok()
+        })
+        .collect();
+    Ok(JwkSet { keys })
 }
 
 fn validate_authentik_jwk(jwk: &Jwk) -> Result<(), IdentityVerifierError> {
@@ -1505,20 +1535,22 @@ mod tests {
             .and(path("/jwks"))
             .respond_with(move |_: &wiremock::Request| {
                 let mut key = authentik_jwk();
-                let keys = match observed.fetch_add(1, Ordering::SeqCst) {
+                let body = match observed.fetch_add(1, Ordering::SeqCst) {
                     // The same key ID with an exponent that cannot be decoded.
                     1 => {
                         let AlgorithmParameters::RSA(parameters) = &mut key.algorithm else {
                             panic!("test fixture must be an RSA key");
                         };
                         parameters.e = "!".into();
-                        vec![key]
+                        json!({ "keys": [key] })
                     }
+                    // An entry this server cannot read does not fail the read.
+                    2 => json!({ "keys": [{ "kty": 5 }, key] }),
                     // Every key withdrawn.
-                    3 => Vec::new(),
-                    _ => vec![key],
+                    3 => json!({ "keys": [] }),
+                    _ => json!({ "keys": [key] }),
                 };
-                ResponseTemplate::new(200).set_body_json(JwkSet { keys })
+                ResponseTemplate::new(200).set_body_json(body)
             })
             .expect(4)
             .mount(&server)
