@@ -54,6 +54,13 @@ gateway-signed caller identity. The bearer proves the caller is the gateway;
 the signed identity supplies verified request context. It does not by itself
 produce a per-user operation audit trail. Neither token is forwarded to Infisical.
 
+When the optional Authentik settings are configured, the gateway profile also
+accepts an Authentik access token alone, in place of the bearer and signed
+identity. That token proves who the caller is and which client exchanged it;
+this server applies no gateway policy to it, so the exchanging client is the
+authorization point for that path. See
+[Optional Authentik tokens](docs/http-configuration.md#optional-authentik-tokens).
+
 ## Stateless Streamable HTTP
 
 The server uses the JSON response form of stateless MCP Streamable HTTP. The

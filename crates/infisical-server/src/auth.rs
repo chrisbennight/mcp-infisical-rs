@@ -233,6 +233,10 @@ pub enum IdentityVerifierError {
     EmptyAuthentikBinding,
     #[error("Authentik issuer and actor must be at most 512 bytes without control characters")]
     InvalidAuthentikOwner,
+    #[error(
+        "Authentik JWKS URL must be HTTPS or loopback HTTP without userinfo, query, or fragment"
+    )]
+    UnsafeAuthentikJwksUrl,
 }
 
 impl IdentityVerifier {
@@ -528,6 +532,12 @@ impl AuthentikVerifier {
             allow_private_http: false,
             request_timeout: settings.request_timeout,
             cache_ttl: settings.cache_ttl,
+        })
+        .map_err(|error| match error {
+            // Name the Authentik setting, which never allows private HTTP,
+            // rather than the gateway identity setting.
+            IdentityVerifierError::UnsafeJwksUrl => IdentityVerifierError::UnsafeAuthentikJwksUrl,
+            other => other,
         })?;
         Ok(Self {
             fetcher,
@@ -1693,7 +1703,7 @@ mod tests {
                 "http://infisical-mcp:8000/mcp",
                 "tyk-exchange"
             )),
-            Err(IdentityVerifierError::UnsafeJwksUrl)
+            Err(IdentityVerifierError::UnsafeAuthentikJwksUrl)
         ));
     }
 
