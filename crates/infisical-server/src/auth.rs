@@ -452,8 +452,9 @@ struct AuthentikClaims {
     sub: String,
     exp: i64,
     /// Absent is allowed; present must be a number, so `null` is refused.
+    /// Seconds may be fractional.
     #[serde(default, deserialize_with = "present_number")]
-    iat: Option<i64>,
+    iat: Option<f64>,
     #[serde(deserialize_with = "actor_object")]
     act: ActClaim,
 }
@@ -471,11 +472,11 @@ where
     }
 }
 
-fn present_number<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+fn present_number<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    i64::deserialize(deserializer).map(Some)
+    f64::deserialize(deserializer).map(Some)
 }
 
 impl AuthentikVerifier {
@@ -698,10 +699,17 @@ fn validate_authentik_claims(
     if claims.sub.is_empty() || claims.act.sub != actor {
         return Err(IdentityVerifierError::InvalidClaims);
     }
-    if let Some(issued_at) = claims.iat
-        && (claims.exp <= issued_at || issued_at > now.saturating_add(CLOCK_SKEW_SECONDS))
-    {
-        return Err(IdentityVerifierError::InvalidClaims);
+    if let Some(issued_at) = claims.iat {
+        // Times in seconds since 1970 stay far below 2^53, so they convert
+        // to `f64` exactly.
+        #[allow(clippy::cast_precision_loss)]
+        let (expires, latest) = (
+            claims.exp as f64,
+            now.saturating_add(CLOCK_SKEW_SECONDS) as f64,
+        );
+        if !issued_at.is_finite() || expires <= issued_at || issued_at > latest {
+            return Err(IdentityVerifierError::InvalidClaims);
+        }
     }
     Ok(())
 }
@@ -1685,7 +1693,7 @@ mod tests {
     #[test]
     fn authentik_claims_check_the_outermost_actor_and_issue_time() {
         let now = 1_000;
-        let claims = |sub: &str, actor: &str, iat: Option<i64>, exp: i64| AuthentikClaims {
+        let claims = |sub: &str, actor: &str, iat: Option<f64>, exp: i64| AuthentikClaims {
             sub: sub.into(),
             exp,
             iat,
@@ -1693,7 +1701,7 @@ mod tests {
         };
         assert!(
             validate_authentik_claims(
-                &claims("u", "tyk-exchange", Some(now), now + 240),
+                &claims("u", "tyk-exchange", Some(1_000.0), now + 240),
                 "tyk-exchange",
                 now
             )
@@ -1721,7 +1729,24 @@ mod tests {
         );
         assert!(
             validate_authentik_claims(
-                &claims("u", "tyk-exchange", Some(now + 31), now + 240),
+                &claims("u", "tyk-exchange", Some(1_031.0), now + 240),
+                "tyk-exchange",
+                now
+            )
+            .is_err()
+        );
+        // Fractional seconds are a number like any other.
+        assert!(
+            validate_authentik_claims(
+                &claims("u", "tyk-exchange", Some(999.5), now + 240),
+                "tyk-exchange",
+                now
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_authentik_claims(
+                &claims("u", "tyk-exchange", Some(1_030.5), now + 240),
                 "tyk-exchange",
                 now
             )
@@ -1729,7 +1754,15 @@ mod tests {
         );
         assert!(
             validate_authentik_claims(
-                &claims("u", "tyk-exchange", Some(now), now),
+                &claims("u", "tyk-exchange", Some(f64::NAN), now + 240),
+                "tyk-exchange",
+                now
+            )
+            .is_err()
+        );
+        assert!(
+            validate_authentik_claims(
+                &claims("u", "tyk-exchange", Some(1_000.0), now),
                 "tyk-exchange",
                 now
             )
