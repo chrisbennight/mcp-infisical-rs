@@ -562,28 +562,33 @@ impl AuthentikVerifier {
         });
     }
 
-    /// Read the key set once and hold its usable keys, if it has any; report
-    /// whether it did.
+    /// Read the key set once and hold exactly its usable keys; report whether
+    /// it had any.
     async fn refresh_once(&self) -> bool {
         match self.fetcher.fetch_jwks().await {
             Ok(mut set) => {
-                // Only keys that could verify a token are held, so a response
-                // carrying none of them never replaces a working key set. A
-                // key without an identifier can never be selected.
+                // A successful read is authoritative: the held keys become the
+                // usable keys it published, even none, so a key Authentik
+                // withdraws stops working at once. A key without an identifier
+                // can never be selected, and one that cannot build a verifier
+                // could never check a signature.
                 set.keys.retain(|jwk| {
-                    jwk.common.key_id.is_some() && validate_authentik_jwk(jwk).is_ok()
+                    jwk.common.key_id.is_some()
+                        && validate_authentik_jwk(jwk).is_ok()
+                        && DecodingKey::from_jwk(jwk).is_ok()
                 });
-                if set.keys.is_empty() {
-                    tracing::warn!(
-                        "Authentik published no signing key this server can verify with; keys read in the last two refresh intervals stay in use, and Authentik tokens are refused after that until a read succeeds"
-                    );
-                    return false;
-                }
+                let usable = !set.keys.is_empty();
                 *self.held.write().await = Some(HeldKeys {
                     set,
                     fetched_at: Instant::now(),
                 });
-                true
+                if !usable {
+                    // Retried with the failure backoff, like an unreadable set.
+                    tracing::warn!(
+                        "Authentik published no signing key this server can verify with; Authentik tokens are refused until a read finds one"
+                    );
+                }
+                usable
             }
             Err(error) => {
                 tracing::warn!(%error, "could not read Authentik's signing keys; keys read in the last two refresh intervals stay in use, and Authentik tokens are refused after that until a read succeeds");
@@ -1467,7 +1472,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_key_set_with_no_usable_key_does_not_replace_held_keys() {
+    async fn each_key_set_read_replaces_the_held_keys_with_its_usable_keys() {
         use wiremock::{
             Mock, ResponseTemplate,
             matchers::{method, path},
@@ -1479,16 +1484,22 @@ mod tests {
             .and(path("/jwks"))
             .respond_with(move |_: &wiremock::Request| {
                 let mut key = authentik_jwk();
-                if observed.fetch_add(1, Ordering::SeqCst) > 0 {
-                    // Same key ID, but a modulus too small to accept.
-                    let AlgorithmParameters::RSA(parameters) = &mut key.algorithm else {
-                        panic!("test fixture must be an RSA key");
-                    };
-                    parameters.n = URL_SAFE_NO_PAD.encode([0xff; 128]);
-                }
-                ResponseTemplate::new(200).set_body_json(JwkSet { keys: vec![key] })
+                let keys = match observed.fetch_add(1, Ordering::SeqCst) {
+                    // The same key ID with an exponent that cannot be decoded.
+                    1 => {
+                        let AlgorithmParameters::RSA(parameters) = &mut key.algorithm else {
+                            panic!("test fixture must be an RSA key");
+                        };
+                        parameters.e = "!".into();
+                        vec![key]
+                    }
+                    // Every key withdrawn.
+                    3 => Vec::new(),
+                    _ => vec![key],
+                };
+                ResponseTemplate::new(200).set_body_json(JwkSet { keys })
             })
-            .expect(2)
+            .expect(4)
             .mount(&server)
             .await;
         let verifier = AuthentikVerifier::new(AuthentikVerifierSettings {
@@ -1504,9 +1515,13 @@ mod tests {
         let key_id = authentik_jwk().common.key_id.unwrap();
 
         assert!(verifier.refresh_once().await);
+        assert!(verifier.held_key(&key_id).await.is_ok());
         assert!(!verifier.refresh_once().await);
-        let held = verifier.held_key(&key_id).await.unwrap();
-        assert!(validate_authentik_jwk(&held).is_ok());
+        assert!(verifier.held_key(&key_id).await.is_err());
+        assert!(verifier.refresh_once().await);
+        assert!(verifier.held_key(&key_id).await.is_ok());
+        assert!(!verifier.refresh_once().await);
+        assert!(verifier.held_key(&key_id).await.is_err());
     }
 
     #[test]

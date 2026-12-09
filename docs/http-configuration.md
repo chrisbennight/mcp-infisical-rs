@@ -59,7 +59,10 @@ startup, then every five minutes, through the same bounded, redirect-free client
 as the gateway's key set. If a read fails, the server keeps running and the
 static bearer path is unaffected. Keys from the last successful read stay in use
 for at most ten minutes after that read; after that, Authentik tokens are
-refused until a read succeeds. The task retries after 1 second, doubling to at
+refused until a read succeeds. A read that succeeds replaces the held keys
+with the usable keys it lists, so a key Authentik withdraws stops working at
+once; if it lists none, Authentik tokens are refused and the read is retried
+like a failed one. The task retries after 1 second, doubling to at
 most 1 minute, and unknown key IDs cannot shorten that wait. A request is
 verified only against the keys already held, so it never waits on Authentik. A
 token whose `kid` is not held is refused like any other bad token and asks the

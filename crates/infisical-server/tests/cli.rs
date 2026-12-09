@@ -37,6 +37,16 @@ fn configured_server_command(api_url: &str) -> Command {
         .env_remove("INFISICAL_MCP_AUTHENTIK_JWKS_URL")
         .env_remove("INFISICAL_MCP_AUTHENTIK_AUDIENCE")
         .env_remove("INFISICAL_MCP_AUTHENTIK_ACTOR");
+    // Tests that need approval or file settings set them; none are inherited.
+    for (variable, _) in std::env::vars_os() {
+        if variable.to_str().is_some_and(|name| {
+            name.starts_with("INFISICAL_MCP_APPROVAL_")
+                || name.starts_with("INFISICAL_MCP_FILE_")
+                || name == "INFISICAL_MCP_HUMAN_APPROVAL_ENABLED"
+        }) {
+            command.env_remove(variable);
+        }
+    }
     command
 }
 
