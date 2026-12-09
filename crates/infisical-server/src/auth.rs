@@ -42,6 +42,8 @@ const AUTHENTIK_RETRY_MAXIMUM: Duration = Duration::from_mins(1);
 /// Held Authentik keys are trusted for at most two refresh intervals after
 /// they were read, so a key withdrawn while refreshes fail stops working soon.
 const AUTHENTIK_HELD_KEY_INTERVALS: u32 = 2;
+/// Longest Authentik refresh interval, which keeps held keys to ten minutes.
+const AUTHENTIK_MAXIMUM_REFRESH_INTERVAL: Duration = Duration::from_mins(5);
 /// Smallest RSA modulus accepted for Authentik signatures, in bits.
 const MINIMUM_RSA_MODULUS_BITS: usize = 2048;
 
@@ -444,7 +446,21 @@ struct AuthentikClaims {
     /// Absent is allowed; present must be a number, so `null` is refused.
     #[serde(default, deserialize_with = "present_number")]
     iat: Option<i64>,
+    #[serde(deserialize_with = "actor_object")]
     act: ActClaim,
+}
+
+/// Reads `act` only from a JSON object. A derived reader would also accept an
+/// array holding the name, which has no `act.sub` member at all.
+fn actor_object<'de, D>(deserializer: D) -> Result<ActClaim, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let mut object = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+    match object.remove("sub") {
+        Some(serde_json::Value::String(sub)) => Ok(ActClaim { sub }),
+        _ => Err(serde::de::Error::custom("act.sub must be a string")),
+    }
 }
 
 fn present_number<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
@@ -469,6 +485,7 @@ impl AuthentikVerifier {
         // before held keys stop being trusted.
         if settings.early_refresh_interval.is_zero()
             || settings.early_refresh_interval >= settings.cache_ttl
+            || settings.cache_ttl > AUTHENTIK_MAXIMUM_REFRESH_INTERVAL
         {
             return Err(IdentityVerifierError::InvalidBounds);
         }
@@ -545,10 +562,23 @@ impl AuthentikVerifier {
         });
     }
 
-    /// Read the key set once and hold it if it parses; report whether it did.
+    /// Read the key set once and hold its usable keys, if it has any; report
+    /// whether it did.
     async fn refresh_once(&self) -> bool {
         match self.fetcher.fetch_jwks().await {
-            Ok(set) => {
+            Ok(mut set) => {
+                // Only keys that could verify a token are held, so a response
+                // carrying none of them never replaces a working key set. A
+                // key without an identifier can never be selected.
+                set.keys.retain(|jwk| {
+                    jwk.common.key_id.is_some() && validate_authentik_jwk(jwk).is_ok()
+                });
+                if set.keys.is_empty() {
+                    tracing::warn!(
+                        "Authentik published no signing key this server can verify with; keys read in the last two refresh intervals stay in use, and Authentik tokens are refused after that until a read succeeds"
+                    );
+                    return false;
+                }
                 *self.held.write().await = Some(HeldKeys {
                     set,
                     fetched_at: Instant::now(),
@@ -1436,6 +1466,49 @@ mod tests {
         assert!(validate_authentik_jwk(&signature_jwk()).is_err());
     }
 
+    #[tokio::test]
+    async fn a_key_set_with_no_usable_key_does_not_replace_held_keys() {
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+        let server = MockServer::start().await;
+        let reads = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&reads);
+        Mock::given(method("GET"))
+            .and(path("/jwks"))
+            .respond_with(move |_: &wiremock::Request| {
+                let mut key = authentik_jwk();
+                if observed.fetch_add(1, Ordering::SeqCst) > 0 {
+                    // Same key ID, but a modulus too small to accept.
+                    let AlgorithmParameters::RSA(parameters) = &mut key.algorithm else {
+                        panic!("test fixture must be an RSA key");
+                    };
+                    parameters.n = URL_SAFE_NO_PAD.encode([0xff; 128]);
+                }
+                ResponseTemplate::new(200).set_body_json(JwkSet { keys: vec![key] })
+            })
+            .expect(2)
+            .mount(&server)
+            .await;
+        let verifier = AuthentikVerifier::new(AuthentikVerifierSettings {
+            jwks_url: Url::parse(&format!("{}/jwks", server.uri())).unwrap(),
+            issuer: "https://auth.example/application/o/x/".into(),
+            audience: "http://infisical-mcp:8000/mcp".into(),
+            actor: "tyk-exchange".into(),
+            request_timeout: Duration::from_secs(1),
+            cache_ttl: Duration::from_mins(5),
+            early_refresh_interval: Duration::from_secs(30),
+        })
+        .unwrap();
+        let key_id = authentik_jwk().common.key_id.unwrap();
+
+        assert!(verifier.refresh_once().await);
+        assert!(!verifier.refresh_once().await);
+        let held = verifier.held_key(&key_id).await.unwrap();
+        assert!(validate_authentik_jwk(&held).is_ok());
+    }
+
     #[test]
     fn authentik_verifier_requires_its_bindings_and_a_safe_key_url() {
         let settings = |jwks_url: &str, audience: &str, actor: &str| AuthentikVerifierSettings {
@@ -1460,6 +1533,13 @@ mod tests {
         too_slow.early_refresh_interval = too_slow.cache_ttl;
         assert!(matches!(
             AuthentikVerifier::new(too_slow),
+            Err(IdentityVerifierError::InvalidBounds)
+        ));
+        // Held keys would outlive the ten-minute limit.
+        let mut too_long = settings(url, "http://infisical-mcp:8000/mcp", "tyk-exchange");
+        too_long.cache_ttl = Duration::from_secs(301);
+        assert!(matches!(
+            AuthentikVerifier::new(too_long),
             Err(IdentityVerifierError::InvalidBounds)
         ));
         assert!(matches!(

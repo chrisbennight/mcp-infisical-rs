@@ -906,6 +906,10 @@ mod tests {
             ),
             ("another actor", mutate(&|c| c["act"]["sub"] = json!("tyk"))),
             (
+                "actor as an array",
+                mutate(&|c| c["act"] = json!([AUTHENTIK_ACTOR])),
+            ),
+            (
                 "actor only nested",
                 mutate(&|c| {
                     c["act"] = json!({ "sub": "tyk", "act": { "sub": AUTHENTIK_ACTOR } });
