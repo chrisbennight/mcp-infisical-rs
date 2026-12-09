@@ -227,7 +227,9 @@ pub enum IdentityVerifierError {
     InvalidToken,
     #[error("identity JWT claims are inconsistent")]
     InvalidClaims,
-    #[error("Authentik audience and actor must not be blank")]
+    #[error(
+        "Authentik audience and actor must not be blank, and no binding may have surrounding whitespace"
+    )]
     EmptyAuthentikBinding,
     #[error("Authentik issuer and actor must be at most 512 bytes without control characters")]
     InvalidAuthentikOwner,
@@ -476,9 +478,15 @@ impl AuthentikVerifier {
     /// # Errors
     ///
     /// Returns an error for an unsafe JWKS URL, an empty issuer, a blank
-    /// audience or actor, unbounded timing settings, or an HTTP client construction failure.
+    /// audience or actor, a binding with surrounding whitespace, unbounded timing settings, or an HTTP client construction failure.
     pub fn new(settings: AuthentikVerifierSettings) -> Result<Self, IdentityVerifierError> {
-        if settings.audience.trim().is_empty() || settings.actor.trim().is_empty() {
+        // Bindings are compared exactly, so a value the environment parser
+        // would have trimmed is refused here rather than silently differing.
+        let unusable = |value: &str| value.trim().is_empty() || value.trim() != value;
+        if unusable(&settings.audience)
+            || unusable(&settings.actor)
+            || settings.issuer.trim() != settings.issuer
+        {
             return Err(IdentityVerifierError::EmptyAuthentikBinding);
         }
         // An early refresh delays the next periodic one, so it must come well
@@ -537,7 +545,13 @@ impl AuthentikVerifier {
         tokio::spawn(async move {
             let mut retry = AUTHENTIK_RETRY_INITIAL;
             loop {
-                if verifier.refresh_once().await {
+                // Cancellation wins over a read, even one already under way.
+                let read = tokio::select! {
+                    biased;
+                    () = cancellation.cancelled() => return,
+                    read = verifier.refresh_once() => read,
+                };
+                if read {
                     retry = AUTHENTIK_RETRY_INITIAL;
                     let read_at = Instant::now();
                     tokio::select! {
@@ -1578,6 +1592,20 @@ mod tests {
         ));
         assert!(matches!(
             AuthentikVerifier::new(settings(url, "http://infisical-mcp:8000/mcp", "  ")),
+            Err(IdentityVerifierError::EmptyAuthentikBinding)
+        ));
+        assert!(matches!(
+            AuthentikVerifier::new(settings(
+                url,
+                "http://infisical-mcp:8000/mcp",
+                "tyk-exchange\n"
+            )),
+            Err(IdentityVerifierError::EmptyAuthentikBinding)
+        ));
+        let mut padded_issuer = settings(url, "http://infisical-mcp:8000/mcp", "tyk-exchange");
+        padded_issuer.issuer.push(' ');
+        assert!(matches!(
+            AuthentikVerifier::new(padded_issuer),
             Err(IdentityVerifierError::EmptyAuthentikBinding)
         ));
         assert!(matches!(

@@ -1031,7 +1031,7 @@ mod tests {
         settings.authentik = Some(authentik(ISSUER));
         assert!(refused(&settings), "same issuer as the gateway");
         settings.authentik = Some(authentik(AUTHENTIK_ISSUER));
-        assert!(!refused(&settings));
+        assert!(build_router(&settings, &cancellation).is_ok());
         settings.files = Some(crate::config::FileSettings {
             public_origin: "http://localhost:8000".into(),
             ttl: Duration::from_mins(1),
