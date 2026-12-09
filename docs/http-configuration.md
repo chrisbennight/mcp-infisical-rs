@@ -46,7 +46,8 @@ UTF-8, or with any of them in the standalone profile or over stdio.
 The static bearer is always checked first, so a request with the current or
 previous bearer follows the path above unchanged. Any other bearer is verified
 as an Authentik token: RS256 only, with a 2048-bit or larger RSA signature key
-selected by `kid` from the configured key set, the exact issuer, the audience,
+selected by `kid` from the configured key set (the key entry must declare
+`use: sig` and `alg: RS256`; entries without them are not used), the exact issuer, the audience,
 a required `exp` and an optional `nbf` (with the same 30-second clock
 allowance), a non-empty `sub`, and the exact outermost `act.sub`. A nested
 `act` is ignored. When `iat` is present it must precede `exp` and be no more
