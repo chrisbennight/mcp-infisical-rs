@@ -450,7 +450,9 @@ struct HeldKeys {
 #[derive(Debug, Clone, Deserialize)]
 struct AuthentikClaims {
     sub: String,
-    exp: i64,
+    /// Seconds may be fractional; the signature check has already required
+    /// a current `exp`.
+    exp: f64,
     /// Absent is allowed; present must be a number, so `null` is refused.
     /// Seconds may be fractional.
     #[serde(default, deserialize_with = "present_number")]
@@ -701,13 +703,11 @@ fn validate_authentik_claims(
     }
     if let Some(issued_at) = claims.iat {
         // Times in seconds since 1970 stay far below 2^53, so they convert
-        // to `f64` exactly.
+        // to `f64` exactly. `now` is whole seconds, so the issue time is
+        // compared with it at the same precision.
         #[allow(clippy::cast_precision_loss)]
-        let (expires, latest) = (
-            claims.exp as f64,
-            now.saturating_add(CLOCK_SKEW_SECONDS) as f64,
-        );
-        if !issued_at.is_finite() || expires <= issued_at || issued_at > latest {
+        let latest = now.saturating_add(CLOCK_SKEW_SECONDS) as f64;
+        if !issued_at.is_finite() || claims.exp <= issued_at || issued_at.floor() > latest {
             return Err(IdentityVerifierError::InvalidClaims);
         }
     }
@@ -1693,7 +1693,7 @@ mod tests {
     #[test]
     fn authentik_claims_check_the_outermost_actor_and_issue_time() {
         let now = 1_000;
-        let claims = |sub: &str, actor: &str, iat: Option<f64>, exp: i64| AuthentikClaims {
+        let claims = |sub: &str, actor: &str, iat: Option<f64>, exp: f64| AuthentikClaims {
             sub: sub.into(),
             exp,
             iat,
@@ -1701,7 +1701,7 @@ mod tests {
         };
         assert!(
             validate_authentik_claims(
-                &claims("u", "tyk-exchange", Some(1_000.0), now + 240),
+                &claims("u", "tyk-exchange", Some(1_000.0), 1_240.0),
                 "tyk-exchange",
                 now
             )
@@ -1709,7 +1709,7 @@ mod tests {
         );
         assert!(
             validate_authentik_claims(
-                &claims("u", "tyk-exchange", None, now + 240),
+                &claims("u", "tyk-exchange", None, 1_240.0),
                 "tyk-exchange",
                 now
             )
@@ -1717,28 +1717,29 @@ mod tests {
         );
         assert!(
             validate_authentik_claims(
-                &claims("", "tyk-exchange", None, now + 240),
+                &claims("", "tyk-exchange", None, 1_240.0),
                 "tyk-exchange",
                 now
             )
             .is_err()
         );
         assert!(
-            validate_authentik_claims(&claims("u", "tyk", None, now + 240), "tyk-exchange", now)
+            validate_authentik_claims(&claims("u", "tyk", None, 1_240.0), "tyk-exchange", now)
                 .is_err()
         );
         assert!(
             validate_authentik_claims(
-                &claims("u", "tyk-exchange", Some(1_031.0), now + 240),
+                &claims("u", "tyk-exchange", Some(1_031.0), 1_240.0),
                 "tyk-exchange",
                 now
             )
             .is_err()
         );
-        // Fractional seconds are a number like any other.
+        // Fractional seconds are a number like any other, compared at the
+        // whole-second precision of the clock.
         assert!(
             validate_authentik_claims(
-                &claims("u", "tyk-exchange", Some(999.5), now + 240),
+                &claims("u", "tyk-exchange", Some(1_030.5), 1_240.5),
                 "tyk-exchange",
                 now
             )
@@ -1746,7 +1747,15 @@ mod tests {
         );
         assert!(
             validate_authentik_claims(
-                &claims("u", "tyk-exchange", Some(1_030.5), now + 240),
+                &claims("u", "tyk-exchange", Some(999.5), 1_240.0),
+                "tyk-exchange",
+                now
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_authentik_claims(
+                &claims("u", "tyk-exchange", Some(1_031.5), 1_240.0),
                 "tyk-exchange",
                 now
             )
@@ -1754,7 +1763,7 @@ mod tests {
         );
         assert!(
             validate_authentik_claims(
-                &claims("u", "tyk-exchange", Some(f64::NAN), now + 240),
+                &claims("u", "tyk-exchange", Some(f64::NAN), 1_240.0),
                 "tyk-exchange",
                 now
             )
@@ -1762,7 +1771,7 @@ mod tests {
         );
         assert!(
             validate_authentik_claims(
-                &claims("u", "tyk-exchange", Some(1_000.0), now),
+                &claims("u", "tyk-exchange", Some(1_000.0), 1_000.0),
                 "tyk-exchange",
                 now
             )
