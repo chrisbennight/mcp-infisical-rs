@@ -38,8 +38,9 @@ UTF-8, or with any of them in the standalone profile or over stdio.
 
 This server applies no gateway policy to an Authentik token: it checks only who
 the caller is, not which operations the caller may use. The client that performs
-the token exchange must make that decision before it exchanges a token, and
-these tokens must reach no one else.
+the token exchange must make that decision for every request it forwards with
+the token, not only when it obtains the token, and these tokens must reach no
+one else.
 
 | Variable | Meaning |
 |---|---|

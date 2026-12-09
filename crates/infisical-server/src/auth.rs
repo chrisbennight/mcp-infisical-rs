@@ -498,8 +498,8 @@ impl AuthentikVerifier {
         {
             return Err(IdentityVerifierError::EmptyAuthentikBinding);
         }
-        // An early refresh delays the next periodic one, so it must come well
-        // before held keys stop being trusted. Unknown key IDs come from
+        // An early refresh delays the next periodic one, so it must come no
+        // later than the periodic one would. Unknown key IDs come from
         // unauthenticated callers, so early reads are never closer together
         // than the published minimum; only this crate's tests go faster.
         let minimum_early_refresh = if cfg!(test) {
@@ -508,7 +508,7 @@ impl AuthentikVerifier {
             AUTHENTIK_EARLY_REFRESH_INTERVAL
         };
         if settings.early_refresh_interval < minimum_early_refresh
-            || settings.early_refresh_interval >= settings.cache_ttl
+            || settings.early_refresh_interval > settings.cache_ttl
             || settings.cache_ttl > AUTHENTIK_MAXIMUM_REFRESH_INTERVAL
         {
             return Err(IdentityVerifierError::InvalidBounds);
@@ -1614,8 +1614,14 @@ mod tests {
             ))
             .is_ok()
         );
+        // Equal intervals are allowed: early reads never come later than
+        // periodic ones.
+        let mut equal = settings(url, "http://infisical-mcp:8000/mcp", "tyk-exchange");
+        equal.cache_ttl = Duration::from_secs(30);
+        equal.early_refresh_interval = Duration::from_secs(30);
+        assert!(AuthentikVerifier::new(equal).is_ok());
         let mut too_slow = settings(url, "http://infisical-mcp:8000/mcp", "tyk-exchange");
-        too_slow.early_refresh_interval = too_slow.cache_ttl;
+        too_slow.early_refresh_interval = too_slow.cache_ttl + Duration::from_secs(1);
         assert!(matches!(
             AuthentikVerifier::new(too_slow),
             Err(IdentityVerifierError::InvalidBounds)
