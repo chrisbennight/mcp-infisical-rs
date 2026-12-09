@@ -618,6 +618,8 @@ mod tests {
     const AUTHENTIK_ISSUER: &str = "https://auth.test/application/o/tyk-upstream-infisical/";
     const AUTHENTIK_AUDIENCE: &str = "http://infisical-mcp:8000/mcp";
     const AUTHENTIK_ACTOR: &str = "tyk-exchange";
+    /// The early-refresh interval the Authentik test routers use.
+    const EARLY_REFRESH: Duration = Duration::from_millis(300);
     const AUTHENTIK_KEY_ID: &str = "authentik-test";
 
     /// A router accepting both today's gateway path and Authentik tokens.
@@ -690,7 +692,7 @@ mod tests {
             request_timeout: Duration::from_secs(2),
             cache_ttl: Duration::from_mins(1),
             // Short, so a test can observe an early refresh without waiting.
-            early_refresh_interval: Duration::from_millis(300),
+            early_refresh_interval: EARLY_REFRESH,
         });
         let cancellation = CancellationToken::new();
         let router = build_router(&settings, &cancellation).expect("build test router");
@@ -816,7 +818,7 @@ mod tests {
             )
             .unwrap();
         // Distinct unknown key IDs, so a per-key limit could not pass. Signed
-        // first, so the five requests fall inside one early-refresh interval.
+        // first, so the requests are sent as close together as possible.
         let unknown_tokens: Vec<String> = (0..5)
             .map(|index| {
                 let mut header = Header::new(Algorithm::RS256);
@@ -824,12 +826,17 @@ mod tests {
                 encode(&header, &claims, &EncodingKey::from_rsa_der(&der)).unwrap()
             })
             .collect();
+        let sending = std::time::Instant::now();
         for unknown in &unknown_tokens {
             assert_eq!(
                 initialize_status(&router, unknown, None).await,
                 StatusCode::UNAUTHORIZED
             );
         }
+        // The limiter allows one early read per interval, so a slow scheduler
+        // that spreads the requests over more intervals may allow more. The
+        // bound is taken from the time actually spent, not assumed.
+        let allowed = 1 + sending.elapsed().as_millis() / EARLY_REFRESH.as_millis();
         let mut after = before;
         for _ in 0..100 {
             after = authentik_fetches(&jwks.received_requests().await.unwrap());
@@ -838,13 +845,13 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        // Longer than two early-refresh intervals, so a queued second refresh
-        // would have happened before the count is checked.
-        tokio::time::sleep(Duration::from_millis(700)).await;
-        assert_eq!(
-            authentik_fetches(&jwks.received_requests().await.unwrap()),
-            before + 1,
-            "five unknown key IDs cause exactly one early refresh (saw {after} after waiting)"
+        // Longer than every allowed read plus one more interval, so a queued
+        // extra refresh would have happened before the count is checked.
+        tokio::time::sleep(EARLY_REFRESH * u32::try_from(allowed + 2).unwrap()).await;
+        let early_reads = authentik_fetches(&jwks.received_requests().await.unwrap()) - before;
+        assert!(
+            (1..=usize::try_from(allowed).unwrap()).contains(&early_reads),
+            "unknown key IDs caused {early_reads} early reads (first seen {after}); at most {allowed} allowed"
         );
     }
 

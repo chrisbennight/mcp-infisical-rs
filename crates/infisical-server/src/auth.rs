@@ -719,22 +719,23 @@ fn modulus_bits(modulus: &[u8]) -> usize {
         .saturating_add(8_usize.saturating_sub(first.leading_zeros() as usize))
 }
 
-/// Authentik's key set document, read one entry at a time.
-#[derive(Deserialize)]
-struct PublishedKeys {
-    keys: Vec<serde_json::Value>,
-}
-
 /// The usable keys in a key set document. One entry this server cannot read
 /// is skipped rather than failing the whole read, so it cannot keep keys that
 /// the same document has withdrawn. A key without an identifier can never be
 /// selected, and one that cannot build a verifier could never check a
 /// signature.
 fn usable_authentik_keys(body: &[u8]) -> Result<JwkSet, IdentityVerifierError> {
-    let published: PublishedKeys =
+    // Only a JSON object with a `keys` array is a key set document; any other
+    // shape is a failed read, which keeps the keys already held.
+    let document: serde_json::Value =
         serde_json::from_slice(body).map_err(|_| IdentityVerifierError::InvalidJwks)?;
-    let keys = published
-        .keys
+    let serde_json::Value::Object(mut document) = document else {
+        return Err(IdentityVerifierError::InvalidJwks);
+    };
+    let Some(serde_json::Value::Array(entries)) = document.remove("keys") else {
+        return Err(IdentityVerifierError::InvalidJwks);
+    };
+    let keys = entries
         .into_iter()
         .filter_map(|entry| serde_json::from_value::<Jwk>(entry).ok())
         .filter(|jwk| {
@@ -1548,11 +1549,13 @@ mod tests {
                     2 => json!({ "keys": [{ "kty": 5 }, key] }),
                     // Every key withdrawn.
                     3 => json!({ "keys": [] }),
+                    // Not a key set document: a failed read.
+                    5 => json!([[]]),
                     _ => json!({ "keys": [key] }),
                 };
                 ResponseTemplate::new(200).set_body_json(body)
             })
-            .expect(4)
+            .expect(6)
             .mount(&server)
             .await;
         let verifier = AuthentikVerifier::new(AuthentikVerifierSettings {
@@ -1575,6 +1578,12 @@ mod tests {
         assert!(verifier.held_key(&key_id).await.is_ok());
         assert!(!verifier.refresh_once().await);
         assert!(verifier.held_key(&key_id).await.is_err());
+        // A top-level array is not a key set document, so the keys held from
+        // the read before it stay in use.
+        assert!(verifier.refresh_once().await);
+        assert!(verifier.held_key(&key_id).await.is_ok());
+        assert!(!verifier.refresh_once().await);
+        assert!(verifier.held_key(&key_id).await.is_ok());
     }
 
     #[test]
