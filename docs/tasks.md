@@ -21,7 +21,7 @@ another executor or supplying a confirmation field.
 | --- | --- | --- |
 | Stdio | The local process boundary and its configured machine identity | Inline; no HTTP listener or file plane |
 | Standalone HTTP | Bearer on every request, then the configured machine identity upstream | Inline, or file references when the instance enables its file plane |
-| Gateway HTTP | Bearer and identity JWT on every request, gateway policy, then the configured machine identity upstream | Inline, or file references when both the instance and intermediary support transfer |
+| Gateway HTTP | Bearer and identity JWT on every request, gateway policy, then the configured machine identity upstream. Only when configured, an [Authentik access token](http-configuration.md#optional-authentik-tokens) alone replaces the bearer and identity JWT; this server applies no gateway policy to it, so the client that exchanged it must enforce that policy | Inline, or file references when both the instance and intermediary support transfer |
 
 See [standalone setup](standalone.md), [HTTP configuration](http-configuration.md),
 and [operation policy](operation-policy.md). Sessions and network membership do

@@ -11,7 +11,7 @@ local user roles, tenant isolation, or an OAuth authorization service.
 | --- | --- | --- |
 | Stdio | Local process and pipe access | Trust the client and protect its environment, configuration, and history |
 | Standalone HTTP | Connection bearer on every MCP request | Trust every bearer holder; restrict network access and terminate remote TLS |
-| Gateway HTTP | Connection bearer and signed identity JWT on every MCP request | Configure the gateway's user policy and protect its signing keys |
+| Gateway HTTP | Connection bearer and signed identity JWT on every MCP request, or, only when configured, an Authentik access token alone | Configure the gateway's user policy and protect its signing keys; when Authentik tokens are enabled, also protect the Authentik provider's signing keys and its token-exchange client |
 
 HTTP checks exact Host authorities and configured browser Origins. It does not
 serve TLS. Health checks are unauthenticated and report process liveness only.

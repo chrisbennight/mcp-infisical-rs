@@ -341,6 +341,7 @@ impl Fixture {
             max_body_bytes: 128 * 1024,
             bearers: Arc::new(GatewayBearers::new(AGENT.into(), None).unwrap()),
             identity: None,
+            authentik: None,
             infisical: InfisicalClient::new(ClientSettings::new(
                 Url::parse(&api.uri()).unwrap(),
                 "isolated-client".into(),

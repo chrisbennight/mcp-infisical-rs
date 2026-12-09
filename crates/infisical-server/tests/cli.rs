@@ -32,7 +32,21 @@ fn configured_server_command(api_url: &str) -> Command {
             "INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET",
             "cli-test-client-secret",
         )
-        .env_remove("INFISICAL_UNIVERSAL_AUTH_ORGANIZATION_SLUG");
+        .env_remove("INFISICAL_UNIVERSAL_AUTH_ORGANIZATION_SLUG")
+        .env_remove("INFISICAL_MCP_AUTHENTIK_ISSUER")
+        .env_remove("INFISICAL_MCP_AUTHENTIK_JWKS_URL")
+        .env_remove("INFISICAL_MCP_AUTHENTIK_AUDIENCE")
+        .env_remove("INFISICAL_MCP_AUTHENTIK_ACTOR");
+    // Tests that need approval or file settings set them; none are inherited.
+    for (variable, _) in std::env::vars_os() {
+        if variable.to_str().is_some_and(|name| {
+            name.starts_with("INFISICAL_MCP_APPROVAL_")
+                || name.starts_with("INFISICAL_MCP_FILE_")
+                || name == "INFISICAL_MCP_HUMAN_APPROVAL_ENABLED"
+        }) {
+            command.env_remove(variable);
+        }
+    }
     command
 }
 
@@ -130,6 +144,125 @@ fn server_rejects_a_malformed_identity_private_http_opt_in() {
             "{invalid:?}"
         );
     }
+}
+
+#[test]
+fn server_refuses_to_start_with_a_partial_authentik_configuration() {
+    let output = configured_server_command("http://127.0.0.1:9")
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_ISSUER",
+            "https://auth.test/application/o/tyk-upstream-infisical/",
+        )
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_JWKS_URL",
+            "https://auth.test/application/o/tyk-upstream-infisical/jwks/",
+        )
+        .env("INFISICAL_MCP_AUTHENTIK_ACTOR", "tyk-exchange")
+        .output()
+        .expect("server command must start");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
+        "configuration error: invalid value for INFISICAL_MCP_AUTHENTIK_AUDIENCE: set all four INFISICAL_MCP_AUTHENTIK_* variables, or none of them\n"
+    );
+}
+
+#[test]
+fn server_refuses_an_authentik_issuer_equal_to_the_gateway_issuer() {
+    let output = configured_server_command("http://127.0.0.1:9")
+        .env("INFISICAL_MCP_AUTHENTIK_ISSUER", "https://gateway.test")
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_JWKS_URL",
+            "https://auth.test/application/o/tyk-upstream-infisical/jwks/",
+        )
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_AUDIENCE",
+            "http://infisical-mcp:8000/mcp",
+        )
+        .env("INFISICAL_MCP_AUTHENTIK_ACTOR", "tyk-exchange")
+        .output()
+        .expect("server command must start");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
+        "configuration error: invalid value for INFISICAL_MCP_AUTHENTIK_ISSUER: must differ from INFISICAL_MCP_IDENTITY_ISSUER\n"
+    );
+}
+
+#[test]
+fn server_refuses_authentik_tokens_with_files_but_no_human_approval() {
+    let output = configured_server_command("http://127.0.0.1:9")
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_ISSUER",
+            "https://auth.test/application/o/tyk-upstream-infisical/",
+        )
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_JWKS_URL",
+            "https://auth.test/application/o/tyk-upstream-infisical/jwks/",
+        )
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_AUDIENCE",
+            "http://infisical-mcp:8000/mcp",
+        )
+        .env("INFISICAL_MCP_AUTHENTIK_ACTOR", "tyk-exchange")
+        .env("INFISICAL_MCP_FILE_PUBLIC_URL", "http://infisical-mcp:8000")
+        .env_remove("INFISICAL_MCP_HUMAN_APPROVAL_ENABLED")
+        .output()
+        .expect("server command must start");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
+        "configuration error: invalid value for INFISICAL_MCP_AUTHENTIK_ISSUER: Authentik tokens with file transfers require human approval\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn server_refuses_an_authentik_setting_that_is_not_utf8() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let output = configured_server_command("http://127.0.0.1:9")
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_ISSUER",
+            "https://auth.test/application/o/tyk-upstream-infisical/",
+        )
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_JWKS_URL",
+            "https://auth.test/application/o/tyk-upstream-infisical/jwks/",
+        )
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_AUDIENCE",
+            OsStr::from_bytes(b"http://infisical-mcp:8000/\xffmcp"),
+        )
+        .env("INFISICAL_MCP_AUTHENTIK_ACTOR", "tyk-exchange")
+        .output()
+        .expect("server command must start");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
+        "configuration error: invalid value for INFISICAL_MCP_AUTHENTIK_AUDIENCE: must be valid UTF-8\n"
+    );
+}
+
+#[test]
+fn authentik_settings_are_refused_for_stdio() {
+    let output = Command::new(server_binary())
+        .args(["--transport", "stdio"])
+        .env_clear()
+        .env("INFISICAL_MCP_AUTHENTIK_ACTOR", "tyk-exchange")
+        .output()
+        .expect("server command must start");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8(output.stderr).unwrap().contains(
+        "INFISICAL_MCP_AUTHENTIK_ACTOR: Authentik tokens require the HTTP gateway profile"
+    ));
 }
 
 #[test]

@@ -29,7 +29,10 @@ use tower::limit::ConcurrencyLimitLayer;
 use tower_http::{timeout::TimeoutLayer, trace::TraceLayer};
 
 use crate::{
-    auth::{IdentityVerifier, IdentityVerifierError, IngressAuth, require_mcp_authentication},
+    auth::{
+        AuthentikVerifier, IdentityVerifier, IdentityVerifierError, IngressAuth,
+        require_mcp_authentication,
+    },
     config::Settings,
 };
 
@@ -45,6 +48,8 @@ pub enum RouterError {
     Identity(#[from] IdentityVerifierError),
     #[error(transparent)]
     Approval(#[from] infisical_mcp::approval::ApprovalError),
+    #[error("Authentik token settings: {0}")]
+    Authentik(&'static str),
 }
 
 /// Compose the independently healthy endpoint and authenticated MCP service.
@@ -73,12 +78,31 @@ pub fn build_router(
         .clone()
         .map(IdentityVerifier::new)
         .transpose()?;
+    if let Some(authentik) = &settings.authentik
+        && let Some(conflict) = crate::config::authentik_conflict(
+            settings.identity.as_ref(),
+            authentik,
+            settings.approval.is_some(),
+            settings.files.is_some(),
+        )
+    {
+        return Err(RouterError::Authentik(conflict));
+    }
+    let authentik = settings
+        .authentik
+        .clone()
+        .map(AuthentikVerifier::new)
+        .transpose()?;
+    if let Some(authentik) = &authentik {
+        authentik.spawn_refresh(cancellation.child_token());
+    }
     let auth = IngressAuth::new(
         Arc::clone(&settings.bearers),
         verifier,
         settings.allowed_hosts.clone(),
         settings.allowed_origins.clone(),
-    );
+    )
+    .with_authentik(authentik);
     let allowed_hosts = settings.allowed_hosts.clone();
     let allowed_origins = settings.allowed_origins.clone();
     let files = settings.files.as_ref().map(|file_settings| {
@@ -530,6 +554,19 @@ mod tests {
         files: Option<crate::config::FileSettings>,
         operation_profile: infisical_mcp::policy::OperationProfile,
     ) -> (Router, TestKey, MockServer) {
+        let (settings, key, jwks_server) =
+            test_settings(request_timeout, jwks_delay, files, operation_profile).await;
+        let cancellation = CancellationToken::new();
+        let router = build_router(&settings, &cancellation).expect("build test router");
+        (router, key, jwks_server)
+    }
+
+    async fn test_settings(
+        request_timeout: Duration,
+        jwks_delay: Duration,
+        files: Option<crate::config::FileSettings>,
+        operation_profile: infisical_mcp::policy::OperationProfile,
+    ) -> (Settings, TestKey, MockServer) {
         let key = test_key();
         let jwks_server = MockServer::start().await;
         Mock::given(method("GET"))
@@ -566,6 +603,7 @@ mod tests {
                 request_timeout: Duration::from_secs(2),
                 cache_ttl: Duration::from_mins(1),
             }),
+            authentik: None,
             infisical: InfisicalClient::new(ClientSettings::new(
                 Url::parse(&jwks_server.uri()).expect("wiremock URL is valid"),
                 "server-test-client".into(),
@@ -574,9 +612,454 @@ mod tests {
             .expect("valid Infisical test client"),
             files,
         };
+        (settings, key, jwks_server)
+    }
+
+    const AUTHENTIK_ISSUER: &str = "https://auth.test/application/o/tyk-upstream-infisical/";
+    const AUTHENTIK_AUDIENCE: &str = "http://infisical-mcp:8000/mcp";
+    const AUTHENTIK_ACTOR: &str = "tyk-exchange";
+    /// The early-refresh interval the Authentik test routers use.
+    const EARLY_REFRESH: Duration = Duration::from_millis(300);
+    const AUTHENTIK_KEY_ID: &str = "authentik-test";
+
+    /// A router accepting both today's gateway path and Authentik tokens.
+    ///
+    /// Authentik's keys are served beside the gateway's `EdDSA` keys from the
+    /// same isolated fake, at a separate path.
+    async fn authentik_test_router() -> (Router, TestKey, MockServer) {
+        let (router, key, jwks) = authentik_test_router_serving(200).await;
+        wait_for_authentik_keys(&router).await;
+        (router, key, jwks)
+    }
+
+    /// Wait until a valid token is admitted, which means the background task
+    /// has read Authentik's keys. Requests made before the first read never
+    /// ask for an early refresh, so polling does not disturb later counts.
+    async fn wait_for_authentik_keys(router: &Router) {
+        let token = sign_authentik(&authentik_claims(unix_timestamp()));
+        for _ in 0..250 {
+            if initialize_status(router, &token, None).await == StatusCode::OK {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("Authentik keys were never read");
+    }
+
+    /// Wait until the background task has tried to read Authentik's keys.
+    async fn wait_for_first_authentik_read(jwks: &MockServer) {
+        for _ in 0..250 {
+            if authentik_fetches(&jwks.received_requests().await.unwrap()) > 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("Authentik keys were never requested");
+    }
+
+    fn authentik_fetches(requests: &[wiremock::Request]) -> usize {
+        requests
+            .iter()
+            .filter(|request| request.url.path() == "/authentik/jwks/")
+            .count()
+    }
+
+    async fn authentik_test_router_serving(status: u16) -> (Router, TestKey, MockServer) {
+        let (mut settings, key, jwks_server) = test_settings(
+            Duration::from_secs(5),
+            Duration::ZERO,
+            None,
+            infisical_mcp::policy::OperationProfile::Full,
+        )
+        .await;
+        let authentik_key: Jwk = serde_json::from_str(include_str!(
+            "../test-fixtures/authentik-rsa-2048-public-jwk.json"
+        ))
+        .expect("valid Authentik JWK fixture");
+        Mock::given(method("GET"))
+            .and(path("/authentik/jwks/"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(JwkSet {
+                keys: vec![authentik_key],
+            }))
+            .mount(&jwks_server)
+            .await;
+        settings.authentik = Some(crate::auth::AuthentikVerifierSettings {
+            jwks_url: Url::parse(&format!("{}/authentik/jwks/", jwks_server.uri()))
+                .expect("wiremock URL is valid"),
+            issuer: AUTHENTIK_ISSUER.into(),
+            audience: AUTHENTIK_AUDIENCE.into(),
+            actor: AUTHENTIK_ACTOR.into(),
+            request_timeout: Duration::from_secs(2),
+            cache_ttl: Duration::from_mins(1),
+            // Short, so a test can observe an early refresh without waiting.
+            early_refresh_interval: EARLY_REFRESH,
+        });
         let cancellation = CancellationToken::new();
         let router = build_router(&settings, &cancellation).expect("build test router");
         (router, key, jwks_server)
+    }
+
+    fn authentik_claims(now: i64) -> Value {
+        json!({
+            "iss": AUTHENTIK_ISSUER,
+            "sub": "user-123",
+            "aud": AUTHENTIK_AUDIENCE,
+            "iat": now,
+            "exp": now + 240,
+            "act": { "sub": AUTHENTIK_ACTOR },
+        })
+    }
+
+    fn sign_authentik(claims: &Value) -> String {
+        let mut header = Header::new(Algorithm::RS256);
+        header.kid = Some(AUTHENTIK_KEY_ID.to_owned());
+        // A synthetic PKCS#1 key; the PEM armor is removed here because the
+        // JWT library is built without its PEM feature.
+        let der = URL_SAFE_NO_PAD
+            .decode(
+                include_str!("../test-fixtures/authentik-rsa-2048-pkcs1-private-key.txt")
+                    .lines()
+                    .filter(|line| !line.starts_with("-----"))
+                    .collect::<String>()
+                    .trim_end_matches('=')
+                    .replace('+', "-")
+                    .replace('/', "_"),
+            )
+            .expect("valid PEM body");
+        let key = EncodingKey::from_rsa_der(&der);
+        encode(&header, claims, &key).expect("sign Authentik test token")
+    }
+
+    async fn initialize_status(
+        router: &Router,
+        bearer: &str,
+        identity: Option<&str>,
+    ) -> StatusCode {
+        router
+            .clone()
+            .oneshot(raw_mcp_request(&initialize_body(), Some(bearer), identity))
+            .await
+            .expect("initialize response")
+            .status()
+    }
+
+    #[tokio::test]
+    async fn authentik_token_is_admitted_beside_the_unchanged_static_path() {
+        let (router, key, jwks) = authentik_test_router().await;
+        let now = unix_timestamp();
+
+        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
+        assert_eq!(
+            initialize_status(&router, CURRENT, Some(&identity)).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            initialize_status(&router, PREVIOUS, Some(&identity)).await,
+            StatusCode::OK
+        );
+        // The static bearer still requires the gateway identity.
+        assert_eq!(
+            initialize_status(&router, CURRENT, None).await,
+            StatusCode::UNAUTHORIZED
+        );
+
+        let token = sign_authentik(&authentik_claims(now));
+        assert_eq!(
+            initialize_status(&router, &token, None).await,
+            StatusCode::OK
+        );
+
+        // `aud` may be a list, and only the outermost `act` is checked.
+        let mut claims = authentik_claims(now);
+        claims["aud"] = json!(["another-client", AUTHENTIK_AUDIENCE]);
+        claims["act"]["act"] = json!({ "sub": "someone-earlier" });
+        assert_eq!(
+            initialize_status(&router, &sign_authentik(&claims), None).await,
+            StatusCode::OK
+        );
+
+        let _ = jwks;
+    }
+
+    #[tokio::test]
+    async fn authentik_requests_never_fetch_keys() {
+        let (router, _key, jwks) = authentik_test_router().await;
+        let before = authentik_fetches(&jwks.received_requests().await.unwrap());
+        let now = unix_timestamp();
+        for _ in 0..5 {
+            assert_eq!(
+                initialize_status(&router, &sign_authentik(&authentik_claims(now)), None).await,
+                StatusCode::OK
+            );
+        }
+        // Longer than two early-refresh intervals, so a fetch queued by an
+        // admitted token would have happened before the count is checked.
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert_eq!(
+            authentik_fetches(&jwks.received_requests().await.unwrap()),
+            before
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_authentik_key_is_refused_and_asks_for_one_early_refresh() {
+        let (router, _key, jwks) = authentik_test_router().await;
+        let before = authentik_fetches(&jwks.received_requests().await.unwrap());
+        let claims = authentik_claims(unix_timestamp());
+        let der = URL_SAFE_NO_PAD
+            .decode(
+                include_str!("../test-fixtures/authentik-rsa-2048-pkcs1-private-key.txt")
+                    .lines()
+                    .filter(|line| !line.starts_with("-----"))
+                    .collect::<String>()
+                    .trim_end_matches('=')
+                    .replace('+', "-")
+                    .replace('/', "_"),
+            )
+            .unwrap();
+        // Distinct unknown key IDs, so a per-key limit could not pass. Signed
+        // first, so the requests are sent as close together as possible.
+        let unknown_tokens: Vec<String> = (0..5)
+            .map(|index| {
+                let mut header = Header::new(Algorithm::RS256);
+                header.kid = Some(format!("rotated-in-{index}"));
+                encode(&header, &claims, &EncodingKey::from_rsa_der(&der)).unwrap()
+            })
+            .collect();
+        let sending = std::time::Instant::now();
+        for unknown in &unknown_tokens {
+            assert_eq!(
+                initialize_status(&router, unknown, None).await,
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        // The limiter allows one early read per interval, so a slow scheduler
+        // that spreads the requests over more intervals may allow more. The
+        // bound is taken from the time actually spent, not assumed.
+        let allowed = 1 + sending.elapsed().as_millis() / EARLY_REFRESH.as_millis();
+        let mut after = before;
+        for _ in 0..100 {
+            after = authentik_fetches(&jwks.received_requests().await.unwrap());
+            if after > before {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        // Longer than every allowed read plus one more interval, so a queued
+        // extra refresh would have happened before the count is checked.
+        tokio::time::sleep(EARLY_REFRESH * u32::try_from(allowed + 2).unwrap()).await;
+        let early_reads = authentik_fetches(&jwks.received_requests().await.unwrap()) - before;
+        assert!(
+            (1..=usize::try_from(allowed).unwrap()).contains(&early_reads),
+            "unknown key IDs caused {early_reads} early reads (first seen {after}); at most {allowed} allowed"
+        );
+    }
+
+    #[tokio::test]
+    async fn unreadable_authentik_keys_leave_the_static_path_working() {
+        let (router, key, jwks) = authentik_test_router_serving(503).await;
+        wait_for_first_authentik_read(&jwks).await;
+        let now = unix_timestamp();
+        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
+        assert_eq!(
+            initialize_status(&router, CURRENT, Some(&identity)).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            initialize_status(&router, &sign_authentik(&authentik_claims(now)), None).await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn authentik_tokens_that_do_not_match_every_binding_are_refused() {
+        let (router, key, _jwks) = authentik_test_router().await;
+        let now = unix_timestamp();
+        let mutate = |change: &dyn Fn(&mut Value)| {
+            let mut claims = authentik_claims(now);
+            change(&mut claims);
+            sign_authentik(&claims)
+        };
+        let mut refused = vec![
+            (
+                "issuer without trailing slash",
+                mutate(&|c| c["iss"] = json!(AUTHENTIK_ISSUER.trim_end_matches('/'))),
+            ),
+            (
+                "another audience",
+                mutate(&|c| c["aud"] = json!("http://other-mcp:8000/mcp")),
+            ),
+            (
+                "expired",
+                mutate(&|c| {
+                    c["iat"] = json!(now - 600);
+                    c["exp"] = json!(now - 60);
+                }),
+            ),
+            (
+                "no expiry",
+                mutate(&|c| {
+                    c.as_object_mut().unwrap().remove("exp");
+                }),
+            ),
+            ("not yet valid", mutate(&|c| c["nbf"] = json!(now + 600))),
+            (
+                "issued in the future",
+                mutate(&|c| {
+                    c["iat"] = json!(now + 120);
+                    c["exp"] = json!(now + 240);
+                }),
+            ),
+            (
+                "no actor",
+                mutate(&|c| {
+                    c.as_object_mut().unwrap().remove("act");
+                }),
+            ),
+            ("another actor", mutate(&|c| c["act"]["sub"] = json!("tyk"))),
+            (
+                "actor as an array",
+                mutate(&|c| c["act"] = json!([AUTHENTIK_ACTOR])),
+            ),
+            (
+                "actor only nested",
+                mutate(&|c| {
+                    c["act"] = json!({ "sub": "tyk", "act": { "sub": AUTHENTIK_ACTOR } });
+                }),
+            ),
+            ("empty subject", mutate(&|c| c["sub"] = json!(""))),
+            ("null issue time", mutate(&|c| c["iat"] = Value::Null)),
+            (
+                "subject too long to own approvals",
+                mutate(&|c| c["sub"] = json!("u".repeat(513))),
+            ),
+            (
+                "no subject",
+                mutate(&|c| {
+                    c.as_object_mut().unwrap().remove("sub");
+                }),
+            ),
+        ];
+        let token = sign_authentik(&authentik_claims(now));
+        let mut parts = token.splitn(3, '.');
+        let (head, body) = (parts.next().unwrap(), parts.next().unwrap());
+        refused.push(("unsigned", format!("{head}.{body}.")));
+        for (case, token) in refused {
+            assert_eq!(
+                initialize_status(&router, &token, None).await,
+                StatusCode::UNAUTHORIZED,
+                "{case}"
+            );
+        }
+
+        // Both credentials at once are refused, so only one identity applies.
+        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
+        assert_eq!(
+            initialize_status(&router, &token, Some(&identity)).await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn authentik_bearers_signed_with_another_algorithm_are_refused() {
+        let (router, key, _jwks) = authentik_test_router().await;
+        let now = unix_timestamp();
+        let mut refused = Vec::new();
+        // A gateway identity token, EdDSA-signed, is not an Authentik token even
+        // when its claims name the Authentik binding.
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some(AUTHENTIK_KEY_ID.to_owned());
+        let private_key = key
+            .signing
+            .to_pkcs8_der()
+            .expect("encode deterministic test key")
+            .to_bytes();
+        refused.push((
+            "EdDSA signature",
+            encode(
+                &header,
+                &authentik_claims(now),
+                &EncodingKey::from_ed_der(&private_key),
+            )
+            .unwrap(),
+        ));
+        refused.push((
+            "gateway identity as bearer",
+            sign_identity(&key, AUDIENCE, now, now + 60),
+        ));
+        // The classic confusion: HS256 keyed with public key material.
+        let mut hs256 = Header::new(Algorithm::HS256);
+        hs256.kid = Some(AUTHENTIK_KEY_ID.to_owned());
+        let public_jwk = include_str!("../test-fixtures/authentik-rsa-2048-public-jwk.json");
+        refused.push((
+            "HS256 keyed with the public key",
+            encode(
+                &hs256,
+                &authentik_claims(now),
+                &EncodingKey::from_secret(public_jwk.as_bytes()),
+            )
+            .unwrap(),
+        ));
+        for (case, token) in refused {
+            assert_eq!(
+                initialize_status(&router, &token, None).await,
+                StatusCode::UNAUTHORIZED,
+                "{case}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn router_refuses_authentik_settings_that_break_ownership_rules() {
+        let authentik = |issuer: &str| crate::auth::AuthentikVerifierSettings {
+            jwks_url: Url::parse("https://auth.test/application/o/x/jwks/").unwrap(),
+            issuer: issuer.into(),
+            audience: AUTHENTIK_AUDIENCE.into(),
+            actor: AUTHENTIK_ACTOR.into(),
+            request_timeout: Duration::from_secs(2),
+            cache_ttl: Duration::from_mins(1),
+            // Short, so a test can observe an early refresh without waiting.
+            early_refresh_interval: Duration::from_millis(300),
+        };
+        let cancellation = CancellationToken::new();
+        let refused = |settings: &Settings| {
+            matches!(
+                build_router(settings, &cancellation),
+                Err(crate::server::RouterError::Authentik(_))
+            )
+        };
+        let (mut settings, _key, _jwks) = test_settings(
+            Duration::from_secs(5),
+            Duration::ZERO,
+            None,
+            infisical_mcp::policy::OperationProfile::Full,
+        )
+        .await;
+        settings.authentik = Some(authentik(ISSUER));
+        assert!(refused(&settings), "same issuer as the gateway");
+        settings.authentik = Some(authentik(AUTHENTIK_ISSUER));
+        assert!(build_router(&settings, &cancellation).is_ok());
+        settings.files = Some(crate::config::FileSettings {
+            public_origin: "http://localhost:8000".into(),
+            ttl: Duration::from_mins(1),
+            max_staged: 4,
+            max_staged_bytes: 4 * infisical_mcp::files::MAX_ENVELOPE_BYTES,
+        });
+        assert!(refused(&settings), "files without human approval");
+        settings.files = None;
+        settings.identity = None;
+        assert!(refused(&settings), "standalone profile");
+    }
+
+    #[tokio::test]
+    async fn authentik_tokens_are_refused_when_the_path_is_not_configured() {
+        let (router, _key, jwks) = test_router().await;
+        let token = sign_authentik(&authentik_claims(unix_timestamp()));
+        assert_eq!(
+            initialize_status(&router, &token, None).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert!(jwks.received_requests().await.unwrap().is_empty());
     }
 
     /// Address a `tools/call` the way a client must.

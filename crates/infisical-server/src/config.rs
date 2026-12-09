@@ -5,7 +5,9 @@ use infisical_api::{ClientConfigError, ClientSettings, InfisicalClient, SecretVa
 use thiserror::Error;
 use url::Url;
 
-use crate::auth::{BearerConfigError, GatewayBearers, IdentityVerifierSettings};
+use crate::auth::{
+    AuthentikVerifierSettings, BearerConfigError, GatewayBearers, IdentityVerifierSettings,
+};
 
 const DEFAULT_HOST: &str = "0.0.0.0";
 const DEFAULT_PORT: u16 = 8000;
@@ -31,6 +33,8 @@ pub struct Settings {
     pub max_body_bytes: usize,
     pub bearers: Arc<GatewayBearers>,
     pub identity: Option<IdentityVerifierSettings>,
+    /// Optional Authentik token path; `None` keeps only the static bearer path.
+    pub authentik: Option<AuthentikVerifierSettings>,
     pub infisical: InfisicalClient,
     pub files: Option<FileSettings>,
 }
@@ -80,6 +84,16 @@ impl StdioSettings {
             return Err(SettingsError::Invalid {
                 variable: "INFISICAL_MCP_HUMAN_APPROVAL_ENABLED",
                 message: "human approval requires HTTP transport; select an HTTP profile".into(),
+            });
+        }
+        if let Some(variable) = AUTHENTIK_VARIABLES
+            .into_iter()
+            .find(|variable| env::var_os(variable).is_some())
+        {
+            return Err(SettingsError::Invalid {
+                variable,
+                message: "Authentik tokens require the HTTP gateway profile; unset this variable for stdio"
+                    .into(),
             });
         }
         if optional("INFISICAL_MCP_FILE_PUBLIC_URL").is_some() {
@@ -182,10 +196,18 @@ impl Settings {
             None
         };
         let infisical = infisical_from_env()?;
+        let approval = approval_settings_from_env()?;
+        let files = file_settings_from_env()?;
+        let authentik = checked_authentik(
+            profile,
+            identity.as_ref(),
+            approval.is_some(),
+            files.is_some(),
+        )?;
 
         Ok(Self {
             host: listener.host,
-            approval: approval_settings_from_env()?,
+            approval,
             operation_profile: operation_profile_from_env()?,
             port: listener.port,
             log_level: value_or("INFISICAL_MCP_LOG_LEVEL", "info"),
@@ -216,8 +238,9 @@ impl Settings {
             )?,
             bearers,
             identity,
+            authentik,
             infisical,
-            files: file_settings_from_env()?,
+            files,
         })
     }
 
@@ -231,6 +254,122 @@ impl Settings {
             host: value_or("INFISICAL_MCP_HOST", DEFAULT_HOST),
             port: parse_number("INFISICAL_MCP_PORT", DEFAULT_PORT, 1, u16::MAX)?,
         })
+    }
+}
+
+/// The Authentik settings, refused in combinations that would weaken ownership.
+fn checked_authentik(
+    profile: HttpProfile,
+    identity: Option<&IdentityVerifierSettings>,
+    approval_enabled: bool,
+    files_enabled: bool,
+) -> Result<Option<AuthentikVerifierSettings>, SettingsError> {
+    // Read raw values so a variable that is set but blank is refused rather
+    // than silently treated as unset.
+    if let Some(variable) = AUTHENTIK_VARIABLES
+        .into_iter()
+        .find(|variable| matches!(env::var(variable), Err(env::VarError::NotUnicode(_))))
+    {
+        return Err(SettingsError::Invalid {
+            variable,
+            message: "must be valid UTF-8".into(),
+        });
+    }
+    let Some(authentik) = authentik_from_lookup(|variable| env::var(variable).ok())? else {
+        return Ok(None);
+    };
+    let refusal = if profile == HttpProfile::Gateway {
+        authentik_conflict(identity, &authentik, approval_enabled, files_enabled)
+    } else {
+        Some("Authentik tokens are accepted only in the gateway profile")
+    };
+    if let Some(message) = refusal {
+        return Err(SettingsError::Invalid {
+            variable: AUTHENTIK_VARIABLES[0],
+            message: message.into(),
+        });
+    }
+    Ok(Some(authentik))
+}
+
+/// Why Authentik tokens cannot be combined with the rest of the settings, if
+/// they cannot. Shared by the environment parser and the router, so settings
+/// built in code are held to the same rules.
+pub(crate) fn authentik_conflict(
+    identity: Option<&IdentityVerifierSettings>,
+    authentik: &AuthentikVerifierSettings,
+    approval_enabled: bool,
+    files_enabled: bool,
+) -> Option<&'static str> {
+    let Some(identity) = identity else {
+        return Some("Authentik tokens are accepted only in the gateway profile");
+    };
+    // Approval owners include the issuer; distinct issuers keep work started
+    // through one path out of reach of the other.
+    if identity.issuer == authentik.issuer {
+        return Some("must differ from INFISICAL_MCP_IDENTITY_ISSUER");
+    }
+    // Without human approval no file owner is recorded, so callers from both
+    // paths would share secret file references.
+    if files_enabled && !approval_enabled {
+        return Some("Authentik tokens with file transfers require human approval");
+    }
+    None
+}
+
+const AUTHENTIK_VARIABLES: [&str; 4] = [
+    "INFISICAL_MCP_AUTHENTIK_ISSUER",
+    "INFISICAL_MCP_AUTHENTIK_JWKS_URL",
+    "INFISICAL_MCP_AUTHENTIK_AUDIENCE",
+    "INFISICAL_MCP_AUTHENTIK_ACTOR",
+];
+
+/// Read the optional Authentik token settings: all four values, or none.
+///
+/// A partial set is refused so a typo cannot silently leave the path off, or
+/// half configured.
+fn authentik_from_lookup(
+    lookup: impl Fn(&'static str) -> Option<String>,
+) -> Result<Option<AuthentikVerifierSettings>, SettingsError> {
+    let [issuer, jwks_url, audience, actor] = AUTHENTIK_VARIABLES.map(&lookup);
+    match (issuer, jwks_url, audience, actor) {
+        (None, None, None, None) => Ok(None),
+        values
+            if [&values.0, &values.1, &values.2, &values.3]
+                .into_iter()
+                .flatten()
+                .any(|value| value.trim().is_empty()) =>
+        {
+            let blank = AUTHENTIK_VARIABLES
+                .into_iter()
+                .find(|variable| lookup(variable).is_some_and(|value| value.trim().is_empty()))
+                .unwrap_or(AUTHENTIK_VARIABLES[0]);
+            Err(SettingsError::Invalid {
+                variable: blank,
+                message: "must not be blank; unset it to disable Authentik tokens".into(),
+            })
+        }
+        (Some(issuer), Some(jwks_url), Some(audience), Some(actor)) => {
+            Ok(Some(AuthentikVerifierSettings {
+                jwks_url: parse_url(AUTHENTIK_VARIABLES[1], jwks_url.trim())?,
+                issuer: issuer.trim().to_owned(),
+                audience: audience.trim().to_owned(),
+                actor: actor.trim().to_owned(),
+                request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
+                cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
+                early_refresh_interval: crate::auth::AUTHENTIK_EARLY_REFRESH_INTERVAL,
+            }))
+        }
+        _ => {
+            let missing = AUTHENTIK_VARIABLES
+                .into_iter()
+                .find(|variable| lookup(variable).is_none())
+                .unwrap_or(AUTHENTIK_VARIABLES[0]);
+            Err(SettingsError::Invalid {
+                variable: missing,
+                message: "set all four INFISICAL_MCP_AUTHENTIK_* variables, or none of them".into(),
+            })
+        }
     }
 }
 
@@ -548,7 +687,8 @@ fn parse_csv(value: &str) -> impl Iterator<Item = &str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        parse_allowed_hosts, parse_allowed_origins, parse_boolean, parse_file_public_origin,
+        AUTHENTIK_VARIABLES, authentik_from_lookup, parse_allowed_hosts, parse_allowed_origins,
+        parse_boolean, parse_file_public_origin,
     };
 
     #[test]
@@ -584,6 +724,67 @@ mod tests {
         );
         assert!(parse_allowed_origins("").unwrap().is_empty());
         assert!(parse_allowed_origins("https://mcp.example/path").is_err());
+    }
+
+    #[test]
+    fn authentik_settings_are_all_or_nothing() {
+        let full = |variable: &'static str| {
+            Some(
+                match variable {
+                    "INFISICAL_MCP_AUTHENTIK_ISSUER" => "https://auth.example/application/o/x/",
+                    "INFISICAL_MCP_AUTHENTIK_JWKS_URL" => {
+                        "https://auth.example/application/o/x/jwks/"
+                    }
+                    "INFISICAL_MCP_AUTHENTIK_AUDIENCE" => "http://infisical-mcp:8000/mcp",
+                    "INFISICAL_MCP_AUTHENTIK_ACTOR" => "tyk-exchange",
+                    _ => return None,
+                }
+                .to_owned(),
+            )
+        };
+        assert!(authentik_from_lookup(|_| None).unwrap().is_none());
+        let settings = authentik_from_lookup(full).unwrap().unwrap();
+        assert_eq!(settings.issuer, "https://auth.example/application/o/x/");
+        assert_eq!(settings.audience, "http://infisical-mcp:8000/mcp");
+        assert_eq!(settings.actor, "tyk-exchange");
+
+        for omitted in AUTHENTIK_VARIABLES {
+            let partial = |variable: &'static str| {
+                if variable == omitted {
+                    None
+                } else {
+                    full(variable)
+                }
+            };
+            match authentik_from_lookup(partial) {
+                Err(super::SettingsError::Invalid { variable, .. }) => {
+                    assert_eq!(variable, omitted);
+                }
+                other => panic!("partial settings must fail, got {:?}", other.is_ok()),
+            }
+        }
+        let blank_audience = |variable: &'static str| {
+            if variable == "INFISICAL_MCP_AUTHENTIK_AUDIENCE" {
+                Some("  ".to_owned())
+            } else {
+                full(variable)
+            }
+        };
+        match authentik_from_lookup(blank_audience) {
+            Err(super::SettingsError::Invalid { variable, .. }) => {
+                assert_eq!(variable, "INFISICAL_MCP_AUTHENTIK_AUDIENCE");
+            }
+            other => panic!("a blank setting must fail, got {:?}", other.is_ok()),
+        }
+        let only_blank = |variable: &'static str| {
+            (variable == "INFISICAL_MCP_AUTHENTIK_ACTOR").then(String::new)
+        };
+        assert!(authentik_from_lookup(only_blank).is_err());
+        let only_issuer = |variable: &'static str| {
+            (variable == "INFISICAL_MCP_AUTHENTIK_ISSUER")
+                .then(|| "https://auth.example/application/o/x/".to_owned())
+        };
+        assert!(authentik_from_lookup(only_issuer).is_err());
     }
 
     #[test]
