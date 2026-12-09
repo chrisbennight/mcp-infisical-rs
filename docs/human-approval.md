@@ -77,7 +77,9 @@ when the human decides and offers two choices:
 
 - **Client global:** all operations otherwise available to that authenticated
   client carrying this token. Infisical permissions, operation profiles,
-  confirmations, and gateway policy still apply.
+  confirmations, and gateway policy still apply; for a caller admitted with an
+  Authentik token, the policy is whatever the client that exchanged the token
+  enforced, because this server applies none to that path.
 - **Project/environment:** only supported operations in the exact project ID
   and environment slug consumed by the typed API handler. This grants access
   to a namespace for the approved period, including resources created there

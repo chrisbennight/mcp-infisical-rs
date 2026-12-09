@@ -36,6 +36,11 @@ variables to enable it; set none to keep only the path above. The server refuses
 to start with a partial set, with a variable that is set but blank or not valid
 UTF-8, or with any of them in the standalone profile or over stdio.
 
+This server applies no gateway policy to an Authentik token: it checks only who
+the caller is, not which operations the caller may use. The client that performs
+the token exchange must make that decision before it exchanges a token, and
+these tokens must reach no one else.
+
 | Variable | Meaning |
 |---|---|
 | `INFISICAL_MCP_AUTHENTIK_ISSUER` | Exact `iss`, including any trailing slash |
