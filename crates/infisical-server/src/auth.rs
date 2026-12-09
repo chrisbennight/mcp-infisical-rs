@@ -482,8 +482,15 @@ impl AuthentikVerifier {
             return Err(IdentityVerifierError::EmptyAuthentikBinding);
         }
         // An early refresh delays the next periodic one, so it must come well
-        // before held keys stop being trusted.
-        if settings.early_refresh_interval.is_zero()
+        // before held keys stop being trusted. Unknown key IDs come from
+        // unauthenticated callers, so early reads are never closer together
+        // than the published minimum; only this crate's tests go faster.
+        let minimum_early_refresh = if cfg!(test) {
+            Duration::from_millis(1)
+        } else {
+            AUTHENTIK_EARLY_REFRESH_INTERVAL
+        };
+        if settings.early_refresh_interval < minimum_early_refresh
             || settings.early_refresh_interval >= settings.cache_ttl
             || settings.cache_ttl > AUTHENTIK_MAXIMUM_REFRESH_INTERVAL
         {
@@ -1579,6 +1586,13 @@ mod tests {
                 "http://infisical-mcp:8000/mcp",
                 &"a".repeat(513)
             )),
+            Err(IdentityVerifierError::InvalidAuthentikOwner)
+        ));
+        // An issuer that could never form an approval owner.
+        let mut bad_issuer = settings(url, "http://infisical-mcp:8000/mcp", "tyk-exchange");
+        bad_issuer.issuer = "https://auth.example/\u{7}".into();
+        assert!(matches!(
+            AuthentikVerifier::new(bad_issuer),
             Err(IdentityVerifierError::InvalidAuthentikOwner)
         ));
         assert!(matches!(
