@@ -546,9 +546,10 @@ impl AuthentikVerifier {
 
     /// Start the only task that reads Authentik's key set: once now, then
     /// every refresh interval, early when an unknown key ID asks for it, and
-    /// with doubling waits after a failure. A failure never stops the server;
-    /// the static bearer path keeps working and Authentik tokens are refused
-    /// until a read succeeds.
+    /// with doubling waits after a failure. A failure never stops the server
+    /// and the static bearer path keeps working. Keys from the last successful
+    /// read stay in use for at most two refresh intervals after that read;
+    /// after that, Authentik tokens are refused until a read succeeds.
     pub fn spawn_refresh(&self, cancellation: tokio_util::sync::CancellationToken) {
         let verifier = self.clone();
         tokio::spawn(async move {
