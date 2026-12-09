@@ -148,7 +148,10 @@ the HTTP authentication profile and does not add local user roles.
 For the existing signed-identity integration, use
 `--http-profile gateway` (also the default HTTP profile) and configure its bearer,
 issuer, and JWKS URL. That profile still verifies both credentials on every
-request. It may be placed behind a gateway providing user policy and attribution.
+request, unless the optional Authentik path is configured: then a valid
+Authentik token alone is enough (see
+[Optional Authentik tokens](http-configuration.md#optional-authentik-tokens)).
+It may be placed behind a gateway providing user policy and attribution.
 The upstream service sees the configured machine identity in every profile.
 
 ## Troubleshooting
