@@ -457,6 +457,13 @@ impl AuthentikVerifier {
         if settings.audience.is_empty() || settings.actor.is_empty() {
             return Err(IdentityVerifierError::EmptyAuthentikBinding);
         }
+        // An early refresh delays the next periodic one, so it must come well
+        // before held keys stop being trusted.
+        if settings.early_refresh_interval.is_zero()
+            || settings.early_refresh_interval >= settings.cache_ttl
+        {
+            return Err(IdentityVerifierError::InvalidBounds);
+        }
         // Every admitted caller's approval owner is built from the issuer and
         // actor; refuse at startup a binding that could never build one.
         infisical_mcp::approval::ApprovalOwner::new(
@@ -1441,6 +1448,12 @@ mod tests {
             ))
             .is_ok()
         );
+        let mut too_slow = settings(url, "http://infisical-mcp:8000/mcp", "tyk-exchange");
+        too_slow.early_refresh_interval = too_slow.cache_ttl;
+        assert!(matches!(
+            AuthentikVerifier::new(too_slow),
+            Err(IdentityVerifierError::InvalidBounds)
+        ));
         assert!(matches!(
             AuthentikVerifier::new(settings(url, "", "tyk-exchange")),
             Err(IdentityVerifierError::EmptyAuthentikBinding)
