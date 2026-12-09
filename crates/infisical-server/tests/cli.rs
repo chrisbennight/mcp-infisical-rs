@@ -210,6 +210,36 @@ fn server_refuses_authentik_tokens_with_files_but_no_human_approval() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn server_refuses_an_authentik_setting_that_is_not_utf8() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let output = configured_server_command("http://127.0.0.1:9")
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_ISSUER",
+            "https://auth.test/application/o/tyk-upstream-infisical/",
+        )
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_JWKS_URL",
+            "https://auth.test/application/o/tyk-upstream-infisical/jwks/",
+        )
+        .env(
+            "INFISICAL_MCP_AUTHENTIK_AUDIENCE",
+            OsStr::from_bytes(b"http://infisical-mcp:8000/\xffmcp"),
+        )
+        .env("INFISICAL_MCP_AUTHENTIK_ACTOR", "tyk-exchange")
+        .output()
+        .expect("server command must start");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
+        "configuration error: invalid value for INFISICAL_MCP_AUTHENTIK_AUDIENCE: must be valid UTF-8\n"
+    );
+}
+
 #[test]
 fn authentik_settings_are_refused_for_stdio() {
     let output = Command::new(server_binary())

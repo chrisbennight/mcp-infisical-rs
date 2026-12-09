@@ -225,7 +225,7 @@ pub enum IdentityVerifierError {
     InvalidToken,
     #[error("identity JWT claims are inconsistent")]
     InvalidClaims,
-    #[error("Authentik audience and actor must be non-empty")]
+    #[error("Authentik audience and actor must not be blank")]
     EmptyAuthentikBinding,
     #[error("Authentik issuer and actor must be at most 512 bytes without control characters")]
     InvalidAuthentikOwner,
@@ -459,10 +459,10 @@ impl AuthentikVerifier {
     ///
     /// # Errors
     ///
-    /// Returns an error for an unsafe JWKS URL, an empty issuer, audience or
-    /// actor, unbounded timing settings, or an HTTP client construction failure.
+    /// Returns an error for an unsafe JWKS URL, an empty issuer, a blank
+    /// audience or actor, unbounded timing settings, or an HTTP client construction failure.
     pub fn new(settings: AuthentikVerifierSettings) -> Result<Self, IdentityVerifierError> {
-        if settings.audience.is_empty() || settings.actor.is_empty() {
+        if settings.audience.trim().is_empty() || settings.actor.trim().is_empty() {
             return Err(IdentityVerifierError::EmptyAuthentikBinding);
         }
         // An early refresh delays the next periodic one, so it must come well
@@ -1468,6 +1468,14 @@ mod tests {
         ));
         assert!(matches!(
             AuthentikVerifier::new(settings(url, "http://infisical-mcp:8000/mcp", "")),
+            Err(IdentityVerifierError::EmptyAuthentikBinding)
+        ));
+        assert!(matches!(
+            AuthentikVerifier::new(settings(url, " \t", "tyk-exchange")),
+            Err(IdentityVerifierError::EmptyAuthentikBinding)
+        ));
+        assert!(matches!(
+            AuthentikVerifier::new(settings(url, "http://infisical-mcp:8000/mcp", "  ")),
             Err(IdentityVerifierError::EmptyAuthentikBinding)
         ));
         assert!(matches!(

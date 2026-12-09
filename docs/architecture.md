@@ -97,6 +97,13 @@ refresh during its cooldown remain unauthorized and receive a bounded
 the server does not currently emit them as a per-user operation audit trail or
 use them to invent local authorization rules.
 
+The gateway profile can also accept an Authentik access token as the bearer
+instead of the opaque bearer and gateway identity. That path uses Authentik's
+key set, read only by a background task, refuses an unknown key without waiting
+for a read, and sends no `Retry-After` hint; the key source, refresh and refusal
+rules above do not apply to it. See
+[Optional Authentik tokens](http-configuration.md#optional-authentik-tokens).
+
 The MCP path also enforces an exact host-authority allowlist, an explicit
 browser-origin allowlist, a one MiB default body bound, a 32-request default
 concurrency bound, and a 30-second default deadline. These limits do not wrap
