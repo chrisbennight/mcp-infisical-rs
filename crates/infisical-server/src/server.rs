@@ -815,13 +815,18 @@ mod tests {
                     .replace('/', "_"),
             )
             .unwrap();
-        // Distinct unknown key IDs, so a per-key limit could not pass.
-        for index in 0..5 {
-            let mut header = Header::new(Algorithm::RS256);
-            header.kid = Some(format!("rotated-in-{index}"));
-            let unknown = encode(&header, &claims, &EncodingKey::from_rsa_der(&der)).unwrap();
+        // Distinct unknown key IDs, so a per-key limit could not pass. Signed
+        // first, so the five requests fall inside one early-refresh interval.
+        let unknown_tokens: Vec<String> = (0..5)
+            .map(|index| {
+                let mut header = Header::new(Algorithm::RS256);
+                header.kid = Some(format!("rotated-in-{index}"));
+                encode(&header, &claims, &EncodingKey::from_rsa_der(&der)).unwrap()
+            })
+            .collect();
+        for unknown in &unknown_tokens {
             assert_eq!(
-                initialize_status(&router, &unknown, None).await,
+                initialize_status(&router, unknown, None).await,
                 StatusCode::UNAUTHORIZED
             );
         }
