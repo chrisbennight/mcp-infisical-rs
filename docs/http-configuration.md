@@ -63,7 +63,8 @@ refused until a read succeeds. The task retries after 1 second, doubling to at
 most 1 minute, and unknown key IDs cannot shorten that wait. A request is
 verified only against the keys already held, so it never waits on Authentik. A
 token whose `kid` is not held is refused like any other bad token and asks the
-task to refresh early, at most once every 30 seconds. A token signed with a key added in Authentik since the
+task to refresh early. Early reads happen at least 30 seconds after the last
+read, and none are asked for before the first read succeeds. A token signed with a key added in Authentik since the
 last read is refused until the next read; Authentik's key rotation overlap
 covers that window.
 

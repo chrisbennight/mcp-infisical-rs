@@ -626,22 +626,33 @@ mod tests {
     /// same isolated fake, at a separate path.
     async fn authentik_test_router() -> (Router, TestKey, MockServer) {
         let (router, key, jwks) = authentik_test_router_serving(200).await;
-        wait_for_first_authentik_read(&jwks).await;
+        wait_for_authentik_keys(&router).await;
         (router, key, jwks)
     }
 
-    /// Wait until the background task has read Authentik's keys once. Waiting
-    /// on the key server, not on a request, keeps requests from asking for an
-    /// early refresh before a test counts them.
-    async fn wait_for_first_authentik_read(jwks: &MockServer) {
-        for _ in 0..100 {
-            if authentik_fetches(&jwks.received_requests().await.unwrap()) > 0 {
-                tokio::time::sleep(Duration::from_millis(100)).await;
+    /// Wait until a valid token is admitted, which means the background task
+    /// has read Authentik's keys. Requests made before the first read never
+    /// ask for an early refresh, so polling does not disturb later counts.
+    async fn wait_for_authentik_keys(router: &Router) {
+        let token = sign_authentik(&authentik_claims(unix_timestamp()));
+        for _ in 0..250 {
+            if initialize_status(router, &token, None).await == StatusCode::OK {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("Authentik keys were never read");
+    }
+
+    /// Wait until the background task has tried to read Authentik's keys.
+    async fn wait_for_first_authentik_read(jwks: &MockServer) {
+        for _ in 0..250 {
+            if authentik_fetches(&jwks.received_requests().await.unwrap()) > 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("Authentik keys were never requested");
     }
 
     fn authentik_fetches(requests: &[wiremock::Request]) -> usize {
@@ -678,6 +689,8 @@ mod tests {
             actor: AUTHENTIK_ACTOR.into(),
             request_timeout: Duration::from_secs(2),
             cache_ttl: Duration::from_mins(1),
+            // Short, so a test can observe an early refresh without waiting.
+            early_refresh_interval: Duration::from_millis(300),
         });
         let cancellation = CancellationToken::new();
         let router = build_router(&settings, &cancellation).expect("build test router");
@@ -983,6 +996,8 @@ mod tests {
             actor: AUTHENTIK_ACTOR.into(),
             request_timeout: Duration::from_secs(2),
             cache_ttl: Duration::from_mins(1),
+            // Short, so a test can observe an early refresh without waiting.
+            early_refresh_interval: Duration::from_millis(300),
         };
         let cancellation = CancellationToken::new();
         let refused = |settings: &Settings| {

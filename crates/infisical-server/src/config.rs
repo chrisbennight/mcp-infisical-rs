@@ -357,6 +357,7 @@ fn authentik_from_lookup(
                 actor: actor.trim().to_owned(),
                 request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
                 cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
+                early_refresh_interval: crate::auth::AUTHENTIK_EARLY_REFRESH_INTERVAL,
             }))
         }
         _ => {
