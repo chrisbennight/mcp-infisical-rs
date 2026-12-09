@@ -441,9 +441,17 @@ struct HeldKeys {
 struct AuthentikClaims {
     sub: String,
     exp: i64,
-    #[serde(default)]
+    /// Absent is allowed; present must be a number, so `null` is refused.
+    #[serde(default, deserialize_with = "present_number")]
     iat: Option<i64>,
     act: ActClaim,
+}
+
+fn present_number<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    i64::deserialize(deserializer).map(Some)
 }
 
 impl AuthentikVerifier {

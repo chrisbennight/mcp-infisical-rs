@@ -909,6 +909,7 @@ mod tests {
                 }),
             ),
             ("empty subject", mutate(&|c| c["sub"] = json!(""))),
+            ("null issue time", mutate(&|c| c["iat"] = Value::Null)),
             (
                 "subject too long to own approvals",
                 mutate(&|c| c["sub"] = json!("u".repeat(513))),
