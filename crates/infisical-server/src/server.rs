@@ -790,6 +790,9 @@ mod tests {
                 StatusCode::OK
             );
         }
+        // Longer than two early-refresh intervals, so a fetch queued by an
+        // admitted token would have happened before the count is checked.
+        tokio::time::sleep(Duration::from_millis(700)).await;
         assert_eq!(
             authentik_fetches(&jwks.received_requests().await.unwrap()),
             before
