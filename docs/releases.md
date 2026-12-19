@@ -5,12 +5,11 @@ The release workflow prepares a Linux/amd64 OCI image for
 native archive in the release metadata artifact. It does not deploy a service
 or update a rolling `latest` tag. Other platforms have not been qualified.
 
-The v0.3.0 source adds optional HTTP human approval with an embedded
-Authentik-protected dashboard, exact-request and timed permissions, client
-session controls, and governed file-transfer integration. See
-[Human approval](human-approval.md) for configuration and deployment verification.
-It also retains schema-derived argument corrections and validates inputs before
-Infisical work begins.
+The v0.3.1 source adds the optional `INFISICAL_MCP_IDENTITY_AUDIENCE` setting
+so a second instance registered under another gateway name can accept identity
+tokens for that name. Tool names no longer contain dots, allowing strict clients
+to accept them; roll back the image together with the gateway catalog. It keeps
+the HTTP human approval and input validation from earlier releases.
 
 ## Compiler and client qualification
 
