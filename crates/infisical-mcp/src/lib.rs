@@ -1032,7 +1032,7 @@ mod tests {
                 (
                     "identities.list",
                     "List machine identities",
-                    "List a bounded page of non-secret machine-identity metadata for one exact organization. Infisical leaves identities created inside a project out of this list; unlistedCount reports how many it left out.",
+                    "List a bounded page of non-secret machine-identity metadata for one exact organization. Infisical leaves identities created inside a project out of this list; unlistedCount reports how many it left out, and projectIdentityMemberships.list finds them.",
                 ),
                 (
                     "identities.get",
