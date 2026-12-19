@@ -81,7 +81,8 @@ The server accepts `CURRENT` and optionally `PREVIOUS`; rotation adds the new
 server value, switches the gateway, and then removes the old value.
 
 In gateway mode, the signed identity is verified using the gateway JWKS. The verifier pins the
-configured issuer and fixed `infisical` audience, rejects expired tokens and
+configured issuer and audience (`infisical`, unless
+`INFISICAL_MCP_IDENTITY_AUDIENCE` sets another), rejects expired tokens and
 unsupported algorithms, and refreshes keys only through bounded,
 redirect-free requests that ignore ambient proxies. HTTPS is the default;
 loopback HTTP supports isolated tests, and an explicit private-HTTP opt-in

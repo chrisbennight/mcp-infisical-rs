@@ -13,7 +13,6 @@ use axum::{
 use infisical_api::{
     PrivateHttpResolver, ResolutionPolicy, SecretValue, SystemResolver, url_resolution_policy,
 };
-use infisical_mcp::MCP_SERVER_NAME;
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
     jwk::{AlgorithmParameters, EllipticCurve, Jwk, JwkSet, KeyAlgorithm, PublicKeyUse},
@@ -112,6 +111,11 @@ fn constant_time_equal(left: &[u8], right: &[u8]) -> Choice {
 pub struct IdentityVerifierSettings {
     pub jwks_url: Url,
     pub issuer: String,
+    /// The only identity token audience this server accepts. The gateway
+    /// issues each token for the upstream name it is registered under, so this
+    /// keeps two servers that share a gateway bearer from accepting each
+    /// other's calls.
+    pub audience: String,
     pub allow_private_http: bool,
     pub request_timeout: Duration,
     pub cache_ttl: Duration,
@@ -193,6 +197,8 @@ pub enum IdentityVerifierError {
     UnsafeJwksUrl,
     #[error("identity verifier issuer must be non-empty")]
     EmptyIssuer,
+    #[error("identity verifier audience must be non-empty")]
+    EmptyAudience,
     #[error("identity verifier timeouts must be non-zero and within supported bounds")]
     InvalidBounds,
     #[error("failed to construct bounded identity HTTP client")]
@@ -236,6 +242,9 @@ impl IdentityVerifier {
         let resolution_policy = validate_jwks_url(&settings.jwks_url, settings.allow_private_http)?;
         if settings.issuer.is_empty() {
             return Err(IdentityVerifierError::EmptyIssuer);
+        }
+        if settings.audience.is_empty() {
+            return Err(IdentityVerifierError::EmptyAudience);
         }
         if settings.request_timeout.is_zero()
             || settings.request_timeout > MAXIMUM_IDENTITY_REQUEST_TIMEOUT
@@ -283,7 +292,7 @@ impl IdentityVerifier {
 
         let mut validation = Validation::new(Algorithm::EdDSA);
         validation.set_issuer(&[self.settings.issuer.as_str()]);
-        validation.set_audience(&[MCP_SERVER_NAME]);
+        validation.set_audience(&[self.settings.audience.as_str()]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub", "iat"]);
         validation.leeway = CLOCK_SKEW_SECONDS.unsigned_abs();
         let claims = decode::<IdentityClaims>(token, &key, &validation)
@@ -751,6 +760,7 @@ mod tests {
                 jwks_url: Url::parse(&format!("http://mcp-gateway:{port}/.well-known/jwks.json"))
                     .unwrap(),
                 issuer: "https://gateway.example.com".into(),
+                audience: "infisical".into(),
                 allow_private_http: true,
                 request_timeout: Duration::from_secs(1),
                 cache_ttl: Duration::from_mins(5),
@@ -799,6 +809,7 @@ mod tests {
                 ))
                 .unwrap(),
                 issuer: "https://gateway.example.com".into(),
+                audience: "infisical".into(),
                 allow_private_http: true,
                 request_timeout: Duration::from_secs(1),
                 cache_ttl: Duration::from_mins(5),
@@ -848,6 +859,7 @@ mod tests {
             let verifier = IdentityVerifier::new(IdentityVerifierSettings {
                 jwks_url: Url::parse(&format!("{}/jwks", server.uri())).unwrap(),
                 issuer: "https://gateway.example".into(),
+                audience: "infisical".into(),
                 allow_private_http: false,
                 request_timeout: Duration::from_secs(1),
                 cache_ttl: Duration::from_secs(60),
@@ -911,6 +923,7 @@ mod tests {
         let verifier = IdentityVerifier::new(IdentityVerifierSettings {
             jwks_url: Url::parse(&format!("{}/jwks", server.uri())).unwrap(),
             issuer: "https://gateway.example".into(),
+            audience: "infisical".into(),
             allow_private_http: false,
             request_timeout: Duration::from_secs(1),
             cache_ttl: Duration::from_secs(60),
@@ -933,6 +946,7 @@ mod tests {
         let settings = |request_timeout, cache_ttl| IdentityVerifierSettings {
             jwks_url: Url::parse("https://gateway.internal/jwks").unwrap(),
             issuer: "https://gateway.internal".into(),
+            audience: "infisical".into(),
             allow_private_http: false,
             request_timeout,
             cache_ttl,
@@ -962,6 +976,19 @@ mod tests {
         ] {
             assert!(IdentityVerifier::new(settings(request_timeout, cache_ttl)).is_ok());
         }
+    }
+
+    #[test]
+    fn identity_verifier_rejects_an_empty_audience() {
+        let result = IdentityVerifier::new(IdentityVerifierSettings {
+            jwks_url: Url::parse("https://gateway.internal/jwks").unwrap(),
+            issuer: "https://gateway.internal".into(),
+            audience: String::new(),
+            allow_private_http: false,
+            request_timeout: Duration::from_secs(3),
+            cache_ttl: Duration::from_mins(5),
+        });
+        assert!(matches!(result, Err(IdentityVerifierError::EmptyAudience)));
     }
 
     #[test]

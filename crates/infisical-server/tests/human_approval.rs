@@ -42,6 +42,7 @@ async fn gateway_tokens_are_bound_to_verified_subject_and_calling_actor() {
     f.settings.identity = Some(infisical_server::auth::IdentityVerifierSettings {
         jwks_url: Url::parse(&format!("{}/jwks", f.api.uri())).unwrap(),
         issuer: "https://gateway.example.test".into(),
+        audience: "infisical".into(),
         allow_private_http: false,
         request_timeout: Duration::from_secs(2),
         cache_ttl: Duration::from_secs(60),
