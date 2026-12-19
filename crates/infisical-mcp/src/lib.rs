@@ -1032,7 +1032,7 @@ mod tests {
                 (
                     "identities.list",
                     "List machine identities",
-                    "List a bounded page of non-secret machine-identity metadata for one exact organization.",
+                    "List a bounded page of non-secret machine-identity metadata for one exact organization. Infisical leaves identities created inside a project out of this list; unlistedCount reports how many it left out.",
                 ),
                 (
                     "identities.get",
@@ -2155,7 +2155,15 @@ mod tests {
             (
                 "identities.list",
                 &["limit", "offset", "organizationId"][..],
-                PAGE_OUTPUT_FIELDS,
+                &[
+                    "effectiveLimit",
+                    "items",
+                    "next",
+                    "requestedLimit",
+                    "returned",
+                    "total",
+                    "unlistedCount",
+                ][..],
             ),
             ("identities.get", &["identityId"][..], identity_fields),
             (

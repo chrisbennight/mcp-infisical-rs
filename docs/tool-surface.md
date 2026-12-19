@@ -1159,7 +1159,12 @@ tag IDs and requires `confirm: true`.
 Machine-identity tools use the pinned v1 identity route family, whose core
 list, get, create, update, and delete operations accept Universal Auth identity
 tokens. List requires one exact organization ID and applies bounded local
-pagination because the upstream route returns the complete collection. Read
+pagination because the upstream route returns every listable identity in one
+response. Infisical leaves identities created inside a project out of that list
+but still counts them in its reported total, so the result's `unlistedCount`
+gives the difference; find those identities with
+`projectIdentityMemberships.list`. A reported total smaller than the returned
+list is rejected as an inconsistent response. Read
 results contain only identity and organization-membership metadata: they omit
 metadata key/value records, login history, credentials, and authentication
 configuration. Existing custom-role slugs remain readable.
