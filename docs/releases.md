@@ -7,9 +7,11 @@ or update a rolling `latest` tag. Other platforms have not been qualified.
 
 The v0.3.1 source adds the optional `INFISICAL_MCP_IDENTITY_AUDIENCE` setting
 so a second instance registered under another gateway name can accept identity
-tokens for that name. Tool names no longer contain dots, allowing strict clients
-to accept them; roll back the image together with the gateway catalog. It keeps
-the HTTP human approval and input validation from earlier releases.
+tokens for that name. Tool names no longer contain dots, so strict clients can
+accept them. Upgrade or roll back the image together with the gateway catalog
+and any authorization rules that name tools. See
+[Gateway rollout](gateway-rollout.md). This release keeps the HTTP human
+approval and input validation from earlier releases.
 
 ## Compiler and client qualification
 
