@@ -17,6 +17,7 @@ const IDENTITY_REQUEST_TIMEOUT_SECONDS: u64 = 3;
 const IDENTITY_CACHE_SECONDS: u64 = 300;
 const DEFAULT_FILE_TTL_SECONDS: u64 = 120;
 const DEFAULT_FILE_MAX_STAGED: usize = 16;
+const MAXIMUM_IDENTITY_AUDIENCE_BYTES: usize = 255;
 
 pub struct Settings {
     pub approval: Option<crate::human_approval::ApprovalSettings>,
@@ -165,11 +166,13 @@ impl Settings {
                 &required("INFISICAL_MCP_IDENTITY_JWKS_URL")?,
             )?;
             let issuer = required("INFISICAL_MCP_IDENTITY_ISSUER")?;
+            let audience = parse_identity_audience(identity_audience_from_env()?)?;
             let identity_allow_private_http =
                 optional_exact("INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP")?;
             Some(IdentityVerifierSettings {
                 jwks_url,
                 issuer,
+                audience,
                 allow_private_http: parse_boolean(
                     "INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP",
                     identity_allow_private_http.as_deref(),
@@ -487,6 +490,48 @@ fn parse_file_public_origin(value: &str) -> Result<String, SettingsError> {
     Ok(parsed.origin().ascii_serialization())
 }
 
+const IDENTITY_AUDIENCE_VARIABLE: &str = "INFISICAL_MCP_IDENTITY_AUDIENCE";
+
+/// Read the audience without trimming, so a set but empty or padded value is
+/// refused instead of silently falling back to the default name. Falling back
+/// would let a second instance accept the first instance's tokens.
+fn identity_audience_from_env() -> Result<Option<String>, SettingsError> {
+    match env::var(IDENTITY_AUDIENCE_VARIABLE) {
+        Ok(value) => Ok(Some(value)),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(env::VarError::NotUnicode(_)) => Err(invalid_identity_audience()),
+    }
+}
+
+fn invalid_identity_audience() -> SettingsError {
+    SettingsError::Invalid {
+        variable: IDENTITY_AUDIENCE_VARIABLE,
+        message: format!(
+            "use 1 to {MAXIMUM_IDENTITY_AUDIENCE_BYTES} visible ASCII characters with no spaces"
+        ),
+    }
+}
+
+/// The identity token audience to accept, defaulting to the published server name
+/// only when the variable is unset.
+///
+/// The gateway issues each token for the name this server is registered under, so a
+/// second instance registered under another name must accept that name instead. The
+/// value is compared exactly, so empty values, whitespace, control characters and very
+/// long values are refused at startup rather than silently rejecting every call.
+fn parse_identity_audience(value: Option<String>) -> Result<String, SettingsError> {
+    let Some(audience) = value else {
+        return Ok(infisical_mcp::MCP_SERVER_NAME.to_owned());
+    };
+    if audience.is_empty()
+        || audience.len() > MAXIMUM_IDENTITY_AUDIENCE_BYTES
+        || !audience.bytes().all(|byte| byte.is_ascii_graphic())
+    {
+        return Err(invalid_identity_audience());
+    }
+    Ok(audience)
+}
+
 fn parse_url(variable: &'static str, value: &str) -> Result<Url, SettingsError> {
     Url::parse(value).map_err(|error| SettingsError::Invalid {
         variable,
@@ -549,7 +594,36 @@ fn parse_csv(value: &str) -> impl Iterator<Item = &str> {
 mod tests {
     use super::{
         parse_allowed_hosts, parse_allowed_origins, parse_boolean, parse_file_public_origin,
+        parse_identity_audience,
     };
+
+    #[test]
+    fn identity_audience_defaults_to_the_server_name_and_accepts_an_override() {
+        assert_eq!(parse_identity_audience(None).unwrap(), "infisical");
+        assert_eq!(
+            parse_identity_audience(Some("infisical_parents".into())).unwrap(),
+            "infisical_parents"
+        );
+        assert_eq!(
+            parse_identity_audience(Some("a".repeat(255))).unwrap(),
+            "a".repeat(255)
+        );
+        for invalid in [
+            "",
+            " ",
+            " infisical_parents",
+            "infisical_parents ",
+            "infisical parents",
+            "infisical\tparents",
+            "é",
+            &"a".repeat(256),
+        ] {
+            assert!(
+                parse_identity_audience(Some(invalid.to_owned())).is_err(),
+                "{invalid}"
+            );
+        }
+    }
 
     #[test]
     fn file_public_origins_are_normalized_including_ipv6_brackets() {

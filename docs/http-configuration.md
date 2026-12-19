@@ -13,8 +13,8 @@ never replaces the ingress authentication described here.
 
 In the gateway profile, all `/mcp` requests require both `Authorization: Bearer …` and
 `X-MCP-Identity: …`. The bearer must contain at least 32 bytes and the identity
-JWT must use EdDSA with a known `kid`, the configured issuer, audience
-`infisical` (fixed by the server), and valid temporal claims. A fresh unknown
+JWT must use EdDSA with a known `kid`, the configured issuer and audience, and
+valid time claims. A fresh unknown
 `kid` triggers a single-flight JWKS refresh limited to once every five seconds.
 Failed fetches apply the same five-second cooldown even with an empty or expired
 key cache. A cancelled fetch retains a retry window bounded by the JWKS request
@@ -26,6 +26,14 @@ rejected unless `INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP=true` explicitly
 enables the same DNS-pinned private-authority policy used by the Infisical API
 client. A present browser `Origin` is rejected unless it is explicitly
 configured; `Host` is always matched against exact authorities.
+
+`INFISICAL_MCP_IDENTITY_AUDIENCE` sets the only identity token audience the
+server accepts. It defaults to `infisical`. The gateway issues each identity
+token for the name the server is registered under. If a second instance is
+registered under another name, such as `infisical_parents`, set this variable to
+that name so two servers sharing one gateway bearer still reject each other's
+calls. The value must be 1 to 255 visible ASCII characters with no spaces; any
+other value prevents the server from starting.
 
 See [.env.example](../.env.example) for an HTTP configuration example. In particular,
 operators must set the Host allowlist to the advertised service
