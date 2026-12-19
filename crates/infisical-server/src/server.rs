@@ -530,6 +530,23 @@ mod tests {
         files: Option<crate::config::FileSettings>,
         operation_profile: infisical_mcp::policy::OperationProfile,
     ) -> (Router, TestKey, MockServer) {
+        test_router_with_audience(
+            request_timeout,
+            jwks_delay,
+            files,
+            operation_profile,
+            AUDIENCE,
+        )
+        .await
+    }
+
+    async fn test_router_with_audience(
+        request_timeout: Duration,
+        jwks_delay: Duration,
+        files: Option<crate::config::FileSettings>,
+        operation_profile: infisical_mcp::policy::OperationProfile,
+        audience: &str,
+    ) -> (Router, TestKey, MockServer) {
         let key = test_key();
         let jwks_server = MockServer::start().await;
         Mock::given(method("GET"))
@@ -562,6 +579,7 @@ mod tests {
                 jwks_url: Url::parse(&format!("{}/jwks", jwks_server.uri()))
                     .expect("wiremock URL is valid"),
                 issuer: ISSUER.into(),
+                audience: audience.into(),
                 allow_private_http: false,
                 request_timeout: Duration::from_secs(2),
                 cache_ttl: Duration::from_mins(1),
@@ -7459,6 +7477,42 @@ mod tests {
             assert!(body.get("error").is_some());
             assert!(body.get("jsonrpc").is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn configured_audience_replaces_the_default_audience() {
+        let (router, key, _jwks_server) = test_router_with_audience(
+            Duration::from_secs(5),
+            Duration::ZERO,
+            None,
+            infisical_mcp::policy::OperationProfile::Full,
+            "infisical_parents",
+        )
+        .await;
+        let now = unix_timestamp();
+        let configured = sign_identity(&key, "infisical_parents", now, now + 60);
+        let default_audience = sign_identity(&key, AUDIENCE, now, now + 60);
+
+        let accepted = router
+            .clone()
+            .oneshot(mcp_request(
+                &initialize_body(),
+                Some(CURRENT),
+                Some(&configured),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(accepted.status(), StatusCode::OK);
+
+        let rejected = router
+            .oneshot(mcp_request(
+                &initialize_body(),
+                Some(CURRENT),
+                Some(&default_audience),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]
