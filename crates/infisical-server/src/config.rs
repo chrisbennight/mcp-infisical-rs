@@ -166,7 +166,7 @@ impl Settings {
                 &required("INFISICAL_MCP_IDENTITY_JWKS_URL")?,
             )?;
             let issuer = required("INFISICAL_MCP_IDENTITY_ISSUER")?;
-            let audience = parse_identity_audience(optional("INFISICAL_MCP_IDENTITY_AUDIENCE"))?;
+            let audience = parse_identity_audience(identity_audience_from_env()?)?;
             let identity_allow_private_http =
                 optional_exact("INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP")?;
             Some(IdentityVerifierSettings {
@@ -490,25 +490,44 @@ fn parse_file_public_origin(value: &str) -> Result<String, SettingsError> {
     Ok(parsed.origin().ascii_serialization())
 }
 
-/// The identity token audience to accept, defaulting to the published server name.
+const IDENTITY_AUDIENCE_VARIABLE: &str = "INFISICAL_MCP_IDENTITY_AUDIENCE";
+
+/// Read the audience without trimming, so a set but empty or padded value is
+/// refused instead of silently falling back to the default name. Falling back
+/// would let a second instance accept the first instance's tokens.
+fn identity_audience_from_env() -> Result<Option<String>, SettingsError> {
+    match env::var(IDENTITY_AUDIENCE_VARIABLE) {
+        Ok(value) => Ok(Some(value)),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(env::VarError::NotUnicode(_)) => Err(invalid_identity_audience()),
+    }
+}
+
+fn invalid_identity_audience() -> SettingsError {
+    SettingsError::Invalid {
+        variable: IDENTITY_AUDIENCE_VARIABLE,
+        message: format!(
+            "use 1 to {MAXIMUM_IDENTITY_AUDIENCE_BYTES} visible ASCII characters with no spaces"
+        ),
+    }
+}
+
+/// The identity token audience to accept, defaulting to the published server name
+/// only when the variable is unset.
 ///
 /// The gateway issues each token for the name this server is registered under, so a
 /// second instance registered under another name must accept that name instead. The
-/// value is compared exactly, so whitespace, control characters and very long values
-/// are refused at startup rather than silently rejecting every call.
+/// value is compared exactly, so empty values, whitespace, control characters and very
+/// long values are refused at startup rather than silently rejecting every call.
 fn parse_identity_audience(value: Option<String>) -> Result<String, SettingsError> {
     let Some(audience) = value else {
         return Ok(infisical_mcp::MCP_SERVER_NAME.to_owned());
     };
-    if audience.len() > MAXIMUM_IDENTITY_AUDIENCE_BYTES
+    if audience.is_empty()
+        || audience.len() > MAXIMUM_IDENTITY_AUDIENCE_BYTES
         || !audience.bytes().all(|byte| byte.is_ascii_graphic())
     {
-        return Err(SettingsError::Invalid {
-            variable: "INFISICAL_MCP_IDENTITY_AUDIENCE",
-            message: format!(
-                "use 1 to {MAXIMUM_IDENTITY_AUDIENCE_BYTES} visible ASCII characters with no spaces"
-            ),
-        });
+        return Err(invalid_identity_audience());
     }
     Ok(audience)
 }
@@ -590,6 +609,10 @@ mod tests {
             "a".repeat(255)
         );
         for invalid in [
+            "",
+            " ",
+            " infisical_parents",
+            "infisical_parents ",
             "infisical parents",
             "infisical\tparents",
             "é",
