@@ -5,13 +5,14 @@ The release workflow prepares a Linux/amd64 OCI image for
 native archive in the release metadata artifact. It does not deploy a service
 or update a rolling `latest` tag. Other platforms have not been qualified.
 
-The v0.3.1 source adds the optional `INFISICAL_MCP_IDENTITY_AUDIENCE` setting
-so a second instance registered under another gateway name can accept identity
-tokens for that name. Tool names no longer contain dots, so strict clients can
-accept them. Upgrade or roll back the image together with the gateway catalog
-and any authorization rules that name tools. See
-[Gateway rollout](gateway-rollout.md). This release keeps the HTTP human
-approval and input validation from earlier releases.
+The v0.3.2 source fixes `identities.list`, which failed for any organization
+that has an identity created inside a project. Infisical counts those identities
+in its reported total but leaves them out of the list, so the result now reports
+the difference as `unlistedCount` instead of rejecting the response. The schema
+revision changes to `2026-12-19.1`, so regenerate host-client bindings with this
+release. Tool names and classifications are unchanged. This release keeps the
+identity audience setting, dot-free tool names, HTTP human approval, and input
+validation from earlier releases; see [Gateway rollout](gateway-rollout.md).
 
 ## Compiler and client qualification
 
