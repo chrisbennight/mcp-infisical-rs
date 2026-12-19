@@ -99,6 +99,7 @@ fn server_fails_closed_when_infisical_credentials_are_missing() {
         .env("INFISICAL_MCP_IDENTITY_JWKS_URL", "http://127.0.0.1:9/jwks")
         .env("INFISICAL_MCP_IDENTITY_ISSUER", "https://gateway.test")
         .env_remove("INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP")
+        .env_remove("INFISICAL_MCP_IDENTITY_AUDIENCE")
         .env_remove("INFISICAL_API_URL")
         .env_remove("INFISICAL_UNIVERSAL_AUTH_CLIENT_ID")
         .env_remove("INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET")
