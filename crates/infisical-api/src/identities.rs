@@ -21,6 +21,19 @@ pub enum OrganizationRole {
     NoAccess,
 }
 
+/// A bounded page of organization machine identities.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineIdentityPage {
+    /// Listed identities with continuation coordinates over the listed collection.
+    #[serde(flatten)]
+    pub page: Page<MachineIdentity>,
+    /// Identities Infisical counted for the organization but left out of its list.
+    /// Infisical does not list identities that were created inside a project; find
+    /// those with `projectIdentityMemberships.list` or read one by exact identity ID.
+    pub unlisted_count: u64,
+}
+
 /// Concise, non-secret machine-identity metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -302,8 +315,13 @@ impl MutationOperation for DeleteIdentity {
 impl InfisicalClient {
     /// List a bounded local page of machine identities for one organization.
     ///
-    /// Infisical's pinned endpoint returns the complete organization collection;
-    /// the HTTP response-size limit and local paginator bound its exposure here.
+    /// Infisical's pinned endpoint returns every listable organization identity
+    /// in one response; the HTTP response-size limit and local paginator bound
+    /// its exposure here. Its reported total also counts identities created
+    /// inside a project, which the list itself leaves out, so the total may
+    /// exceed the returned records. The difference is reported as
+    /// `unlisted_count`, and a total smaller than the returned records is
+    /// rejected as an inconsistent response.
     ///
     /// # Errors
     ///
@@ -312,7 +330,7 @@ impl InfisicalClient {
         &self,
         organization_id: OrganizationId,
         page: PageRequest,
-    ) -> Result<Page<MachineIdentity>, ResourceError> {
+    ) -> Result<MachineIdentityPage, ResourceError> {
         let response = self
             .execute_read::<ListIdentities>(&ListIdentitiesQuery {
                 org_id: organization_id,
@@ -325,10 +343,14 @@ impl InfisicalClient {
             .collect();
         let returned_count =
             u64::try_from(identities.len()).map_err(|_| ResourceError::CollectionTooLarge)?;
-        if returned_count != response.total_count {
-            return Err(ResourceError::CollectionCountMismatch);
-        }
-        paginate(page, identities)
+        let unlisted_count = response
+            .total_count
+            .checked_sub(returned_count)
+            .ok_or(ResourceError::CollectionCountMismatch)?;
+        Ok(MachineIdentityPage {
+            page: paginate(page, identities)?,
+            unlisted_count,
+        })
     }
 
     /// Get one exact machine identity with its organization membership.
@@ -411,7 +433,7 @@ mod tests {
 
     use crate::{
         IdentityChange, IdentityCreation, IdentityId, IdentityName, InfisicalClient,
-        OrganizationId, OrganizationRole, PageRequest, ResourceError,
+        MachineIdentityPage, OrganizationId, OrganizationRole, PageRequest, ResourceError,
         test_support::{mount_login, settings},
     };
 
@@ -478,9 +500,13 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(page.items[0].id, "identity-2");
-        assert_eq!(page.items[0].organization_role.as_deref(), Some("custom"));
-        assert_eq!(page.total, Some(2));
+        assert_eq!(page.page.items[0].id, "identity-2");
+        assert_eq!(
+            page.page.items[0].organization_role.as_deref(),
+            Some("custom")
+        );
+        assert_eq!(page.page.total, Some(2));
+        assert_eq!(page.unlisted_count, 0);
         let identity = client
             .get_identity(&IdentityId::new("identity-2").unwrap())
             .await
@@ -488,6 +514,52 @@ mod tests {
         assert_eq!(
             identity.organization_membership_id.as_deref(),
             Some("membership-identity-2")
+        );
+    }
+
+    async fn list_with_reported_total(
+        total_count: u64,
+    ) -> Result<MachineIdentityPage, ResourceError> {
+        let server = MockServer::start().await;
+        mount_login(&server, "identity-read-token").await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/identities"))
+            .and(query_param("orgId", "org-1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "identities": [
+                    membership("identity-1", "agent-one", "no-access"),
+                    membership("identity-2", "agent-two", "custom")
+                ],
+                "totalCount": total_count
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        InfisicalClient::new(settings(&server))
+            .unwrap()
+            .list_identities(
+                OrganizationId::new("org-1").unwrap(),
+                PageRequest::new(0, 50).unwrap(),
+            )
+            .await
+    }
+
+    #[tokio::test]
+    async fn identity_list_reports_identities_infisical_counted_but_did_not_list() {
+        // Infisical counts project-created identities in totalCount but leaves
+        // them out of the list, so a larger total is a valid response.
+        let page = list_with_reported_total(5).await.unwrap();
+        assert_eq!(page.page.returned, 2);
+        assert_eq!(page.page.total, Some(2));
+        assert_eq!(page.page.next, None);
+        assert_eq!(page.unlisted_count, 3);
+    }
+
+    #[tokio::test]
+    async fn identity_list_rejects_a_total_smaller_than_the_returned_records() {
+        assert_eq!(
+            list_with_reported_total(1).await.unwrap_err(),
+            ResourceError::CollectionCountMismatch
         );
     }
 

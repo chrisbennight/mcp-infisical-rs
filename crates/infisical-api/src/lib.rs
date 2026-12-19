@@ -105,7 +105,9 @@ pub use groups::{
     Group, GroupIdentity, GroupMember, GroupMemberTypeFilter, GroupProject, GroupProjectFilter,
     GroupReference, GroupUser, ProjectGroupMembership,
 };
-pub use identities::{IdentityChange, IdentityCreation, MachineIdentity, OrganizationRole};
+pub use identities::{
+    IdentityChange, IdentityCreation, MachineIdentity, MachineIdentityPage, OrganizationRole,
+};
 pub use identity_kubernetes_auth::{
     KubernetesAuthChange, KubernetesAuthConfig, KubernetesAuthInputError, KubernetesAuthSettings,
     KubernetesAuthTokenReviewMode, KubernetesTokenReviewerJwtChange,
