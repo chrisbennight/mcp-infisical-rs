@@ -7101,7 +7101,7 @@ mod tests {
             .map(|tiered| tiered.tool)
             .collect();
 
-        assert!(!operations.is_empty());
+        assert_ne!(operations, [] as [rmcp::model::Tool; 0]);
         assert_server_info_output_schema(&InfisicalMcp::list_tools_payload().tools);
         assert_catalog_identity(&operations);
         assert_catalog_contracts(&operations);
