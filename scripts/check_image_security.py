@@ -40,7 +40,7 @@ def assess(report: dict, now: dt.datetime, image_id: str | None, digest: str | N
     scanned = timestamp(report["CreatedAt"])
     if not -CLOCK_SKEW <= now - scanned <= MAX_SCAN_AGE:
         raise ValueError("image scan must be current within 24 hours")
-    if scanner["Version"] != "0.70.0" or report["Trivy"]["Version"] != scanner["Version"]:
+    if scanner["Version"] != "0.77.0" or report["Trivy"]["Version"] != scanner["Version"]:
         raise ValueError("report and database metadata must use the pinned Trivy version")
     database = scanner["VulnerabilityDB"]
     if database["Version"] != 2:
