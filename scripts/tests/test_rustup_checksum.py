@@ -8,10 +8,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 
 # Independently verified against the downloaded Linux x86_64 installer and:
-# https://static.rust-lang.org/rustup/archive/1.29.1/x86_64-unknown-linux-gnu/rustup-init.sha256
+# https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init.sha256
 # New releases require the same artifact verification, not a copied workflow hash.
 REVIEWED_INSTALLERS = {
-    "1.29.1": "dda7234360b7f578ca8b0ddcb80145646fa61a67c1720a5abc7051b35c9fcb71",
+    "1.29.4": "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13",
 }
 
 
