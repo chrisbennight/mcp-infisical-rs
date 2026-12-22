@@ -1551,7 +1551,7 @@ mod tests {
             panic!("expected immediate issuance")
         };
         assert_eq!(certificate.request_id, REQUEST_ID);
-        assert!(certificate.certificate_chain.is_empty());
+        assert_eq!(certificate.certificate_chain, "");
     }
 
     #[tokio::test]

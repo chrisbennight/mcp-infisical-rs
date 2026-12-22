@@ -1735,7 +1735,7 @@ mod tests {
                 .expect(1)
                 .mount(&server)
                 .await;
-            assert!(!slug.is_empty());
+            assert_ne!(slug, "");
         }
 
         let client = InfisicalClient::new(settings(&server)).unwrap();
@@ -1867,7 +1867,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(replaced.permissions.is_empty());
+        assert_eq!(replaced.permissions, [] as [RolePermission; 0]);
         client
             .update_identity_project_additional_privilege(
                 &project_id,
