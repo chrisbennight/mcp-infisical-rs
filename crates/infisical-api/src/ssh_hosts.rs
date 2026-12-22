@@ -2227,7 +2227,7 @@ mod tests {
                         == format!("/api/v1/ssh/host-groups/{GROUP_ID}/hosts/{HOST_ID}")
             })
             .unwrap();
-        assert!(mutation.body.is_empty());
+        assert_eq!(mutation.body, [] as [u8; 0]);
     }
 
     #[tokio::test]

@@ -16,9 +16,9 @@ validation from earlier releases; see [Gateway rollout](gateway-rollout.md).
 
 ## Compiler and client qualification
 
-The digest-pinned Rust 1.96.1 builder supplies the bootstrap toolchain and Debian
-12 libraries. After copying the source, rustup deliberately installs the compiler
-selected by `rust-toolchain.toml` (currently 1.98.1). The build asserts that exact
+The digest-pinned Rust 1.100.1 builder supplies the bootstrap toolchain and Debian
+12 libraries. After copying the source, rustup uses the compiler selected by
+`rust-toolchain.toml` (currently 1.100.1). The build asserts that exact
 effective version and records `rustc --version --verbose` in the runtime image.
 The workspace's Rust 1.96 declaration is a minimum-version declaration, not a
 claim that this workflow tests that older compiler. Dependency changes still

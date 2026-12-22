@@ -904,7 +904,7 @@ mod tests {
             let operations = response["result"]["structuredContent"]["operations"]
                 .as_array()
                 .expect("operation discovery");
-            assert!(!operations.is_empty());
+            assert_ne!(operations.as_slice(), [] as [Value; 0]);
             for operation in operations {
                 assert_eq!(operation["tier"], tier);
                 assert_eq!(operation["executor"], format!("infisical_{tier}"));

@@ -1595,7 +1595,7 @@ mod tests {
             .iter()
             .find(|request| request.method.as_str() == "DELETE")
             .unwrap();
-        assert!(delete.body.is_empty());
+        assert_eq!(delete.body, [] as [u8; 0]);
     }
 
     #[tokio::test]
@@ -1681,7 +1681,7 @@ mod tests {
             .iter()
             .find(|request| request.url.path().ends_with("/check-credentials"))
             .unwrap();
-        assert!(check.body.is_empty());
+        assert_eq!(check.body, [] as [u8; 0]);
     }
 
     #[tokio::test]
@@ -1746,7 +1746,7 @@ mod tests {
             .iter()
             .find(|request| request.url.path().ends_with("/rotate-secrets"))
             .unwrap();
-        assert!(rotation.body.is_empty());
+        assert_eq!(rotation.body, [] as [u8; 0]);
     }
 
     #[tokio::test]

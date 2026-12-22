@@ -207,7 +207,7 @@ async fn stdio_reports_delivery_requirements_without_probing_upstream_access() {
             "server_info" => {
                 assert_eq!(output["transport"], "stdio");
                 assert!(output.get("httpProfile").is_none());
-                assert!(!output["schemaRevision"].as_str().unwrap().is_empty());
+                assert_ne!(output["schemaRevision"].as_str().unwrap(), "");
             }
             "server_capabilities" => {
                 let runtime = &output["runtime"];
@@ -302,7 +302,7 @@ async fn stdio_applies_operation_profile_before_upstream_authentication() {
             .unwrap()
             .contains("invalid-profile-canary")
     );
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
 }
 
 #[tokio::test]
@@ -333,7 +333,7 @@ async fn stdio_rejects_oversized_and_malformed_messages_without_logging_payloads
             .unwrap()
             .unwrap();
         assert!(!output.status.success());
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, [] as [u8; 0]);
         let diagnostics = String::from_utf8(output.stderr).unwrap();
         assert!(!diagnostics.contains("fixture-must-not-be-logged"));
         assert!(!diagnostics.contains(&"x".repeat(128)));
@@ -358,7 +358,7 @@ async fn stdio_refuses_http_file_delivery_and_http_cli_options() {
         }
         let output = timeout(DEADLINE, command.output()).await.unwrap().unwrap();
         assert_eq!(output.status.code(), Some(2));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, [] as [u8; 0]);
     }
 }
 
@@ -399,7 +399,7 @@ async fn standalone_http_requires_a_configured_connection_bearer() {
     .unwrap()
     .unwrap();
     assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     assert!(
         String::from_utf8(output.stderr)
             .unwrap()

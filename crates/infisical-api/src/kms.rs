@@ -2619,7 +2619,7 @@ mod tests {
             ResourceError::InvalidKmsResponse
         );
         let shrunken = list_result(json!([]), 5, 100, 10).await.unwrap();
-        assert!(shrunken.items.is_empty());
+        assert_eq!(shrunken.items, [] as [super::KmsKey; 0]);
         assert!(shrunken.next.is_none());
         assert_eq!(shrunken.total, Some(5));
     }

@@ -656,7 +656,7 @@ mod tests {
             parse_allowed_origins("HTTPS://MCP.EXAMPLE:443, http://localhost:3000").unwrap(),
             ["https://mcp.example", "http://localhost:3000"]
         );
-        assert!(parse_allowed_origins("").unwrap().is_empty());
+        assert_eq!(parse_allowed_origins("").unwrap(), [] as [String; 0]);
         assert!(parse_allowed_origins("https://mcp.example/path").is_err());
     }
 
