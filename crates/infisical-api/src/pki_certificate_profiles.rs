@@ -5783,7 +5783,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(empty.items.is_empty());
+        assert_eq!(empty.items, [] as [super::CertificateProfile; 0]);
     }
 
     #[tokio::test]

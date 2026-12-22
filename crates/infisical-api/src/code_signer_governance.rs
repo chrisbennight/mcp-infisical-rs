@@ -3308,12 +3308,12 @@ mod tests {
         let minimal = permission_rule_from_wire(json!(["read", "signer"])).unwrap();
         assert!(!minimal.conditional);
         assert!(!minimal.inverted);
-        assert!(minimal.fields.is_empty());
+        assert_eq!(minimal.fields, [] as [String; 0]);
         assert!(minimal.reason.is_none());
         let inverted = permission_rule_from_wire(json!(["read", "signer", 0, 1, 0])).unwrap();
         assert!(inverted.inverted);
         assert!(!inverted.conditional);
-        assert!(inverted.fields.is_empty());
+        assert_eq!(inverted.fields, [] as [String; 0]);
         assert_eq!(
             permission_rule_from_wire(json!(["read", "signer", "raw-condition"])).unwrap_err(),
             ResourceError::InvalidCodeSignerGovernanceResponse
@@ -4468,7 +4468,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(policy.steps.is_empty());
+        assert_eq!(policy.steps, [] as [CodeSignerApprovalPolicyStep; 0]);
     }
 
     #[tokio::test]
