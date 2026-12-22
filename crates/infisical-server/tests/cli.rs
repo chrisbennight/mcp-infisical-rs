@@ -49,7 +49,7 @@ fn version_reports_the_workspace_package_version() {
         String::from_utf8(output.stdout).expect("version output must be UTF-8"),
         format!("mcp-infisical-rs {}\n", env!("CARGO_PKG_VERSION"))
     );
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr, [] as [u8; 0]);
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn human_approval_cannot_be_silently_bypassed_using_stdio() {
         .output()
         .expect("server command must start");
     assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     assert!(
         String::from_utf8(output.stderr)
             .unwrap()
@@ -82,7 +82,7 @@ fn server_fails_closed_when_gateway_credentials_are_missing() {
         .expect("server command must start");
 
     assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
         "configuration error: missing required environment variable INFISICAL_MCP_BEARER_CURRENT\n"
@@ -109,7 +109,7 @@ fn server_fails_closed_when_infisical_credentials_are_missing() {
         .expect("server command must start");
 
     assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     assert_eq!(
         String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
         "configuration error: missing required environment variable INFISICAL_API_URL\n"
@@ -241,8 +241,8 @@ async fn native_healthcheck_needs_only_the_listener_coordinates() {
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(output.stdout.is_empty());
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
+    assert_eq!(output.stderr, [] as [u8; 0]);
 }
 
 #[cfg(unix)]

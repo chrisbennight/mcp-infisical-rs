@@ -17,7 +17,7 @@ impl ByteBudget {
 
     pub(super) fn reserve(self: &Arc<Self>, bytes: usize) -> Option<ByteReservation> {
         self.used
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
                 used.checked_add(bytes).filter(|total| *total <= self.limit)
             })
             .ok()?;
