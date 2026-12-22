@@ -17,7 +17,7 @@ DIGEST = "sha256:" + "b" * 64
 
 
 def scanner():
-    return {"Version": "0.70.0", "VulnerabilityDB": {
+    return {"Version": "0.77.0", "VulnerabilityDB": {
         "Version": 2,
         "UpdatedAt": (NOW - dt.timedelta(hours=2)).isoformat(),
         "DownloadedAt": (NOW - dt.timedelta(hours=1)).isoformat(),
@@ -28,7 +28,7 @@ def scanner():
 def report():
     return {
         "SchemaVersion": 2, "ArtifactType": "container_image",
-        "CreatedAt": (NOW - dt.timedelta(minutes=10)).isoformat(), "Trivy": {"Version": "0.70.0"},
+        "CreatedAt": (NOW - dt.timedelta(minutes=10)).isoformat(), "Trivy": {"Version": "0.77.0"},
         "Metadata": {"ImageID": IMAGE_ID, "RepoDigests": ["registry.test/image@" + DIGEST]},
         "Results": [
             {"Class": "os-pkgs", "Type": "debian", "Target": "image (debian 12)",
@@ -84,11 +84,11 @@ class ImageCheckTests(unittest.TestCase):
             with self.assertRaises(KeyError):
                 MODULE.assess(report(), NOW, IMAGE_ID, None, metadata)
         with self.assertRaises(KeyError):
-            MODULE.assess(report(), NOW, IMAGE_ID, None, {"Version": "0.70.0"})
+            MODULE.assess(report(), NOW, IMAGE_ID, None, {"Version": "0.77.0"})
 
     def test_report_and_database_scanner_versions_must_match_the_pin(self):
-        for report_version, metadata_version in (("0.69.0", "0.70.0"),
-                                                 ("0.70.0", "0.69.0")):
+        for report_version, metadata_version in (("0.69.0", "0.77.0"),
+                                                 ("0.77.0", "0.69.0")):
             changed, metadata = report(), scanner()
             changed["Trivy"]["Version"] = report_version
             metadata["Version"] = metadata_version
