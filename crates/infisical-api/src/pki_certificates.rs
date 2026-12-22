@@ -3064,7 +3064,7 @@ mod tests {
         .unwrap()
         .remove(0);
         let (remainder, certificate) = X509Certificate::from_der(&der).unwrap();
-        assert!(remainder.is_empty());
+        assert_eq!(remainder, [] as [u8; 0]);
         assert!(lifecycle_certificate_key_algorithm_matches(
             &certificate,
             Some(CertificateKeyAlgorithm::Rsa2048)
