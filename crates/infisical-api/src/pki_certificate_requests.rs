@@ -1131,7 +1131,7 @@ mod tests {
             .iter()
             .find(|request| request.url.path().ends_with("/cancel"))
             .unwrap();
-        assert!(cancellation.body.is_empty());
+        assert_eq!(cancellation.body, [] as [u8; 0]);
     }
 
     #[tokio::test]
