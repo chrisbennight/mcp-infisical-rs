@@ -24,12 +24,39 @@ permissions:
   contents: read
 
 jobs:
+  # A commit is published once. The tag is assigned last, so an image that has it is complete.
+  find:
+    name: Look for a published image
+    if: github.repository == 'chrisbennight/mcp-infisical-rs' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: read
+    outputs:
+      published: ${{ steps.image.outputs.published }}
+    steps:
+      - name: Look for the commit tag
+        id: image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/chrisbennight/mcp-infisical-rs:sha-$GITHUB_SHA"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          if docker buildx imagetools inspect "$image" 2> inspect.err; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$(<inspect.err)" != "ERROR: $image: not found" ]]; then
+            cat inspect.err >&2
+            exit 1
+          fi
+
   verify:
+    needs: find
+    if: needs.find.outputs.published != 'true'
     uses: ./.github/workflows/test.yml
 
   publish:
     needs: verify
-    if: github.repository == 'chrisbennight/mcp-infisical-rs' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

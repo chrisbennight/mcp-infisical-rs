@@ -72,7 +72,8 @@ are separate settings; verify both deliberately.
 The [publish workflow](../.github/workflows/publish.yml) runs for every merge to
 `main` that changes what goes into the image. To retry a failed
 publication, re-run its failed jobs; that publishes the same commit. A manual run
-on `main` publishes the newest commit instead.
+on `main` publishes the newest commit instead. A commit that already has its
+`sha-` tag keeps its image: a repeated run then builds nothing.
 
 1. It reruns the validation workflow, then checks that it is publishing the
    checked-out main commit and that the declared dependency licenses are reviewed.
@@ -154,7 +155,7 @@ notice is in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Recovery
 
-If attestation or metadata upload fails, the candidate image exists but the
+If attestation or metadata upload fails, the candidate image may exist but the
 commit's `sha-` tag does not move. Inspect the run and registry state before retrying; a failed run
 does not prove publication was rolled back. Do not announce an unverified
 artifact. Roll deployments back by selecting a previously verified digest in

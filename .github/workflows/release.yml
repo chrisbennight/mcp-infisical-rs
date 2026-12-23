@@ -64,9 +64,10 @@ jobs:
               echo "${GITHUB_REF_NAME} already names another image" >&2
               exit 1
             fi
-          elif ! grep -qF "${image}:${GITHUB_REF_NAME}: not found" inspect.err; then
+          elif [[ "$(<inspect.err)" != "ERROR: ${image}:${GITHUB_REF_NAME}: not found" ]]; then
             cat inspect.err >&2
             exit 1
           fi
           docker buildx imagetools create --prefer-index=false \
             --tag "${image}:${GITHUB_REF_NAME}" "${image}@${digest}"
+          echo "${image}:${GITHUB_REF_NAME} names ${digest}"

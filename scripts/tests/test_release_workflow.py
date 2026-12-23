@@ -18,7 +18,10 @@ case "$1 $2 $3" in
   "buildx imagetools inspect")
     tag="$STATE/tags/${4##*:}"
     if [ -f "$STATE/registry-down" ]; then echo "connection refused" >&2; exit 1; fi
-    if [ ! -f "$tag" ]; then echo "$4: not found" >&2; exit 1; fi
+    if [ -f "$STATE/unreadable/${4##*:}" ]; then
+      echo "ERROR: $4: not found" >&2; echo "ERROR: connection refused" >&2; exit 1
+    fi
+    if [ ! -f "$tag" ]; then echo "ERROR: $4: not found" >&2; exit 1; fi
     cat "$tag" ;;
   "buildx imagetools create") echo "$*" >> "$STATE/created" ;;
 esac
@@ -42,6 +45,7 @@ class WorkflowStepTests(unittest.TestCase):
         self.state = Path(directory.name)
         (self.state / "tags").mkdir()
         (self.state / "bin").mkdir()
+        (self.state / "unreadable").mkdir()
         for name, source in {"docker": DOCKER, "gh": GH}.items():
             (self.state / "bin" / name).write_text(source)
             (self.state / "bin" / name).chmod(0o755)
@@ -85,6 +89,11 @@ class WorkflowStepTests(unittest.TestCase):
 
     def test_a_version_needs_a_published_image(self):
         self.assertNotEqual(self.release(image=None).returncode, 0)
+        self.assertEqual(self.created(), [])
+
+    def test_a_version_is_not_written_when_the_lookup_is_uncertain(self):
+        (self.state / "unreadable/v1.2.3").touch()
+        self.assertNotEqual(self.release().returncode, 0)
         self.assertEqual(self.created(), [])
 
     def test_a_version_never_moves_to_another_image(self):
