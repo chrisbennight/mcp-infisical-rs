@@ -67,9 +67,11 @@ class ReleasePreparationTests(unittest.TestCase):
     def test_only_the_checked_out_main_commit_is_accepted(self) -> None:
         for ref, sha in (("refs/tags/v0.1.0", "a" * 40), ("refs/heads/other", "a" * 40), ("refs/heads/main", "b" * 40)):
             with self.subTest(ref=ref, sha=sha), \
-                 patch.dict(os.environ, {"GITHUB_REF": ref, "GITHUB_SHA": sha}), \
+                 patch.dict(os.environ, {"GITHUB_REF": ref, "GITHUB_SHA": sha,
+                                         "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1"}), \
                  patch.object(PREPARE, "git", return_value="a" * 40), \
-                 patch("sys.argv", ["prepare_release.py"]), self.assertRaises(ValueError):
+                 patch("sys.argv", ["prepare_release.py"]), \
+                 self.assertRaisesRegex(ValueError, "run on main|match the event commit"):
                 PREPARE.main()
 
     def test_unknown_or_missing_declared_licenses_block_preparation(self) -> None:

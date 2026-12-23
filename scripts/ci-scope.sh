@@ -10,11 +10,9 @@ host=false
 image=false
 workflows=false
 case "${GITHUB_EVENT_NAME:?event is required}" in
-  workflow_dispatch|schedule) full=true ;;
-  push|pull_request)
-    full=false
-    if [[ "$GITHUB_EVENT_NAME" == push && "${GITHUB_REF:-}" == refs/tags/* ]]; then full=true; fi
-    ;;
+  # A push gets here only from the publish workflow, and a published image passes every check.
+  workflow_dispatch|schedule|push) full=true ;;
+  pull_request) full=false ;;
   *) echo 'Unsupported CI event' >&2; exit 1 ;;
 esac
 if [[ "$full" == true ]]; then
@@ -23,11 +21,7 @@ else
   [[ "${BASE_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || { echo 'A full base commit is required' >&2; exit 1; }
   changed_files="$(mktemp)"
   trap 'rm -f "$changed_files"' EXIT
-  if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-    git diff --name-only --no-renames -z "$BASE_SHA...HEAD" >"$changed_files"
-  else
-    git diff --name-only --no-renames -z "$BASE_SHA" HEAD >"$changed_files"
-  fi
+  git diff --name-only --no-renames -z "$BASE_SHA...HEAD" >"$changed_files"
   while IFS= read -r -d '' path; do
     case "$path" in
       scripts/ci-scope.sh) rust=true; deps=true; python=true; docs=true; catalog=true; host=true; image=true; workflows=true ;;

@@ -5,16 +5,17 @@ on:
   push:
     tags: ["v*.*.*"]
 
-permissions:
-  attestations: read
-  contents: read
-  packages: write
+permissions: {}
 
 jobs:
   tag:
     if: github.repository_owner == 'chrisbennight'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      attestations: read
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,7 +27,8 @@ jobs:
             echo "release tag must be vMAJOR.MINOR.PATCH" >&2
             exit 2
           fi
-          if ! grep -Fxq "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml; then
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "release tag must match the workspace version" >&2
             exit 2
           fi

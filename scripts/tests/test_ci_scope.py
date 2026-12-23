@@ -34,12 +34,12 @@ class CIScopeTests(unittest.TestCase):
             base = commit()
             git("checkout", "-q", "feature")
 
-            def select(base_sha):
+            def select(base_sha, event="pull_request"):
                 output = root / "scope.out"
                 output.unlink(missing_ok=True)
                 result = subprocess.run(
                     ["bash", str(SELECTOR)], cwd=root, capture_output=True, text=True,
-                    env=os.environ | {"GITHUB_EVENT_NAME": "pull_request", "BASE_SHA": base_sha,
+                    env=os.environ | {"GITHUB_EVENT_NAME": event, "BASE_SHA": base_sha,
                                       "GITHUB_OUTPUT": str(output)}, check=False,
                 )
                 flags = dict(line.split("=", 1) for line in output.read_text().splitlines()) if output.exists() else {}
@@ -59,3 +59,6 @@ class CIScopeTests(unittest.TestCase):
             result, flags = select("0" * 40)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(flags, {})
+            result, flags = select(base, "push")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(set(flags.values()), {"true"})
