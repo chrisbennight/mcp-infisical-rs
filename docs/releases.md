@@ -123,9 +123,9 @@ deployment settings or credentials.
 The image itself identifies its source: the `sha-` tag and the
 `org.opencontainers.image.revision` label name the full commit. The artifact name
 includes the commit, the run and the attempt, so a failed attempt's evidence
-remains separate from a later rerun. Use the evidence of the attempt whose
-`publish` job succeeded; a later attempt can consist only of the `tag` job, which
-adds no metadata.
+remains separate from a later rerun. Use the evidence whose `publishedDigest` in
+`image-findings.json` equals the digest of the commit's `sha-` tag; another
+attempt or run can have tested an image that was never released.
 
 Initial preparation requires an empty evidence directory and preserves existing
 files on refusal. Retain a previous attempt's evidence separately before starting
