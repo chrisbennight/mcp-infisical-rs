@@ -91,6 +91,14 @@ class WorkflowStepTests(unittest.TestCase):
         self.assertNotEqual(self.release(version=OTHER).returncode, 0)
         self.assertEqual(self.created(), [])
 
+    def test_a_release_tag_is_the_stable_workspace_version(self):
+        for tag, version, valid in (("v1.2.3", "1.2.3", True), ("v1.2.3", "1.2.4", False),
+                                    ("v1.2.3-rc.1", "1.2.3-rc.1", False), ("v01.2.3", "01.2.3", False)):
+            with self.subTest(tag=tag, version=version):
+                (self.state / "Cargo.toml").write_text(f'[workspace.package]\nversion = "{version}"\n')
+                result = self.run_step("release.yml", "Validate release tag", GITHUB_REF_NAME=tag)
+                self.assertEqual(result.returncode == 0, valid)
+
 
 if __name__ == "__main__":
     unittest.main()

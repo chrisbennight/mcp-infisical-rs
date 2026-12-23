@@ -7,6 +7,11 @@ on:
 
 permissions: {}
 
+# Runs for the same version wait for each other, so that a moved tag cannot race its first run.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   tag:
     if: github.repository == 'chrisbennight/mcp-infisical-rs'
@@ -59,7 +64,7 @@ jobs:
               echo "${GITHUB_REF_NAME} already names another image" >&2
               exit 1
             fi
-          elif ! grep -qi 'not found' inspect.err; then
+          elif ! grep -qF "${image}:${GITHUB_REF_NAME}: not found" inspect.err; then
             cat inspect.err >&2
             exit 1
           fi

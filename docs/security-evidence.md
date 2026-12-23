@@ -61,8 +61,8 @@ Publication from `main` first builds a uniquely tagged candidate with build
 provenance, then scans its registry digest. After the image evidence check
 passes, the workflow signs the image attestation and uploads the metadata. Last,
 it assigns the commit tag to that same digest, without rebuilding, and verifies
-the tag. If a run fails, a candidate image can exist, even a signed one, but it
-has no commit tag and is not a release.
+the tag. If a run fails, a candidate image can exist, even a signed one. It is a
+release only if the commit tag names it, so check that tag before retrying.
 
 The `security-evidence-*` Actions artifact contains the lockfile scan, advisory
 findings, image scan, image findings, scanner versions, and runtime SBOM.
