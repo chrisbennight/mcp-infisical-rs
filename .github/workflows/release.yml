@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   tag:
-    if: github.repository_owner == 'chrisbennight'
+    if: github.repository == 'chrisbennight/mcp-infisical-rs'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -48,10 +48,20 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           if ! digest="$(docker buildx imagetools inspect "${image}:sha-${GITHUB_SHA}" --format '{{.Manifest.Digest}}')"; then
-            echo "main has not published this commit; tag the commit of a successful publish run" >&2
+            echo "cannot read the image of this commit; main may not have published it" >&2
             exit 1
           fi
           gh attestation verify "oci://${image}@${digest}" --repo "$GITHUB_REPOSITORY" \
             --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
+          # A version never moves to another image.
+          if existing="$(docker buildx imagetools inspect "${image}:${GITHUB_REF_NAME}" --format '{{.Manifest.Digest}}' 2> inspect.err)"; then
+            if [[ "$existing" != "$digest" ]]; then
+              echo "${GITHUB_REF_NAME} already names another image" >&2
+              exit 1
+            fi
+          elif ! grep -qi 'not found' inspect.err; then
+            cat inspect.err >&2
+            exit 1
+          fi
           docker buildx imagetools create --prefer-index=false \
             --tag "${image}:${GITHUB_REF_NAME}" "${image}@${digest}"

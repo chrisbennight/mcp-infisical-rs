@@ -58,11 +58,11 @@ runtime compatibility is established by the native image qualification checks.
 
 The pull-request scan must match the smoke image's immutable local image ID.
 Publication from `main` first builds a uniquely tagged candidate with build
-provenance, then scans its registry digest. The commit tag is assigned
-to that same digest only after the image evidence check passes, without
-rebuilding. The workflow verifies the promoted tag's digest before signing the
-image attestation. Candidate images can exist after a failed qualification; they are
-not release tags.
+provenance, then scans its registry digest. After the image evidence check
+passes, the workflow signs the image attestation and uploads the metadata. Last,
+it assigns the commit tag to that same digest, without rebuilding, and verifies
+the tag. If a run fails, a candidate image can exist, even a signed one, but it
+has no commit tag and is not a release.
 
 The `security-evidence-*` Actions artifact contains the lockfile scan, advisory
 findings, image scan, image findings, scanner versions, and runtime SBOM.

@@ -70,8 +70,9 @@ are separate settings; verify both deliberately.
 ## Publish an image
 
 The [publish workflow](../.github/workflows/publish.yml) runs for every merge to
-`main` that changes what goes into the image. A failed publication can be retried
-with a manual run on `main`.
+`main` that changes what goes into the image. To retry a failed
+publication, re-run its failed jobs; that publishes the same commit. A manual run
+on `main` publishes the newest commit instead.
 
 1. It reruns the validation workflow, then checks that it is publishing the
    checked-out main commit and that the declared dependency licenses are reviewed.

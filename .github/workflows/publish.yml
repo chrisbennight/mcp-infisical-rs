@@ -2,7 +2,7 @@ name: publish
 
 # Every merge to main that changes the image publishes it as sha-<commit>. Runs have no
 # concurrency group, because GitHub cancels a waiting run when a newer one joins its group.
-# A manual run retries a publication that failed.
+# Re-run the failed jobs to retry a commit; a manual run publishes the newest commit.
 on:
   push:
     branches: [main]
