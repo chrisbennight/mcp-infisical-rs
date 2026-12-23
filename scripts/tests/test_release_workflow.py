@@ -111,9 +111,11 @@ class WorkflowStepTests(unittest.TestCase):
         (self.state / "unreadable" / tag).touch()
         self.assertNotEqual(self.run_step("publish.yml", step, **environment).returncode, 0)
         (self.state / "unreadable" / tag).unlink()
-        (self.state / "tags" / tag).write_text(OTHER)
-        self.assertEqual(self.run_step("publish.yml", step, **environment).returncode, 0)
-        self.assertEqual(self.created(), [])
+        for existing, succeeds in ((OTHER, False), (DIGEST, True)):
+            with self.subTest(existing=existing):
+                (self.state / "tags" / tag).write_text(existing)
+                self.assertEqual(self.run_step("publish.yml", step, **environment).returncode == 0, succeeds)
+                self.assertEqual(self.created(), [])
         (self.state / "tags" / tag).unlink()
         old = environment | {"SCANNED": str(int(time.time()) - 90000)}
         self.assertNotEqual(self.run_step("publish.yml", step, **old).returncode, 0)
