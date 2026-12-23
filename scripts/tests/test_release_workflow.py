@@ -23,7 +23,9 @@ case "$1 $2 $3" in
     fi
     if [ ! -f "$tag" ]; then echo "ERROR: $4: not found" >&2; exit 1; fi
     cat "$tag" ;;
-  "buildx imagetools create") echo "$*" >> "$STATE/created" ;;
+  "buildx imagetools create")
+    echo "$*" >> "$STATE/created"
+    echo "${7##*@}" > "$STATE/tags/${6##*:}" ;;
 esac
 """
 GH = """#!/bin/sh
@@ -108,11 +110,11 @@ class WorkflowStepTests(unittest.TestCase):
         self.assertNotEqual(self.run_step("publish.yml", step, **environment).returncode, 0)
         (self.state / "unreadable" / tag).unlink()
         (self.state / "tags" / tag).write_text(OTHER)
-        self.assertNotEqual(self.run_step("publish.yml", step, **environment).returncode, 0)
+        self.assertEqual(self.run_step("publish.yml", step, **environment).returncode, 0)
         self.assertEqual(self.created(), [])
         (self.state / "tags" / tag).unlink()
-        self.run_step("publish.yml", step, **environment)
-        self.assertEqual(len(self.created()), 1)
+        self.assertEqual(self.run_step("publish.yml", step, **environment).returncode, 0)
+        self.assertEqual((self.state / "tags" / tag).read_text().strip(), DIGEST)
 
     def test_a_release_tag_is_the_stable_workspace_version(self):
         for tag, version, valid in (("v1.2.3", "1.2.3", True), ("v1.2.3", "1.2.4", False),

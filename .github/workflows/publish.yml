@@ -40,6 +40,10 @@ jobs:
     outputs:
       published: ${{ steps.image.outputs.published }}
     steps:
+      # GitHub ignores case when its conditions compare a branch name, so check the exact name.
+      - name: Require the main branch
+        run: test "$GITHUB_REF" = refs/heads/main
+
       - name: Look for the commit tag
         id: image
         env:
@@ -174,13 +178,13 @@ jobs:
         run: |
           set -euo pipefail
           if docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" 2> inspect.err; then
-            echo "this commit already has an image; re-run all jobs, which keeps it" >&2
-            exit 1
+            echo "this commit already has a complete image, which stays"
+            exit 0
           elif [[ "$(<inspect.err)" != "ERROR: $IMAGE:sha-$GITHUB_SHA: not found" ]]; then
             cat inspect.err >&2
             exit 1
           fi
           docker buildx imagetools create --prefer-index=false \
             --tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE@$IMAGE_DIGEST"
-          published_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:sha-$GITHUB_SHA")"
+          published_digest="$(docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" --format '{{.Manifest.Digest}}')"
           test "$published_digest" = "$IMAGE_DIGEST"

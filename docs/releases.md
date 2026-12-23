@@ -73,7 +73,8 @@ The [publish workflow](../.github/workflows/publish.yml) runs for every merge to
 `main` that changes what goes into the image. To retry a failed
 publication, re-run its failed jobs; that publishes the same commit. A manual run
 on `main` publishes the newest commit instead. A commit that already has its
-`sha-` tag keeps its image: a repeated run then builds nothing.
+`sha-` tag keeps its image: a repeated run then builds nothing, and re-running
+only failed jobs leaves its new candidate unused.
 
 1. It reruns the validation workflow, then checks that it is publishing the
    checked-out main commit and that the declared dependency licenses are reviewed.
