@@ -114,17 +114,19 @@ not claim byte-for-byte reproducibility with the earlier smoke image.
 
 ## Integrity and dependencies
 
-Release metadata records the source commit, platform, image digest,
-declared dependency licenses, runtime SBOM, image vulnerability scan and
-findings, scanner version, and the project and upstream-documentation
-notices. On successful publication, `SHA256SUMS` covers those metadata files.
-Source metadata also records the GitHub run ID and attempt. The artifact name
-includes both identities, so a failed attempt's evidence remains separate from
-a later rerun. Consumers must match the source metadata and immutable digest to
-the attempt whose `publish` job succeeded; a later attempt can consist only of
-the `tag` job, which adds no metadata. An older artifact from the same run is not
-evidence for a rebuild. Final digest recording refuses metadata from a different
-attempt. These records contain no deployment settings or credentials.
+Release metadata contains the declared dependency licenses, runtime SBOM, image
+vulnerability scan and findings, scanner version, the native archive with its
+qualification evidence, and the project and upstream-documentation notices. On
+successful publication, `SHA256SUMS` covers those files. They contain no
+deployment settings or credentials.
+
+The image itself identifies its source: the `sha-` tag and the
+`org.opencontainers.image.revision` label name the full commit. The artifact name
+includes the commit, the run and the attempt, so a failed attempt's evidence
+remains separate from a later rerun. Use the evidence whose `publishedDigest` in
+`image-findings.json` equals the digest of the commit's `sha-` tag; another
+attempt or run can have tested an image that was never released.
+
 Initial preparation requires an empty evidence directory and preserves existing
 files on refusal. Retain a previous attempt's evidence separately before starting
 a new preparation; rerunning preparation cannot relabel old qualification files.
@@ -135,10 +137,11 @@ Verify the checksums after extraction:
 sha256sum --check SHA256SUMS
 ```
 
-Verify the signed image attestation with GitHub's CLI, substituting the exact
-digest from `image-digest.txt`:
+Verify the signed image attestation with GitHub's CLI. The first command shows the
+digest of the published commit's image; use it in the second:
 
 ```sh
+docker buildx imagetools inspect ghcr.io/chrisbennight/mcp-infisical-rs:sha-FULL_COMMIT
 gh attestation verify oci://ghcr.io/chrisbennight/mcp-infisical-rs@sha256:YOUR_DIGEST \
   --repo chrisbennight/mcp-infisical-rs
 ```

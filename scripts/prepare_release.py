@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the main commit being published and write bounded release metadata."""
+"""Validate the main commit being published and collect its release metadata."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,19 +42,10 @@ def write_checksums(output: Path) -> None:
     (output / "SHA256SUMS").write_text("".join(lines), encoding="utf-8")
 
 
-def build_identity(environment: dict[str, str]) -> dict[str, int]:
-    identity = {}
-    for variable, field in (("GITHUB_RUN_ID", "run_id"), ("GITHUB_RUN_ATTEMPT", "run_attempt")):
-        value = environment.get(variable, "")
-        if not re.fullmatch(r"[1-9][0-9]*", value):
-            raise ValueError("release requires a valid GitHub build identity")
-        identity[field] = int(value)
-    return identity
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--record-digest", action="store_true")
+    parser.add_argument("--checksums", action="store_true",
+                        help="write the checksums of the collected metadata")
     args = parser.parse_args()
     if os.environ.get("GITHUB_REF") != "refs/heads/main":
         raise ValueError("publication requires a run on main")
@@ -63,25 +53,10 @@ def main() -> None:
     if commit != os.environ.get("GITHUB_SHA"):
         raise ValueError("checkout must match the event commit")
     output = ROOT / ".release"
-    source = {
-        "repository": "https://github.com/chrisbennight/mcp-infisical-rs",
-        "commit": commit,
-        "platform": "linux/amd64",
-        **build_identity(os.environ),
-    }
-    if not args.record_digest and output.exists() and any(output.iterdir()):
+    if not args.checksums and output.exists() and any(output.iterdir()):
         raise ValueError("release preparation requires an empty evidence directory")
     output.mkdir(exist_ok=True)
-    if args.record_digest:
-        if json.loads((output / "source.json").read_text()) != source:
-            raise ValueError("release metadata does not match the current build attempt")
-        digest = os.environ.get("IMAGE_DIGEST", "")
-        if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-            raise ValueError("registry returned an invalid image digest")
-        (output / "image-digest.txt").write_text(
-            f"ghcr.io/chrisbennight/mcp-infisical-rs@{digest}\n", encoding="utf-8"
-        )
-    else:
+    if not args.checksums:
         metadata = json.loads(subprocess.check_output(
             ["cargo", "metadata", "--locked", "--format-version", "1"],
             cwd=ROOT, text=True,
@@ -89,7 +64,6 @@ def main() -> None:
         allowed = set(json.loads((ROOT / "scripts/release-license-expressions.json").read_text()))
         inventory = dependency_inventory(metadata, allowed)
         (output / "dependencies.json").write_text(json.dumps(inventory, indent=2) + "\n")
-        (output / "source.json").write_text(json.dumps(source, indent=2) + "\n")
         for filename in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             (output / filename).write_bytes((ROOT / filename).read_bytes())
     write_checksums(output)

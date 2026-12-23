@@ -67,7 +67,7 @@ release only if the commit tag names it, so check that tag before retrying.
 The `security-evidence-*` Actions artifact contains the lockfile scan, advisory
 findings, image scan, image findings, scanner versions, and runtime SBOM.
 The `release-metadata-*` artifact contains the release image evidence alongside
-source, license, digest, and checksum records. Both are retained for 90 days,
+license and checksum records. Both are retained for 90 days,
 including available evidence on failure. Archive successful release evidence
 with release notes before Actions retention expires. See [Releases](releases.md).
 
