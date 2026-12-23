@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import textwrap
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -104,7 +105,8 @@ class WorkflowStepTests(unittest.TestCase):
 
     def test_a_commit_never_gets_a_second_image(self):
         tag = "sha-" + COMMIT
-        environment = {"IMAGE": "ghcr.io/chrisbennight/mcp-infisical-rs", "IMAGE_DIGEST": DIGEST}
+        environment = {"IMAGE": "ghcr.io/chrisbennight/mcp-infisical-rs", "IMAGE_DIGEST": DIGEST,
+                       "SCANNED": str(int(time.time()))}
         step = "Promote qualified image without rebuilding"
         (self.state / "unreadable" / tag).touch()
         self.assertNotEqual(self.run_step("publish.yml", step, **environment).returncode, 0)
@@ -113,6 +115,9 @@ class WorkflowStepTests(unittest.TestCase):
         self.assertEqual(self.run_step("publish.yml", step, **environment).returncode, 0)
         self.assertEqual(self.created(), [])
         (self.state / "tags" / tag).unlink()
+        old = environment | {"SCANNED": str(int(time.time()) - 90000)}
+        self.assertNotEqual(self.run_step("publish.yml", step, **old).returncode, 0)
+        self.assertEqual(self.created(), [])
         self.assertEqual(self.run_step("publish.yml", step, **environment).returncode, 0)
         self.assertEqual((self.state / "tags" / tag).read_text().strip(), DIGEST)
 

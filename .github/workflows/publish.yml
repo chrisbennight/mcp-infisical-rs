@@ -71,6 +71,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       digest: ${{ steps.image.outputs.digest }}
+      scanned: ${{ steps.qualify.outputs.scanned }}
     permissions:
       contents: read
       packages: write
@@ -125,6 +126,7 @@ jobs:
           exit-code: '0'
 
       - name: Qualify release image and produce runtime SBOM
+        id: qualify
         env:
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
         run: |
@@ -136,6 +138,7 @@ jobs:
             --scanner-metadata .release/trivy-metadata.json \
             --digest "$IMAGE_DIGEST" --output .release/image-findings.json \
             --summary "$GITHUB_STEP_SUMMARY"
+          echo "scanned=$(date +%s)" >> "$GITHUB_OUTPUT"
 
       - name: Qualify exact release executable and prepare native archive
         env:
@@ -195,6 +198,7 @@ jobs:
       - name: Promote qualified image without rebuilding
         env:
           IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
+          SCANNED: ${{ needs.publish.outputs.scanned }}
         run: |
           set -euo pipefail
           if docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" 2> inspect.err; then
@@ -202,6 +206,10 @@ jobs:
             exit 0
           elif [[ "$(<inspect.err)" != "ERROR: $IMAGE:sha-$GITHUB_SHA: not found" ]]; then
             cat inspect.err >&2
+            exit 1
+          fi
+          if (( $(date +%s) - SCANNED > 86400 )); then
+            echo "the image scan is older than 24 hours; re-run all jobs to build and scan again" >&2
             exit 1
           fi
           docker buildx imagetools create --prefer-index=false \
