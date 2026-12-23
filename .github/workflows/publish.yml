@@ -18,6 +18,7 @@ on:
       - "THIRD_PARTY_NOTICES.md"
       - "crates/**"
       - "!crates/*/tests/**"
+      - "!crates/*/test-fixtures/**"
       - "rust-toolchain*"
   workflow_dispatch:
 
@@ -25,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -68,6 +69,8 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     permissions:
       contents: read
       packages: write
@@ -171,10 +174,27 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      # Last, so that the tag only ever names an image with complete evidence.
+  # Last, so that the tag only ever names an image with complete evidence. It is its own
+  # job, so that re-running it after a registry failure does not build another image.
+  tag:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    env:
+      IMAGE: ghcr.io/chrisbennight/mcp-infisical-rs
+    steps:
+      - name: Authenticate to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Promote qualified image without rebuilding
         env:
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           set -euo pipefail
           if docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" 2> inspect.err; then
