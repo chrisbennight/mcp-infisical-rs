@@ -6,8 +6,8 @@ fail CI. The checks fail only when the scan evidence itself is missing, stale,
 filtered, inconsistent, or for a different image.
 
 When the dependency graph or the advisory check changes, CI checks the complete
-lockfile against a freshly fetched RustSec database. Manual validation and version
-releases select all checks. Ordinary documentation edits check links without
+lockfile against a freshly fetched RustSec database. Manual validation and
+publication from main select all checks. Ordinary documentation edits check links without
 compiling Rust; compiled catalog validation runs separately for catalog inputs.
 Runtime and image packaging changes select the native image qualification and
 scan. Missing Git history fails selection. Existing check names remain required
@@ -57,12 +57,12 @@ separate package overlay. The Rust build stage remains independently pinned;
 runtime compatibility is established by the native image qualification checks.
 
 The pull-request scan must match the smoke image's immutable local image ID.
-Release publication first builds a uniquely tagged candidate with build
-provenance, then scans its registry digest. Version and commit tags are assigned
-to that same digest only after the image evidence check passes, without
-rebuilding. The workflow verifies the promoted tags' digests before signing the
-image attestation. Candidate images can exist after a failed qualification; they are
-not release tags.
+Publication from `main` first builds a uniquely tagged candidate with build
+provenance, then scans its registry digest. After the image evidence check
+passes, the workflow signs the image attestation and uploads the metadata. Last,
+it assigns the commit tag to that same digest, without rebuilding, and verifies
+the tag. If a run fails, a candidate image can exist, even a signed one. It is a
+release only if the commit tag names it, so check that tag before retrying.
 
 The `security-evidence-*` Actions artifact contains the lockfile scan, advisory
 findings, image scan, image findings, scanner versions, and runtime SBOM.
