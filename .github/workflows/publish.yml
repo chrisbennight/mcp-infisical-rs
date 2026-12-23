@@ -162,10 +162,8 @@ jobs:
           subject-path: .release/mcp-infisical-rs-linux-x86_64.tar.gz
           create-storage-record: false
 
-      - name: Record immutable image digest
-        env:
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
-        run: python3 scripts/prepare_release.py --record-digest
+      - name: Write the checksums of the release metadata
+        run: python3 scripts/prepare_release.py --checksums
 
       - name: Retain release metadata
         if: always()
