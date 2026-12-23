@@ -6,8 +6,8 @@ fail CI. The checks fail only when the scan evidence itself is missing, stale,
 filtered, inconsistent, or for a different image.
 
 When the dependency graph or the advisory check changes, CI checks the complete
-lockfile against a freshly fetched RustSec database. Manual validation and version
-releases select all checks. Ordinary documentation edits check links without
+lockfile against a freshly fetched RustSec database. Manual validation and
+publication from main select all checks. Ordinary documentation edits check links without
 compiling Rust; compiled catalog validation runs separately for catalog inputs.
 Runtime and image packaging changes select the native image qualification and
 scan. Missing Git history fails selection. Existing check names remain required

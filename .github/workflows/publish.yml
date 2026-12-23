@@ -106,16 +106,6 @@ jobs:
           docker pull "$IMAGE@$IMAGE_DIGEST"
           python3 scripts/qualify_image.py --image "$IMAGE@$IMAGE_DIGEST" --output .release
 
-      - name: Promote qualified image without rebuilding
-        env:
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
-        run: |
-          set -euo pipefail
-          docker buildx imagetools create --prefer-index=false \
-            --tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE@$IMAGE_DIGEST"
-          published_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:sha-$GITHUB_SHA")"
-          test "$published_digest" = "$IMAGE_DIGEST"
-
       - name: Attest published image
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -144,3 +134,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 90
+
+      # Last, so that the tag only ever names an image with complete evidence.
+      - name: Promote qualified image without rebuilding
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create --prefer-index=false \
+            --tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE@$IMAGE_DIGEST"
+          published_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:sha-$GITHUB_SHA")"
+          test "$published_digest" = "$IMAGE_DIGEST"

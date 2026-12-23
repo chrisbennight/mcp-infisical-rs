@@ -79,9 +79,9 @@ with a manual run on `main`.
    tag with build provenance, scans that candidate by digest, and produces a
    runtime SBOM. It then qualifies the exact executable and prepares the native
    archive.
-3. After those checks pass, it assigns `sha-` plus the full commit to that same
-   digest without rebuilding, verifies the tag, and attaches a GitHub-signed image
-   attestation. The registry digest identifies the immutable artifact; tags are
+3. After those checks pass, it attaches a GitHub-signed image attestation and
+   uploads the metadata. Last, it assigns `sha-` plus the full commit to that same
+   digest without rebuilding and verifies the tag. The registry digest identifies the immutable artifact; tags are
    convenient references, not an immutability guarantee.
 
 ## Publish a version
@@ -153,8 +153,8 @@ notice is in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Recovery
 
-If a push succeeds but attestation or metadata upload fails, the image may
-already exist. Inspect the run and registry state before retrying; a failed run
+If attestation or metadata upload fails, the candidate image exists but the
+commit's `sha-` tag does not move. Inspect the run and registry state before retrying; a failed run
 does not prove publication was rolled back. Do not announce an unverified
 artifact. Roll deployments back by selecting a previously verified digest in
 your own deployment configuration. This repository does not operate deployments.
