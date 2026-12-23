@@ -27,7 +27,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # A commit is published once. The tag is assigned last, so an image that has it is complete.
@@ -201,8 +201,11 @@ jobs:
           SCANNED: ${{ needs.publish.outputs.scanned }}
         run: |
           set -euo pipefail
-          if docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" 2> inspect.err; then
-            echo "this commit already has a complete image, which stays"
+          if existing="$(docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" --format '{{.Manifest.Digest}}' 2> inspect.err)"; then
+            if [[ "$existing" != "$IMAGE_DIGEST" ]]; then
+              echo "another run already published this commit; its image stays" >&2
+              exit 1
+            fi
             exit 0
           elif [[ "$(<inspect.err)" != "ERROR: $IMAGE:sha-$GITHUB_SHA: not found" ]]; then
             cat inspect.err >&2
