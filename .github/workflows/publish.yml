@@ -1,7 +1,8 @@
 name: publish
 
-# Every merge to main that changes the image publishes it as sha-<commit>. Runs have no
-# concurrency group, because GitHub cancels a waiting run when a newer one joins its group.
+# Every merge to main that changes the image publishes it as sha-<commit>. Runs for
+# different commits never wait for or cancel each other. Runs for one commit take turns, so that
+# it gets one image.
 # Re-run the failed jobs to retry a commit; a manual run publishes the newest commit.
 on:
   push:
@@ -22,6 +23,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   # A commit is published once. The tag is assigned last, so an image that has it is complete.
@@ -168,6 +173,13 @@ jobs:
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
         run: |
           set -euo pipefail
+          if docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" 2> inspect.err; then
+            echo "this commit already has an image; re-run all jobs, which keeps it" >&2
+            exit 1
+          elif [[ "$(<inspect.err)" != "ERROR: $IMAGE:sha-$GITHUB_SHA: not found" ]]; then
+            cat inspect.err >&2
+            exit 1
+          fi
           docker buildx imagetools create --prefer-index=false \
             --tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE@$IMAGE_DIGEST"
           published_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:sha-$GITHUB_SHA")"

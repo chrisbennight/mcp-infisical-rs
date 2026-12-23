@@ -100,6 +100,20 @@ class WorkflowStepTests(unittest.TestCase):
         self.assertNotEqual(self.release(version=OTHER).returncode, 0)
         self.assertEqual(self.created(), [])
 
+    def test_a_commit_never_gets_a_second_image(self):
+        tag = "sha-" + COMMIT
+        environment = {"IMAGE": "ghcr.io/chrisbennight/mcp-infisical-rs", "IMAGE_DIGEST": DIGEST}
+        step = "Promote qualified image without rebuilding"
+        (self.state / "unreadable" / tag).touch()
+        self.assertNotEqual(self.run_step("publish.yml", step, **environment).returncode, 0)
+        (self.state / "unreadable" / tag).unlink()
+        (self.state / "tags" / tag).write_text(OTHER)
+        self.assertNotEqual(self.run_step("publish.yml", step, **environment).returncode, 0)
+        self.assertEqual(self.created(), [])
+        (self.state / "tags" / tag).unlink()
+        self.run_step("publish.yml", step, **environment)
+        self.assertEqual(len(self.created()), 1)
+
     def test_a_release_tag_is_the_stable_workspace_version(self):
         for tag, version, valid in (("v1.2.3", "1.2.3", True), ("v1.2.3", "1.2.4", False),
                                     ("v1.2.3-rc.1", "1.2.3-rc.1", False), ("v01.2.3", "01.2.3", False)):
