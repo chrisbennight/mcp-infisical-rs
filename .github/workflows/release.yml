@@ -1,139 +1,55 @@
 name: release
 
+# A version tag names the image that main already published for the tagged commit.
 on:
   push:
-    tags: ['v*']
+    tags: ["v*.*.*"]
 
 permissions:
+  attestations: read
   contents: read
-
-concurrency:
-  group: mcp-infisical-rs-release-publication
-  queue: max
-  cancel-in-progress: false
+  packages: write
 
 jobs:
-  verify:
-    uses: ./.github/workflows/test.yml
-
-  publish:
-    needs: verify
-    if: github.event.repository.private == false && vars.ENABLE_RELEASE_PUBLICATION == 'true'
+  tag:
+    if: github.repository_owner == 'chrisbennight'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
-      attestations: write
-    env:
-      IMAGE: ghcr.io/chrisbennight/mcp-infisical-rs
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      - name: Validate release source and dependency licenses
-        run: python3 scripts/prepare_release.py
+      - name: Validate release tag
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "release tag must be vMAJOR.MINOR.PATCH" >&2
+            exit 2
+          fi
+          if ! grep -Fxq "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml; then
+            echo "release tag must match the workspace version" >&2
+            exit 2
+          fi
 
-      - name: Set up image builder
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Authenticate to GitHub Container Registry
+      - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build release candidate
-        id: image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64
-          push: true
-          provenance: mode=max
-          tags: |
-            ${{ env.IMAGE }}:candidate-${{ github.run_id }}-${{ github.run_attempt }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/chrisbennight/mcp-infisical-rs
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ github.ref_name }}
-            org.opencontainers.image.licenses=MIT
-
-      - name: Scan exact release candidate
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.77.0
-          cache-dir: .cache/trivy
-          image-ref: ${{ env.IMAGE }}@${{ steps.image.outputs.digest }}
-          format: json
-          output: .release/image-scan.json
-          scanners: vuln
-          list-all-pkgs: 'true'
-          ignore-unfixed: 'false'
-          exit-code: '0'
-
-      - name: Qualify release image and produce runtime SBOM
+      # Main attests an image only after verifying it, so a pushed image that
+      # failed verification cannot get a version.
+      - name: Add the version to the published image
         env:
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          trivy --version > .release/trivy-version.txt
-          trivy --cache-dir .cache/trivy version --format json > .release/trivy-metadata.json
-          trivy convert --format cyclonedx --output .release/runtime.cdx.json .release/image-scan.json
-          python3 scripts/check_image_security.py .release/image-scan.json \
-            --scanner-metadata .release/trivy-metadata.json \
-            --digest "$IMAGE_DIGEST" --output .release/image-findings.json \
-            --summary "$GITHUB_STEP_SUMMARY"
-
-      - name: Qualify exact release executable and prepare native archive
-        env:
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
-        run: |
-          set -euo pipefail
-          docker pull "$IMAGE@$IMAGE_DIGEST"
-          python3 scripts/qualify_image.py --image "$IMAGE@$IMAGE_DIGEST" --output .release
-
-      - name: Promote qualified image without rebuilding
-        env:
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
-        run: |
-          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if ! digest="$(docker buildx imagetools inspect "${image}:sha-${GITHUB_SHA}" --format '{{.Manifest.Digest}}')"; then
+            echo "main has not published this commit; tag the commit of a successful publish run" >&2
+            exit 1
+          fi
+          gh attestation verify "oci://${image}@${digest}" --repo "$GITHUB_REPOSITORY" \
+            --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
           docker buildx imagetools create --prefer-index=false \
-            --tag "$IMAGE:$GITHUB_REF_NAME" --tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE@$IMAGE_DIGEST"
-          for published_tag in "$GITHUB_REF_NAME" "sha-$GITHUB_SHA"; do
-            published_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:$published_tag")"
-            test "$published_digest" = "$IMAGE_DIGEST"
-          done
-
-      - name: Attest published image
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.image.outputs.digest }}
-          push-to-registry: true
-          create-storage-record: false
-
-      - name: Attest qualified native archive
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: .release/mcp-infisical-rs-linux-x86_64.tar.gz
-          create-storage-record: false
-
-      - name: Record immutable image digest
-        env:
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
-        run: python3 scripts/prepare_release.py --record-digest
-
-      - name: Retain release metadata
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-metadata-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .release/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 90
+            --tag "${image}:${GITHUB_REF_NAME}" "${image}@${digest}"

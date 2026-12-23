@@ -57,10 +57,10 @@ separate package overlay. The Rust build stage remains independently pinned;
 runtime compatibility is established by the native image qualification checks.
 
 The pull-request scan must match the smoke image's immutable local image ID.
-Release publication first builds a uniquely tagged candidate with build
-provenance, then scans its registry digest. Version and commit tags are assigned
+Publication from `main` first builds a uniquely tagged candidate with build
+provenance, then scans its registry digest. The commit tag is assigned
 to that same digest only after the image evidence check passes, without
-rebuilding. The workflow verifies the promoted tags' digests before signing the
+rebuilding. The workflow verifies the promoted tag's digest before signing the
 image attestation. Candidate images can exist after a failed qualification; they are
 not release tags.
 

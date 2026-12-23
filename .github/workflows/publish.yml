@@ -1,0 +1,146 @@
+name: publish
+
+# Every merge to main that changes the image publishes it as sha-<commit>. Runs have no
+# concurrency group, because GitHub cancels a waiting run when a newer one joins its group.
+# A manual run retries a publication that failed.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".cargo/**"
+      - ".dockerignore"
+      - ".github/workflows/publish.yml"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "Dockerfile"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
+      - "crates/**"
+      - "!crates/*/tests/**"
+      - "rust-toolchain*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/test.yml
+
+  publish:
+    needs: verify
+    if: github.repository == 'chrisbennight/mcp-infisical-rs' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/chrisbennight/mcp-infisical-rs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate source and dependency licenses
+        run: python3 scripts/prepare_release.py
+
+      - name: Set up image builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Authenticate to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build release candidate
+        id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          tags: |
+            ${{ env.IMAGE }}:candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/chrisbennight/mcp-infisical-rs
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+
+      - name: Scan exact release candidate
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          cache-dir: .cache/trivy
+          image-ref: ${{ env.IMAGE }}@${{ steps.image.outputs.digest }}
+          format: json
+          output: .release/image-scan.json
+          scanners: vuln
+          list-all-pkgs: 'true'
+          ignore-unfixed: 'false'
+          exit-code: '0'
+
+      - name: Qualify release image and produce runtime SBOM
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          trivy --version > .release/trivy-version.txt
+          trivy --cache-dir .cache/trivy version --format json > .release/trivy-metadata.json
+          trivy convert --format cyclonedx --output .release/runtime.cdx.json .release/image-scan.json
+          python3 scripts/check_image_security.py .release/image-scan.json \
+            --scanner-metadata .release/trivy-metadata.json \
+            --digest "$IMAGE_DIGEST" --output .release/image-findings.json \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Qualify exact release executable and prepare native archive
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE@$IMAGE_DIGEST"
+          python3 scripts/qualify_image.py --image "$IMAGE@$IMAGE_DIGEST" --output .release
+
+      - name: Promote qualified image without rebuilding
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create --prefer-index=false \
+            --tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE@$IMAGE_DIGEST"
+          published_digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGE:sha-$GITHUB_SHA")"
+          test "$published_digest" = "$IMAGE_DIGEST"
+
+      - name: Attest published image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest qualified native archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: .release/mcp-infisical-rs-linux-x86_64.tar.gz
+          create-storage-record: false
+
+      - name: Record immutable image digest
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: python3 scripts/prepare_release.py --record-digest
+
+      - name: Retain release metadata
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-metadata-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .release/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90

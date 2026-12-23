@@ -1,8 +1,8 @@
 # Releases
 
-The release workflow prepares a Linux/amd64 OCI image for
-`ghcr.io/chrisbennight/mcp-infisical-rs` and a checksummed, attested Linux x86_64
-native archive in the release metadata artifact. It does not deploy a service
+Each merge to `main` that changes the image publishes a Linux/amd64 OCI image to
+`ghcr.io/chrisbennight/mcp-infisical-rs`, with a checksummed, attested Linux x86_64
+native archive in the run's release metadata artifact. It does not deploy a service
 or update a rolling `latest` tag. Other platforms have not been qualified.
 
 The v0.3.2 source fixes `identities.list`, which failed for any organization
@@ -39,9 +39,9 @@ test exit status. No named desktop application is qualified by these fixtures.
 | Repository stdio JSON-RPC and reqwest HTTP fixtures | MCP 2025-11-25, isolated initialization, discovery, schemas, reads, and delivery checks |
 | macOS, Windows, ARM64, named desktop clients | Not qualified or advertised as supported |
 
-Download the completed release's `release-metadata-*` Actions artifact to obtain
-the native archive, checksums, compiler record, and qualification evidence. Verify
-the checksums and GitHub attestation before extracting the archive:
+Download the `release-metadata-*` Actions artifact of the released commit's
+publish run to obtain the native archive, checksums, compiler record, and
+qualification evidence. Verify the checksums and GitHub attestation before extracting the archive:
 
 ```sh
 gh attestation verify mcp-infisical-rs-linux-x86_64.tar.gz \
@@ -56,9 +56,8 @@ with release notes for longer distribution. Source builds remain available.
 The [forge evidence snapshot](release-controls.json) records the observed
 settings on 25 September 2026: public repository, strict current-head `test` and
 `pr-review/gate` checks with administrator enforcement, protected version tags
-without bypass actors, enabled private vulnerability reporting, and publication
-opt-in. This dated observation is not continuous verification. Package visibility
-was not verified: the connected service lacks the user credential required by
+without bypass actors, and enabled private vulnerability reporting.
+This dated observation is not continuous verification. Package visibility was not verified: the connected service lacks the user credential required by
 the Packages API. Check package visibility before announcing a release; the
 repository's public visibility does not prove the package is public.
 
@@ -68,30 +67,36 @@ require the current-head `test` and `pr-review/gate` checks. Protect version tag
 against deletion and replacement. Repository visibility and package visibility
 are separate settings; verify both deliberately.
 
-Publication is disabled unless the repository is public and its Actions variable
-`ENABLE_RELEASE_PUBLICATION` is exactly `true`. Keeping that variable absent
-allows the preparation work to be merged without publishing an image. No release
-has been qualified merely by adding this workflow.
+## Publish an image
+
+The [publish workflow](../.github/workflows/publish.yml) runs for every merge to
+`main` that changes what goes into the image. A failed publication can be retried
+with a manual run on `main`.
+
+1. It reruns the validation workflow, then checks that it is publishing the
+   checked-out main commit and that the declared dependency licenses are reviewed.
+2. It builds the validated Dockerfile for Linux/amd64 under a unique candidate
+   tag with build provenance, scans that candidate by digest, and produces a
+   runtime SBOM. It then qualifies the exact executable and prepares the native
+   archive.
+3. After those checks pass, it assigns `sha-` plus the full commit to that same
+   digest without rebuilding, verifies the tag, and attaches a GitHub-signed image
+   attestation. The registry digest identifies the immutable artifact; tags are
+   convenient references, not an immutability guarantee.
 
 ## Publish a version
 
 1. Update the workspace version and lockfile through a reviewed PR. Run the
    [contributor checks](../CONTRIBUTING.md), including the container smoke test
-   in CI, and merge after both required checks succeed.
-2. Create a new `vMAJOR.MINOR.PATCH` tag on that reviewed main commit. The tag
-   must match the workspace version. Pre-release suffixes are not supported by
-   this workflow. Never move an existing release tag.
-3. The release workflow reruns the full validation workflow. Publication then
-   verifies the tag, event commit, main ancestry, and declared dependency
-   licenses before obtaining the registry credential.
-4. It rebuilds the validated Dockerfile for Linux/amd64 under a unique candidate
-   tag with build provenance. It scans that candidate by digest and produces a
-   runtime SBOM. It then qualifies the exact executable and prepares the native
-   archive. After both checks pass, it assigns version and full-commit
-   tags to that same digest without rebuilding, verifies both tags, and attaches
-   a GitHub-signed image attestation. The registry digest identifies the immutable
-   artifact; tags are convenient references, not an immutability guarantee.
-5. Review the completed run, its image attestation, and the `release-metadata-*`
+   in CI, and merge after both required checks succeed. Wait for the publish run
+   of that merge to succeed.
+2. Create a new `vMAJOR.MINOR.PATCH` tag on that main commit. The tag must match
+   the workspace version. Pre-release suffixes are not supported by this
+   workflow. Never move an existing release tag.
+3. The [release workflow](../.github/workflows/release.yml) adds the version to
+   the image already published for that commit. It does not build. It fails unless
+   `main` has published and attested the image.
+4. Review the publish run, its image attestation, and the `release-metadata-*`
    artifact before announcing availability. Archive that metadata with the
    release notes before its 90-day Actions retention expires.
 
@@ -105,7 +110,7 @@ not claim byte-for-byte reproducibility with the earlier smoke image.
 
 ## Integrity and dependencies
 
-Release metadata records the source commit, version, platform, image digest,
+Release metadata records the source commit, platform, image digest,
 declared dependency licenses, runtime SBOM, image vulnerability scan and
 findings, scanner version, and the project and upstream-documentation
 notices. On successful publication, `SHA256SUMS` covers those metadata files.

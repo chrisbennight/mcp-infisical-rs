@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate a version-tagged source and write bounded release metadata."""
+"""Validate the main commit being published and write bounded release metadata."""
 
 from __future__ import annotations
 
@@ -10,22 +10,12 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
-
-
-def validate_tag(ref: str, version: str) -> str:
-    if not re.fullmatch(r"refs/tags/v[0-9]+\.[0-9]+\.[0-9]+", ref):
-        raise ValueError("release requires a stable vMAJOR.MINOR.PATCH tag")
-    tag = ref.removeprefix("refs/tags/")
-    if tag != f"v{version}":
-        raise ValueError("release tag must match the workspace version")
-    return tag
 
 
 def dependency_inventory(metadata: dict, allowed: set[str]) -> list[dict]:
@@ -67,22 +57,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--record-digest", action="store_true")
     args = parser.parse_args()
-    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-    tag = validate_tag(os.environ.get("GITHUB_REF", ""), version)
+    if os.environ.get("GITHUB_REF") != "refs/heads/main":
+        raise ValueError("publication requires a run on main")
     commit = git("rev-parse", "HEAD")
     if commit != os.environ.get("GITHUB_SHA"):
-        raise ValueError("checkout must match the release event commit")
-    if git("rev-parse", f"{tag}^{{commit}}") != commit:
-        raise ValueError("local release tag must resolve to the checkout")
-    subprocess.run(
-        ["git", "merge-base", "--is-ancestor", commit, "origin/main"],
-        cwd=ROOT, check=True,
-    )
+        raise ValueError("checkout must match the event commit")
     output = ROOT / ".release"
     source = {
         "repository": "https://github.com/chrisbennight/mcp-infisical-rs",
         "commit": commit,
-        "tag": tag,
         "platform": "linux/amd64",
         **build_identity(os.environ),
     }

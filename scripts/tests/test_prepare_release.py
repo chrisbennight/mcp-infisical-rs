@@ -30,20 +30,18 @@ class ReleasePreparationTests(unittest.TestCase):
     def test_digest_recording_refuses_metadata_from_a_previous_attempt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / 'Cargo.toml').write_text('[workspace.package]\nversion="0.2.2"\n')
             output = root / '.release'
             output.mkdir()
             (output / 'source.json').write_text(json.dumps({
                 'repository': 'https://github.com/chrisbennight/mcp-infisical-rs',
-                'commit': 'a' * 40, 'tag': 'v0.2.2', 'platform': 'linux/amd64',
+                'commit': 'a' * 40, 'platform': 'linux/amd64',
                 'run_id': 123, 'run_attempt': 1,
             }))
-            environment = {'GITHUB_REF': 'refs/tags/v0.2.2', 'GITHUB_SHA': 'a' * 40,
+            environment = {'GITHUB_REF': 'refs/heads/main', 'GITHUB_SHA': 'a' * 40,
                            'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '2',
                            'IMAGE_DIGEST': 'sha256:' + 'b' * 64}
             with patch.object(PREPARE, 'ROOT', root), patch.dict(os.environ, environment), \
                  patch.object(PREPARE, 'git', return_value='a' * 40), \
-                 patch.object(PREPARE.subprocess, 'run'), \
                  patch('sys.argv', ['prepare_release.py', '--record-digest']), \
                  self.assertRaisesRegex(ValueError, 'current build attempt'):
                 PREPARE.main()
@@ -52,27 +50,27 @@ class ReleasePreparationTests(unittest.TestCase):
     def test_preparation_does_not_relabel_retained_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / 'Cargo.toml').write_text('[workspace.package]\nversion="0.2.2"\n')
             output = root / '.release'
             output.mkdir()
             for name in ('source.json', 'image-digest.txt', 'qualification.json'):
                 (output / name).write_bytes(b'previous attempt evidence')
             before = {path.name: path.read_bytes() for path in output.iterdir()}
-            environment = {'GITHUB_REF': 'refs/tags/v0.2.2', 'GITHUB_SHA': 'a' * 40,
+            environment = {'GITHUB_REF': 'refs/heads/main', 'GITHUB_SHA': 'a' * 40,
                            'GITHUB_RUN_ID': '123', 'GITHUB_RUN_ATTEMPT': '2'}
             with patch.object(PREPARE, 'ROOT', root), patch.dict(os.environ, environment), \
                  patch.object(PREPARE, 'git', return_value='a' * 40), \
-                 patch.object(PREPARE.subprocess, 'run'), \
                  patch('sys.argv', ['prepare_release.py']), \
                  self.assertRaisesRegex(ValueError, 'empty evidence directory'):
                 PREPARE.main()
             self.assertEqual({path.name: path.read_bytes() for path in output.iterdir()}, before)
 
-    def test_only_matching_stable_version_tags_are_accepted(self) -> None:
-        self.assertEqual(PREPARE.validate_tag("refs/tags/v0.1.0", "0.1.0"), "v0.1.0")
-        for ref in ("refs/heads/main", "refs/tags/v0.2.0", "refs/tags/v0.1.0-rc1", "refs/tags/v0.1.0\n", "refs/tags/--help"):
-            with self.subTest(ref=ref), self.assertRaises(ValueError):
-                PREPARE.validate_tag(ref, "0.1.0")
+    def test_only_the_checked_out_main_commit_is_accepted(self) -> None:
+        for ref, sha in (("refs/tags/v0.1.0", "a" * 40), ("refs/heads/other", "a" * 40), ("refs/heads/main", "b" * 40)):
+            with self.subTest(ref=ref, sha=sha), \
+                 patch.dict(os.environ, {"GITHUB_REF": ref, "GITHUB_SHA": sha}), \
+                 patch.object(PREPARE, "git", return_value="a" * 40), \
+                 patch("sys.argv", ["prepare_release.py"]), self.assertRaises(ValueError):
+                PREPARE.main()
 
     def test_unknown_or_missing_declared_licenses_block_preparation(self) -> None:
         for license_expression in (None, "LicenseRef-unreviewed"):
