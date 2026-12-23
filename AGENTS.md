@@ -68,8 +68,9 @@ be successful on the current head. A missing AERB status is a repository
 enrollment failure, never a reason to waive the review.
 
 AERB's repository-managed review and security policy lives under
-`.gitea/pr-review/` (the path currently read by AERB on both forges). `RECOMMEND REVIEW` remains blocking; only a current-head
-`RECOMMEND MERGE` satisfies the review gate.
+`.gitea/pr-review/` (the path currently read by AERB on both forges). A current-head
+`RECOMMEND MERGE` or `RECOMMEND REVIEW` satisfies the review gate; `DO NOT MERGE` blocks.
+Every finding needs a recorded outcome before merging, whatever the recommendation.
 
 Request an AERB GitHub review after each pushed PR head. When addressing a
 finding, post the reasoning comment before pushing the fix so the next review
