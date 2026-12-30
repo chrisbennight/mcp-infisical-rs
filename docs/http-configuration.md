@@ -12,7 +12,8 @@ never replaces the ingress authentication described here.
 `pkiSsh`, or `full` capabilities in every transport. See [Operation policy](operation-policy.md).
 
 In the gateway profile, all `/mcp` requests require both `Authorization: Bearer …` and
-`X-MCP-Identity: …`. The bearer must contain at least 32 bytes and the identity
+`X-MCP-Identity: …`, unless the bearer is an Authentik access token as described
+below. The bearer must contain at least 32 bytes and the identity
 JWT must use EdDSA with a known `kid`, the configured issuer and audience, and
 valid time claims. A fresh unknown
 `kid` triggers a single-flight JWKS refresh limited to once every five seconds.
@@ -34,6 +35,19 @@ registered under another name, such as `infisical_parents`, set this variable to
 that name so two servers sharing one gateway bearer still reject each other's
 calls. The value must be 1 to 255 visible ASCII characters with no spaces; any
 other value prevents the server from starting.
+
+A gateway that exchanges the user's token at Authentik can send the result as the
+bearer, with no `X-MCP-Identity`. Set all four settings, or none, in the gateway
+profile. Tokens must be signed with RS256.
+
+| Setting | Must match |
+|---|---|
+| `INFISICAL_MCP_AUTHENTIK_ISSUER` | `iss`, exactly |
+| `INFISICAL_MCP_AUTHENTIK_JWKS_URL` | HTTPS address of the signing keys |
+| `INFISICAL_MCP_AUTHENTIK_AUDIENCE` | A value in `aud` |
+| `INFISICAL_MCP_AUTHENTIK_ACTOR` | The outermost `act.sub`: the exchanging gateway |
+
+The caller is the token's `sub`.
 
 See [.env.example](../.env.example) for an HTTP configuration example. In particular,
 operators must set the Host allowlist to the advertised service

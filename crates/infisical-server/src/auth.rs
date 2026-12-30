@@ -116,6 +116,9 @@ pub struct IdentityVerifierSettings {
     /// keeps two servers that share a gateway bearer from accepting each
     /// other's calls.
     pub audience: String,
+    /// When set, tokens are Authentik access tokens: signed with RS256, and
+    /// naming this gateway as their outermost `act.sub`.
+    pub actor: Option<String>,
     pub allow_private_http: bool,
     pub request_timeout: Duration,
     pub cache_ttl: Duration,
@@ -203,7 +206,7 @@ pub enum IdentityVerifierError {
     InvalidBounds,
     #[error("failed to construct bounded identity HTTP client")]
     Client,
-    #[error("identity header is not a valid EdDSA JWT")]
+    #[error("identity token is not a valid JWT signed with the expected algorithm")]
     InvalidHeader,
     #[error("identity JWT has no key identifier")]
     MissingKeyId,
@@ -281,19 +284,30 @@ impl IdentityVerifier {
     /// Returns an error when the header, key, signature, temporal claims,
     /// issuer, audience, subject, or actor is invalid.
     pub async fn verify(&self, token: &str) -> Result<IdentityPrincipal, IdentityVerifierError> {
+        let algorithm = if self.settings.actor.is_some() {
+            Algorithm::RS256
+        } else {
+            Algorithm::EdDSA
+        };
         let header = decode_header(token).map_err(|_| IdentityVerifierError::InvalidHeader)?;
-        if header.alg != Algorithm::EdDSA {
+        if header.alg != algorithm {
             return Err(IdentityVerifierError::InvalidHeader);
         }
         let key_id = header.kid.ok_or(IdentityVerifierError::MissingKeyId)?;
         let jwk = self.key_for(&key_id).await?;
-        validate_jwk(&jwk)?;
+        if algorithm == Algorithm::EdDSA {
+            validate_jwk(&jwk)?;
+        } else if jwk.common.public_key_use != Some(PublicKeyUse::Signature) {
+            // Authentik can publish an encryption key in the same key set.
+            return Err(IdentityVerifierError::InvalidJwks);
+        }
         let key = DecodingKey::from_jwk(&jwk).map_err(|_| IdentityVerifierError::InvalidJwks)?;
 
-        let mut validation = Validation::new(Algorithm::EdDSA);
+        let mut validation = Validation::new(algorithm);
         validation.set_issuer(&[self.settings.issuer.as_str()]);
         validation.set_audience(&[self.settings.audience.as_str()]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub", "iat"]);
+        validation.validate_nbf = algorithm == Algorithm::RS256;
         validation.leeway = CLOCK_SKEW_SECONDS.unsigned_abs();
         let claims = decode::<IdentityClaims>(token, &key, &validation)
             .map_err(|_| IdentityVerifierError::InvalidToken)?
@@ -301,6 +315,11 @@ impl IdentityVerifier {
 
         let now = unix_timestamp()?;
         validate_claim_invariants(&claims, now)?;
+        if let Some(actor) = &self.settings.actor
+            && claims.act.sub != *actor
+        {
+            return Err(IdentityVerifierError::InvalidClaims);
+        }
 
         Ok(IdentityPrincipal {
             subject: claims.sub,
@@ -455,6 +474,7 @@ fn validate_jwk(jwk: &Jwk) -> Result<(), IdentityVerifierError> {
 pub struct IngressAuth {
     bearers: Arc<GatewayBearers>,
     verifier: Option<IdentityVerifier>,
+    authentik: Option<IdentityVerifier>,
     allowed_hosts: Arc<[String]>,
     allowed_origins: Arc<[String]>,
 }
@@ -464,12 +484,14 @@ impl IngressAuth {
     pub fn new(
         bearers: Arc<GatewayBearers>,
         verifier: Option<IdentityVerifier>,
+        authentik: Option<IdentityVerifier>,
         allowed_hosts: Vec<String>,
         allowed_origins: Vec<String>,
     ) -> Self {
         Self {
             bearers,
             verifier,
+            authentik,
             allowed_hosts: allowed_hosts.into(),
             allowed_origins: allowed_origins.into(),
         }
@@ -497,11 +519,19 @@ pub async fn require_mcp_authentication(
     let Some(bearer) = bearer_token(request.headers()) else {
         return unauthorized();
     };
-    if !auth.bearers.accepts(bearer.as_bytes()) {
+    let (verifier, identity) = if auth.bearers.accepts(bearer.as_bytes()) {
+        (
+            auth.verifier.as_ref(),
+            single_header(request.headers(), IDENTITY_HEADER),
+        )
+    } else if auth.authentik.is_some() {
+        // Any other bearer must itself be an Authentik token naming the caller.
+        (auth.authentik.as_ref(), Some(bearer))
+    } else {
         return unauthorized();
-    }
-    if let Some(verifier) = &auth.verifier {
-        let Some(identity) = single_header(request.headers(), IDENTITY_HEADER) else {
+    };
+    if let Some(verifier) = verifier {
+        let Some(identity) = identity else {
             return unauthorized();
         };
         let principal = match verifier.verify(identity).await {
@@ -761,6 +791,7 @@ mod tests {
                     .unwrap(),
                 issuer: "https://gateway.example.com".into(),
                 audience: "infisical".into(),
+                actor: None,
                 allow_private_http: true,
                 request_timeout: Duration::from_secs(1),
                 cache_ttl: Duration::from_mins(5),
@@ -810,6 +841,7 @@ mod tests {
                 .unwrap(),
                 issuer: "https://gateway.example.com".into(),
                 audience: "infisical".into(),
+                actor: None,
                 allow_private_http: true,
                 request_timeout: Duration::from_secs(1),
                 cache_ttl: Duration::from_mins(5),
@@ -860,6 +892,7 @@ mod tests {
                 jwks_url: Url::parse(&format!("{}/jwks", server.uri())).unwrap(),
                 issuer: "https://gateway.example".into(),
                 audience: "infisical".into(),
+                actor: None,
                 allow_private_http: false,
                 request_timeout: Duration::from_secs(1),
                 cache_ttl: Duration::from_secs(60),
@@ -924,6 +957,7 @@ mod tests {
             jwks_url: Url::parse(&format!("{}/jwks", server.uri())).unwrap(),
             issuer: "https://gateway.example".into(),
             audience: "infisical".into(),
+            actor: None,
             allow_private_http: false,
             request_timeout: Duration::from_secs(1),
             cache_ttl: Duration::from_secs(60),
@@ -947,6 +981,7 @@ mod tests {
             jwks_url: Url::parse("https://gateway.internal/jwks").unwrap(),
             issuer: "https://gateway.internal".into(),
             audience: "infisical".into(),
+            actor: None,
             allow_private_http: false,
             request_timeout,
             cache_ttl,
@@ -984,6 +1019,7 @@ mod tests {
             jwks_url: Url::parse("https://gateway.internal/jwks").unwrap(),
             issuer: "https://gateway.internal".into(),
             audience: String::new(),
+            actor: None,
             allow_private_http: false,
             request_timeout: Duration::from_secs(3),
             cache_ttl: Duration::from_mins(5),

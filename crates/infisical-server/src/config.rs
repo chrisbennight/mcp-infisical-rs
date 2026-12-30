@@ -32,6 +32,8 @@ pub struct Settings {
     pub max_body_bytes: usize,
     pub bearers: Arc<GatewayBearers>,
     pub identity: Option<IdentityVerifierSettings>,
+    /// Authentik access tokens accepted in place of the bearer and identity token.
+    pub authentik: Option<IdentityVerifierSettings>,
     pub infisical: InfisicalClient,
     pub files: Option<FileSettings>,
 }
@@ -173,6 +175,7 @@ impl Settings {
                 jwks_url,
                 issuer,
                 audience,
+                actor: None,
                 allow_private_http: parse_boolean(
                     "INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP",
                     identity_allow_private_http.as_deref(),
@@ -181,6 +184,11 @@ impl Settings {
                 request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
                 cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
             })
+        } else {
+            None
+        };
+        let authentik = if profile == HttpProfile::Gateway {
+            authentik_from_env()?
         } else {
             None
         };
@@ -219,6 +227,7 @@ impl Settings {
             )?,
             bearers,
             identity,
+            authentik,
             infisical,
             files: file_settings_from_env()?,
         })
@@ -488,6 +497,33 @@ fn parse_file_public_origin(value: &str) -> Result<String, SettingsError> {
     // The origin serialization, not a manual rebuild: it preserves IPv6 brackets and
     // normalizes default ports.
     Ok(parsed.origin().ascii_serialization())
+}
+
+fn authentik_from_env() -> Result<Option<IdentityVerifierSettings>, SettingsError> {
+    const JWKS_URL: &str = "INFISICAL_MCP_AUTHENTIK_JWKS_URL";
+    match (
+        optional("INFISICAL_MCP_AUTHENTIK_ISSUER"),
+        optional(JWKS_URL),
+        optional("INFISICAL_MCP_AUTHENTIK_AUDIENCE"),
+        optional("INFISICAL_MCP_AUTHENTIK_ACTOR"),
+    ) {
+        (None, None, None, None) => Ok(None),
+        (Some(issuer), Some(jwks_url), Some(audience), Some(actor)) => {
+            Ok(Some(IdentityVerifierSettings {
+                jwks_url: parse_url(JWKS_URL, &jwks_url)?,
+                issuer,
+                audience,
+                actor: Some(actor),
+                allow_private_http: false,
+                request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
+                cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
+            }))
+        }
+        _ => Err(SettingsError::Invalid {
+            variable: "INFISICAL_MCP_AUTHENTIK_*",
+            message: "set all of ISSUER, JWKS_URL, AUDIENCE and ACTOR, or none".into(),
+        }),
+    }
 }
 
 const IDENTITY_AUDIENCE_VARIABLE: &str = "INFISICAL_MCP_IDENTITY_AUDIENCE";

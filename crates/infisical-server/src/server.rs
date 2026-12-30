@@ -73,9 +73,15 @@ pub fn build_router(
         .clone()
         .map(IdentityVerifier::new)
         .transpose()?;
+    let authentik = settings
+        .authentik
+        .clone()
+        .map(IdentityVerifier::new)
+        .transpose()?;
     let auth = IngressAuth::new(
         Arc::clone(&settings.bearers),
         verifier,
+        authentik,
         settings.allowed_hosts.clone(),
         settings.allowed_origins.clone(),
     );
@@ -354,15 +360,22 @@ mod tests {
         time::Duration,
     };
 
+    use aws_lc_rs::{
+        encoding::{AsDer, Pkcs8V1Der},
+        rsa::KeySize,
+        signature::{KeyPair, RsaKeyPair},
+    };
     use axum::{
-        Router,
+        Extension, Json, Router,
         body::{Body, to_bytes},
         http::{Request, StatusCode, header},
+        middleware,
+        routing::post,
     };
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
     use infisical_api::{ClientSettings, InfisicalClient, SecretValue};
-    use infisical_mcp::{InfisicalMcp, MCP_INSTRUCTIONS, MCP_SERVER_NAME};
+    use infisical_mcp::{InfisicalMcp, MCP_INSTRUCTIONS, MCP_SERVER_NAME, approval::ApprovalOwner};
     use jsonwebtoken::{
         Algorithm, EncodingKey, Header, encode,
         jwk::{
@@ -384,7 +397,10 @@ mod tests {
     };
 
     use crate::{
-        auth::{GatewayBearers, IdentityVerifierSettings},
+        auth::{
+            GatewayBearers, IdentityVerifier, IdentityVerifierSettings, IngressAuth,
+            require_mcp_authentication,
+        },
         config::Settings,
         server::build_router,
     };
@@ -580,10 +596,12 @@ mod tests {
                     .expect("wiremock URL is valid"),
                 issuer: ISSUER.into(),
                 audience: audience.into(),
+                actor: None,
                 allow_private_http: false,
                 request_timeout: Duration::from_secs(2),
                 cache_ttl: Duration::from_mins(1),
             }),
+            authentik: None,
             infisical: InfisicalClient::new(ClientSettings::new(
                 Url::parse(&jwks_server.uri()).expect("wiremock URL is valid"),
                 "server-test-client".into(),
@@ -1279,6 +1297,107 @@ mod tests {
             );
         }
         assert_eq!(upstream.received_requests().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn authentik_token_identifies_the_caller_and_the_gateway_path_still_works() {
+        let rsa = RsaKeyPair::generate(KeySize::Rsa2048).unwrap();
+        let der: Pkcs8V1Der = rsa.as_der().unwrap();
+        // The PKCS#1 key the encoder expects follows a fixed 26-byte PKCS#8 header.
+        let signing = EncodingKey::from_rsa_der(&der.as_ref()[26..]);
+        let modulus = rsa.public_key().modulus();
+        let gateway_key = test_key();
+        let server = MockServer::start().await;
+        for (route, key) in [
+            ("/jwks", json!(gateway_key.jwk)),
+            (
+                "/authentik",
+                json!({"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "authentik",
+                    "n": URL_SAFE_NO_PAD.encode(modulus.big_endian_without_leading_zero()),
+                    "e": "AQAB"}),
+            ),
+        ] {
+            Mock::given(method("GET"))
+                .and(path(route))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"keys": [key]})))
+                .mount(&server)
+                .await;
+        }
+        let verifier = |route: &str, issuer: &str, actor: Option<&str>| {
+            IdentityVerifier::new(IdentityVerifierSettings {
+                jwks_url: Url::parse(&format!("{}{route}", server.uri())).unwrap(),
+                issuer: issuer.into(),
+                audience: AUDIENCE.into(),
+                actor: actor.map(str::to_owned),
+                allow_private_http: false,
+                request_timeout: Duration::from_secs(2),
+                cache_ttl: Duration::from_mins(1),
+            })
+            .unwrap()
+        };
+        let router = Router::new()
+            .route(
+                "/mcp",
+                post(|Extension(owner): Extension<ApprovalOwner>| async move { Json(owner) }),
+            )
+            .layer(middleware::from_fn_with_state(
+                IngressAuth::new(
+                    Arc::new(GatewayBearers::new(CURRENT.into(), None).unwrap()),
+                    Some(verifier("/jwks", ISSUER, None)),
+                    Some(verifier("/authentik", "https://auth.test/", Some("agw"))),
+                    vec!["localhost".into()],
+                    vec![],
+                ),
+                require_mcp_authentication,
+            ));
+        let send = |bearer: Option<&str>, identity: Option<&str>| {
+            router
+                .clone()
+                .oneshot(raw_mcp_request(&json!({}), bearer, identity))
+        };
+
+        let now = unix_timestamp();
+        let token = |changes: Value| {
+            let mut claims = json!({"iss": "https://auth.test/", "sub": "alice",
+                "aud": [AUDIENCE, "other"], "iat": now, "exp": now + 60,
+                "act": {"sub": "agw", "act": {"sub": "harness"}}});
+            for (name, value) in changes.as_object().unwrap() {
+                claims[name] = value.clone();
+            }
+            let mut header = Header::new(Algorithm::RS256);
+            header.kid = Some("authentik".into());
+            encode(&header, &claims, &signing).unwrap()
+        };
+        let accepted = send(Some(&token(json!({}))), None).await.unwrap();
+        assert_eq!(accepted.status(), StatusCode::OK);
+        assert_eq!(
+            json_body(accepted).await,
+            json!({"issuer": "https://auth.test/", "subject": "alice", "actor": "agw"})
+        );
+        for wrong in [
+            json!({"iss": "https://other.test/"}),
+            json!({"aud": "other"}),
+            json!({"act": {"sub": "other", "act": {"sub": "agw"}}}),
+            json!({"act": null}),
+            json!({"iat": now - 120, "exp": now - 60}),
+            json!({"nbf": now + 120, "exp": now + 180}),
+        ] {
+            let refused = send(Some(&token(wrong.clone())), None).await.unwrap();
+            assert_eq!(refused.status(), StatusCode::UNAUTHORIZED, "{wrong}");
+        }
+
+        let identity = sign_identity(&gateway_key, AUDIENCE, now, now + 60);
+        let gateway = send(Some(CURRENT), Some(&identity)).await.unwrap();
+        assert_eq!(gateway.status(), StatusCode::OK);
+        assert_eq!(json_body(gateway).await["subject"], "user-123");
+        for (bearer, identity) in [
+            (None, None),
+            (Some(CURRENT), None),
+            (Some(identity.as_str()), None),
+        ] {
+            let refused = send(bearer, identity).await.unwrap();
+            assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+        }
     }
 
     #[tokio::test]
