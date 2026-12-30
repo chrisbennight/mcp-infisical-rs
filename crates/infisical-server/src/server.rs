@@ -1380,6 +1380,7 @@ mod tests {
             json!({"act": {"sub": "other", "act": {"sub": "agw"}}}),
             json!({"act": null}),
             json!({"iat": now - 120, "exp": now - 60}),
+            json!({"nbf": now + 120, "exp": now + 180}),
         ] {
             let refused = send(Some(&token(wrong.clone())), None).await.unwrap();
             assert_eq!(refused.status(), StatusCode::UNAUTHORIZED, "{wrong}");

@@ -297,6 +297,9 @@ impl IdentityVerifier {
         let jwk = self.key_for(&key_id).await?;
         if algorithm == Algorithm::EdDSA {
             validate_jwk(&jwk)?;
+        } else if jwk.common.public_key_use != Some(PublicKeyUse::Signature) {
+            // Authentik can publish an encryption key in the same key set.
+            return Err(IdentityVerifierError::InvalidJwks);
         }
         let key = DecodingKey::from_jwk(&jwk).map_err(|_| IdentityVerifierError::InvalidJwks)?;
 
@@ -304,6 +307,7 @@ impl IdentityVerifier {
         validation.set_issuer(&[self.settings.issuer.as_str()]);
         validation.set_audience(&[self.settings.audience.as_str()]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub", "iat"]);
+        validation.validate_nbf = algorithm == Algorithm::RS256;
         validation.leeway = CLOCK_SKEW_SECONDS.unsigned_abs();
         let claims = decode::<IdentityClaims>(token, &key, &validation)
             .map_err(|_| IdentityVerifierError::InvalidToken)?
