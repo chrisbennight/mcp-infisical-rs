@@ -9,7 +9,7 @@ pub(crate) const REVIEWED_ALIASES: &[(&str, &str)] = &[
         "dynamicSecretLeases.create",
         "create temporary database credentials",
     ),
-    ("secrets.metadata.list", "list secret names without values"),
+    ("secrets.metadata.list", "names without"),
     ("secrets.reveal", "read show reveal secret value password"),
     ("sshCertificates.sign", "sign ssh certificate public key"),
     ("kms.encrypt", "encrypt data"),

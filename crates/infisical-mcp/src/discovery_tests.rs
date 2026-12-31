@@ -98,6 +98,11 @@ fn intent_search_finds_reviewed_workflows_and_keeps_exact_executors() {
     }
     assert_eq!(hits, [cases.len(); 2], "response bytes {bytes:?}");
     assert!(bytes[0] < bytes[1], "response bytes {bytes:?}");
+    let short = list(json!({"query":"secret value","namePrefix":"secrets.","limit":1}));
+    assert_eq!(
+        short.structured_content.unwrap()["operations"][0]["name"],
+        "secrets.reveal"
+    );
     for (query, excluded) in [
         ("list secret names", "secrets.reveal"),
         ("show secret value", "secrets.delete"),
