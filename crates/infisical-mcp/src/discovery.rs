@@ -3,13 +3,13 @@
 pub(crate) const REVIEWED_ALIASES: &[(&str, &str)] = &[
     (
         "secretRotations.sql.rotate",
-        "rotate database password credentials",
+        "rotate database password credential credentials",
     ),
     (
         "dynamicSecretLeases.create",
-        "create temporary database credentials",
+        "create temporary database credential credentials",
     ),
-    ("secrets.metadata.list", "names without"),
+    ("secrets.metadata.list", "name names without"),
     ("secrets.reveal", "read show reveal secret value password"),
     ("sshCertificates.sign", "sign ssh certificate public key"),
     ("kms.encrypt", "encrypt data"),
@@ -77,7 +77,11 @@ impl SearchText {
                 30
             } else if self.name.contains(term) {
                 20
-            } else if self.aliases.contains(term) {
+            } else if self
+                .aliases
+                .split_ascii_whitespace()
+                .any(|word| word == term)
+            {
                 10
             } else if self.description.contains(term) {
                 1

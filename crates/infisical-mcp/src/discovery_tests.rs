@@ -107,6 +107,7 @@ fn intent_search_finds_reviewed_workflows_and_keeps_exact_executors() {
         ("list secret names", "secrets.reveal"),
         ("show secret value", "secrets.delete"),
         ("list secrets without values", "secrets.reveal"),
+        ("list secrets with values", "secrets.metadata.list"),
     ] {
         let value = list(json!({"query":query, "limit":usize::MAX}))
             .structured_content
