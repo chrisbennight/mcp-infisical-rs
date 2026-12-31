@@ -46,7 +46,9 @@ A client sees ten tools. Five provide local discovery: `server_info`,
 `types_describe`. The local `approval_session` control reports remaining human
 permission or closes it without contacting Infisical. Four executors serve the operation tiers:
 `infisical_read`, `infisical_readAudited`, `infisical_write`, and
-`infisical_destroy`.
+`infisical_destroy`. When `INFISICAL_MCP_FILE_UPLOAD_URL` is set, an eleventh
+tool, `prepare_upload`, is listed; see
+[client uploads](http-configuration.md#client-uploads).
 
 Publishing every operation separately is what the executors replace. Each
 operation carries a typed input and output schema, and the whole set is charged
@@ -1418,8 +1420,8 @@ The write direction mirrors this. `secrets.create` and `secrets.update` take
 exactly one of `secretValue` (inline, unchanged) and `secretValueFile`.
 `certificates.import` takes `certificateFile` plus optional `privateKeyFile` and
 `certificateChainFile`; it has no inline material fields. Each file field is an
-opaque reference uploaded out-of-band through `files/authorizeUpload`, resolved
-single-use and never echoed. On a deployment without the plane, these fields
+opaque reference uploaded out-of-band through `files/authorizeUpload` or
+`prepare_upload`, resolved single-use and never echoed. On a deployment without the plane, these fields
 are refused before an upstream call. Other secret-bearing write inputs remain
 inline-only.
 

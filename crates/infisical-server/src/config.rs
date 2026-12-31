@@ -43,6 +43,8 @@ pub struct Settings {
 pub struct FileSettings {
     /// Scheme and authority only, normalized; descriptors are built from it verbatim.
     pub public_origin: String,
+    /// HTTPS origin clients upload to directly; enables the `prepare_upload` tool.
+    pub client_upload_origin: Option<String>,
     pub ttl: Duration,
     pub max_staged: usize,
     pub max_staged_bytes: usize,
@@ -435,11 +437,22 @@ where
 }
 
 fn file_settings_from_env() -> Result<Option<FileSettings>, SettingsError> {
+    const UPLOAD_VARIABLE: &str = "INFISICAL_MCP_FILE_UPLOAD_URL";
+    let upload = optional(UPLOAD_VARIABLE);
     let Some(raw) = optional("INFISICAL_MCP_FILE_PUBLIC_URL") else {
+        if upload.is_some() {
+            return Err(SettingsError::Invalid {
+                variable: UPLOAD_VARIABLE,
+                message: "requires INFISICAL_MCP_FILE_PUBLIC_URL".to_owned(),
+            });
+        }
         return Ok(None);
     };
     Ok(Some(FileSettings {
-        public_origin: parse_file_public_origin(&raw)?,
+        public_origin: parse_file_origin("INFISICAL_MCP_FILE_PUBLIC_URL", &raw)?,
+        client_upload_origin: upload
+            .map(|raw| parse_client_upload_origin(UPLOAD_VARIABLE, &raw))
+            .transpose()?,
         ttl: Duration::from_secs(parse_number(
             "INFISICAL_MCP_FILE_TTL_SECONDS",
             DEFAULT_FILE_TTL_SECONDS,
@@ -465,6 +478,21 @@ fn file_settings_from_env() -> Result<Option<FileSettings>, SettingsError> {
     }))
 }
 
+/// The origin clients upload to. The secret crosses the client's network, so it must be HTTPS.
+fn parse_client_upload_origin(
+    variable: &'static str,
+    value: &str,
+) -> Result<String, SettingsError> {
+    let origin = parse_file_origin(variable, value)?;
+    if !origin.starts_with("https://") {
+        return Err(SettingsError::Invalid {
+            variable,
+            message: "scheme must be https".to_owned(),
+        });
+    }
+    Ok(origin)
+}
+
 /// The origin a file-transfer descriptor names, so the gateway can dial it.
 ///
 /// Parsed rather than pattern-matched, and rebuilt from the parse so descriptors are
@@ -472,13 +500,12 @@ fn file_settings_from_env() -> Result<Option<FileSettings>, SettingsError> {
 /// refused by the gateway on every transfer, so failing at startup is strictly better.
 /// Plain `http` is accepted because the gateway admits a cleartext transfer only on the
 /// pinned private segment it already reaches this server's `/mcp` endpoint over.
-fn parse_file_public_origin(value: &str) -> Result<String, SettingsError> {
-    const VARIABLE: &str = "INFISICAL_MCP_FILE_PUBLIC_URL";
+fn parse_file_origin(variable: &'static str, value: &str) -> Result<String, SettingsError> {
     let invalid = |message: &str| SettingsError::Invalid {
-        variable: VARIABLE,
+        variable,
         message: message.to_owned(),
     };
-    let parsed = parse_url(VARIABLE, value)?;
+    let parsed = parse_url(variable, value)?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(invalid("scheme must be http or https"));
     }
@@ -629,8 +656,8 @@ fn parse_csv(value: &str) -> impl Iterator<Item = &str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        parse_allowed_hosts, parse_allowed_origins, parse_boolean, parse_file_public_origin,
-        parse_identity_audience,
+        parse_allowed_hosts, parse_allowed_origins, parse_boolean, parse_client_upload_origin,
+        parse_file_origin, parse_identity_audience,
     };
 
     #[test]
@@ -664,16 +691,37 @@ mod tests {
     #[test]
     fn file_public_origins_are_normalized_including_ipv6_brackets() {
         assert_eq!(
-            parse_file_public_origin("http://infisical-mcp:8000").unwrap(),
+            parse_file_origin("INFISICAL_MCP_FILE_PUBLIC_URL", "http://infisical-mcp:8000")
+                .unwrap(),
             "http://infisical-mcp:8000"
         );
         assert_eq!(
-            parse_file_public_origin("http://[::1]:8000/").unwrap(),
+            parse_file_origin("INFISICAL_MCP_FILE_PUBLIC_URL", "http://[::1]:8000/").unwrap(),
             "http://[::1]:8000"
         );
-        assert!(parse_file_public_origin("http://user:pw@infisical-mcp:8000").is_err());
-        assert!(parse_file_public_origin("http://infisical-mcp:8000/files").is_err());
-        assert!(parse_file_public_origin("ftp://infisical-mcp").is_err());
+        assert!(
+            parse_file_origin(
+                "INFISICAL_MCP_FILE_PUBLIC_URL",
+                "http://user:pw@infisical-mcp:8000"
+            )
+            .is_err()
+        );
+        assert!(
+            parse_file_origin(
+                "INFISICAL_MCP_FILE_PUBLIC_URL",
+                "http://infisical-mcp:8000/files"
+            )
+            .is_err()
+        );
+        assert!(parse_file_origin("INFISICAL_MCP_FILE_PUBLIC_URL", "ftp://infisical-mcp").is_err());
+        assert!(
+            parse_client_upload_origin("INFISICAL_MCP_FILE_UPLOAD_URL", "https://files.test")
+                .is_ok()
+        );
+        assert!(
+            parse_client_upload_origin("INFISICAL_MCP_FILE_UPLOAD_URL", "http://files.test")
+                .is_err()
+        );
     }
 
     #[test]

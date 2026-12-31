@@ -99,6 +99,7 @@ pub fn build_router(
         SecretFilePlane::new_with_upload_ttl(
             FileConfig {
                 public_origin: file_settings.public_origin.clone(),
+                client_upload_origin: file_settings.client_upload_origin.clone(),
                 ttl: file_settings.ttl,
                 max_staged: file_settings.max_staged,
                 max_staged_bytes: file_settings.max_staged_bytes,
@@ -511,6 +512,7 @@ mod tests {
             Duration::ZERO,
             Some(crate::config::FileSettings {
                 public_origin: "http://localhost:8000".into(),
+                client_upload_origin: None,
                 ttl: Duration::from_mins(1),
                 max_staged: 4,
                 max_staged_bytes: 4 * infisical_mcp::files::MAX_ENVELOPE_BYTES,

@@ -166,6 +166,29 @@ minted it, so run a single replica or pin download routing to the staging instan
 that implements this extension; ordinary MCP clients cannot resolve these
 references.
 
+### Client uploads
+
+Clients behind a gateway that does not implement `files/authorizeUpload` can
+upload directly. Set `INFISICAL_MCP_FILE_UPLOAD_URL` to an HTTPS origin the
+client can reach, and route only `PUT /files/upload/{id}` from that origin to
+this server. `INFISICAL_MCP_FILE_PUBLIC_URL` must also be set. The server then
+lists `prepare_upload`, which takes no arguments and returns a `file` reference
+along with the `upload` URL, method, and headers:
+
+1. Call `prepare_upload`.
+2. Send the exact file bytes to `upload.url` with `upload.headers` (for example,
+   with `curl -T`). The server responds with 204.
+3. Pass `file` as `secretValueFile` or as a `certificates.import` file.
+
+These uploads use the same memory, limits, expiry, and single-use behavior as
+gateway uploads. When human approval is enabled, only the caller who prepared
+the upload can use its reference. The upload header is a single-use credential;
+keep it out of logs.
+
+`INFISICAL_MCP_FILE_PUBLIC_URL` also makes secret results default to file
+references. A client that cannot download them must pass
+`delivery: "inlineValue"`.
+
 ### Transfer lifetime and uncertain receipt
 
 Before an operation that can issue a credential once, inspect

@@ -9415,6 +9415,31 @@ pub(crate) fn catalog() -> ListToolsResult {
     }
 }
 
+const PREPARE_UPLOAD_TOOL: &str = "prepare_upload";
+
+/// Listed only when the operator configured an origin clients can upload to.
+pub(crate) fn prepare_upload_tool() -> Tool {
+    Tool::new(
+        PREPARE_UPLOAD_TOOL,
+        "Upload a secret value from a file without placing it in context. Send the exact bytes \
+         to upload.url using upload.method and upload.headers, then pass file as secretValueFile \
+         to secrets.create or secrets.update, or as a certificates.import file. One use; \
+         UTF-8 text up to 64 KiB.",
+        Arc::new(schema_object::<EmptyInput>()),
+    )
+    .with_title("Prepare upload")
+    .with_raw_output_schema(Arc::new(
+        schema_object::<crate::files::AuthorizeUploadResult>(),
+    ))
+    .with_annotations(
+        ToolAnnotations::with_title("Prepare upload")
+            .read_only(false)
+            .destructive(false)
+            .idempotent(false)
+            .open_world(false),
+    )
+}
+
 /// Look up the tier an operation was declared at.
 ///
 /// Returns `None` for a name this build does not serve, so a caller must
@@ -11674,6 +11699,18 @@ pub(crate) async fn dispatch_with_approval(
     approval: Option<&crate::approval::ApprovalContext<'_>>,
     mut params: CallToolRequestParams,
 ) -> Result<CallToolResult, McpError> {
+    if params.name == PREPARE_UPLOAD_TOOL
+        && let Some((plane, origin)) =
+            files.and_then(|plane| Some((plane, plane.client_upload_origin()?)))
+    {
+        parse_arguments::<EmptyInput>(&mut params, "prepare_upload takes no arguments")?;
+        return structured(
+            plane
+                .authorize_upload_at(origin, crate::files::AuthorizeUploadParams::default())
+                .map_err(|error| McpError::invalid_params(error.to_string(), None))?,
+        );
+    }
+
     if !is_published_tool(params.name.as_ref()) {
         return Err(McpError::method_not_found::<
             rmcp::model::CallToolRequestMethod,
@@ -26909,6 +26946,7 @@ mod tests {
         let before = server.received_requests().await.unwrap().len();
         let plane = SecretFilePlane::new(crate::files::FileConfig {
             public_origin: "http://localhost:8000".to_owned(),
+            client_upload_origin: None,
             ttl: std::time::Duration::from_mins(1),
             max_staged: 4,
             max_staged_bytes: crate::files::MAX_ENVELOPE_BYTES - 1,
@@ -26936,6 +26974,7 @@ mod tests {
     fn test_plane() -> Arc<SecretFilePlane> {
         SecretFilePlane::new(crate::files::FileConfig {
             public_origin: "http://localhost:8000".to_owned(),
+            client_upload_origin: None,
             ttl: std::time::Duration::from_mins(1),
             max_staged: 4,
             max_staged_bytes: 4 * crate::files::MAX_ENVELOPE_BYTES,

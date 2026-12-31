@@ -165,7 +165,15 @@ impl ServerHandler for InfisicalMcp {
         _params: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> impl std::future::Future<Output = Result<ListToolsResult, McpError>> + Send {
-        std::future::ready(Ok(Self::list_tools_payload()))
+        let mut payload = Self::list_tools_payload();
+        if self
+            .files
+            .as_ref()
+            .is_some_and(|plane| plane.client_upload_origin().is_some())
+        {
+            payload.tools.push(tools::prepare_upload_tool());
+        }
+        std::future::ready(Ok(payload))
     }
 
     async fn call_tool(

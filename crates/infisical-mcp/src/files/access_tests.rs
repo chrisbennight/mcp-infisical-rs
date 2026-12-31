@@ -15,6 +15,7 @@ fn plane() -> Arc<SecretFilePlane> {
     SecretFilePlane::new_with_upload_ttl(
         FileConfig {
             public_origin: "http://localhost".into(),
+            client_upload_origin: None,
             ttl: Duration::from_secs(1),
             max_staged: 4,
             max_staged_bytes: MAX_ENVELOPE_BYTES * 4,

@@ -215,46 +215,57 @@ pub struct AuthorizeUploadParams {
 }
 
 /// A SEP-2631 digest: SHA-256 only, base64url without padding.
-#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, JsonSchema)]
 pub struct UploadDigest {
+    /// Digest algorithm.
     pub algorithm: String,
+    /// Digest value.
     pub value: String,
 }
 
 /// The file metadata an upload authorization echoes, exactly as declared: an
 /// intermediary refuses a result that alters the metadata it just sent.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EchoedFileValue {
+    /// Single-use reference to pass to the operation that consumes the upload.
     pub uri: String,
+    /// Declared file name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Declared media type.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mime_type: Option<String>,
+    /// Declared size in bytes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+    /// Declared digest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub digest: Option<UploadDigest>,
 }
 
 /// Wire shape of one `files/authorizeUpload` result.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct AuthorizeUploadResult {
+    /// Reference to the uploaded value.
     pub file: EchoedFileValue,
+    /// Request that sends the bytes.
     pub upload: TransferDescriptor,
 }
 
-/// Where and how the intermediary fetches the staged envelope.
-#[derive(Debug, Serialize)]
+/// Where and how the file bytes move.
+#[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferDescriptor {
     /// The scheme the URL actually uses. An intermediary that admits plaintext at all
     /// requires the two to agree, so a transfer cannot run in the clear under a
     /// descriptor claiming TLS.
     pub transport: &'static str,
+    /// HTTP method.
     pub method: &'static str,
+    /// Single-use URL.
     pub url: String,
-    /// Carries the transfer credential, the only authority on the download route.
+    /// Carries the transfer credential, the only authority on the transfer route.
     pub headers: HashMap<String, String>,
 }
 
@@ -283,6 +294,8 @@ pub struct FileConfig {
     /// Origin the intermediary will dial, scheme and authority only, validated by the
     /// server's configuration layer before it reaches this type.
     pub public_origin: String,
+    /// Origin clients dial to upload directly; enables the `prepare_upload` tool.
+    pub client_upload_origin: Option<String>,
     pub ttl: Duration,
     pub max_staged: usize,
     pub max_staged_bytes: usize,
@@ -653,8 +666,8 @@ impl SecretFilePlane {
 
     /// The transport a descriptor declares, taken from the validated origin. Anything
     /// that is not `https` is `http` by elimination.
-    fn transport(&self) -> &'static str {
-        if self.config.public_origin.starts_with("https://") {
+    fn transport(origin: &str) -> &'static str {
+        if origin.starts_with("https://") {
             "https"
         } else {
             "http"
@@ -792,7 +805,7 @@ impl SecretFilePlane {
             },
             sensitivity: "secret",
             download: TransferDescriptor {
-                transport: self.transport(),
+                transport: Self::transport(&self.config.public_origin),
                 method: "GET",
                 url: format!(
                     "{}{DOWNLOAD_ROUTE_PREFIX}{download_id}",
@@ -866,6 +879,20 @@ impl SecretFilePlane {
         &self,
         params: AuthorizeUploadParams,
     ) -> Result<AuthorizeUploadResult, FileError> {
+        self.authorize_upload_at(&self.config.public_origin, params)
+    }
+
+    /// The origin clients upload to directly, when the operator configured one.
+    pub(crate) fn client_upload_origin(&self) -> Option<&str> {
+        self.config.client_upload_origin.as_deref()
+    }
+
+    /// [`Self::authorize_upload`] with a descriptor naming `origin`.
+    pub(crate) fn authorize_upload_at(
+        &self,
+        origin: &str,
+        params: AuthorizeUploadParams,
+    ) -> Result<AuthorizeUploadResult, FileError> {
         if let Some(declared) = params.size
             && declared > MAX_UPLOAD_BYTES as u64
         {
@@ -933,12 +960,9 @@ impl SecretFilePlane {
                 digest: params.digest,
             },
             upload: TransferDescriptor {
-                transport: self.transport(),
+                transport: Self::transport(origin),
                 method: "PUT",
-                url: format!(
-                    "{}{UPLOAD_ROUTE_PREFIX}{upload_id}",
-                    self.config.public_origin
-                ),
+                url: format!("{origin}{UPLOAD_ROUTE_PREFIX}{upload_id}"),
                 headers,
             },
         })
@@ -1105,6 +1129,7 @@ mod tests {
     ) -> Arc<SecretFilePlane> {
         SecretFilePlane::new(FileConfig {
             public_origin: "http://infisical-mcp:8000".to_owned(),
+            client_upload_origin: None,
             ttl,
             max_staged,
             max_staged_bytes,
