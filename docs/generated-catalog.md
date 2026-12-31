@@ -4,7 +4,7 @@ Generated from the executable `operation_policy` and `server_capabilities` expor
 Run `python3 scripts/catalog_summary.py --write` to regenerate;
 catalog validation checks this file for drift.
 
-Schema revision: `2026-12-31.2`. Pinned upstream: `0.160.12`.
+Schema revision: `2026-12-31.3`. Pinned upstream: `0.160.12`.
 
 This build serves **252 operations**. The separate capability ledger has
 **174 implemented** and

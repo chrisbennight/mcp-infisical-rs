@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::files::SecretFilePlane;
 
 /// Revision of the discovery schemas; clients must include it in cache keys.
-pub const SCHEMA_REVISION: &str = "2026-12-31.2";
+pub const SCHEMA_REVISION: &str = "2026-12-31.3";
 
 /// gateway: bearer plus identity JWT; standalone: bearer only.
 #[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
@@ -66,22 +66,22 @@ pub(crate) struct RuntimeCapabilities {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct RuntimeLimits {
-    /// HTTP body or stdio message bytes.
+    // HTTP body or stdio message bytes.
     #[serde(skip_serializing_if = "Option::is_none")]
     max_request_bytes: Option<usize>,
-    /// Concurrent HTTP requests.
+    // Concurrent HTTP requests.
     #[serde(skip_serializing_if = "Option::is_none")]
     max_concurrent_requests: Option<usize>,
-    /// HTTP deadline, seconds.
+    // HTTP deadline, seconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     request_timeout_seconds: Option<f64>,
-    /// Upstream bytes before filtering.
+    // Upstream bytes before filtering.
     upstream_response_bytes: usize,
-    /// Upstream concurrency, including login.
+    // Upstream concurrency, including login.
     upstream_max_concurrent_requests: usize,
-    /// Upstream deadline including queueing, seconds.
+    // Upstream deadline including queueing, seconds.
     upstream_request_timeout_seconds: f64,
-    /// MCP bytes including compatibility text.
+    // MCP bytes including compatibility text.
     tool_result_bytes: usize,
 }
 
@@ -90,9 +90,9 @@ struct RuntimeLimits {
 struct DeliveryCapabilities {
     default_secret_delivery: &'static str,
     secret_modes: Vec<&'static str>,
-    /// Whole-result delivery modes.
+    // Whole-result delivery modes.
     result_modes: Vec<&'static str>,
-    /// Typed upload support.
+    // Typed upload support.
     upload_references: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     file_transfer: Option<crate::files::FileCapabilities>,
