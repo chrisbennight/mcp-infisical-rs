@@ -46,9 +46,10 @@ A client sees ten tools. Five provide local discovery: `server_info`,
 `types_describe`. The local `approval_session` control reports remaining human
 permission or closes it without contacting Infisical. Four executors serve the operation tiers:
 `infisical_read`, `infisical_readAudited`, `infisical_write`, and
-`infisical_destroy`. When `INFISICAL_MCP_FILE_UPLOAD_URL` is set, an eleventh
-tool, `prepare_upload`, is listed; see
-[client uploads](http-configuration.md#client-uploads).
+`infisical_destroy`. When `INFISICAL_MCP_FILE_UPLOAD_URL` is set,
+`prepare_upload` and `prepare_download` are also listed; see
+[client uploads](http-configuration.md#client-uploads) and
+[client downloads](http-configuration.md#client-downloads).
 
 Publishing every operation separately is what the executors replace. Each
 operation carries a typed input and output schema, and the whole set is charged

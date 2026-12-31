@@ -170,15 +170,16 @@ when the plane is configured and the call is classified as safely repeatable —
 a refusal whose effect already applied never points at a retry.
 Staged state is instance-local: a reference resolves only on the instance that
 minted it, so run a single replica or pin download routing to the staging instance. Enable the plane only for a client or gateway
-that implements this extension; ordinary MCP clients cannot resolve these
-references.
+that implements this extension, or configure
+[client downloads](#client-downloads); ordinary MCP clients cannot otherwise
+resolve these references.
 
 ### Client uploads
 
 Clients behind a gateway that does not implement `files/authorizeUpload` can
 upload directly. Set `INFISICAL_MCP_FILE_UPLOAD_URL` to an HTTPS origin the
-client can reach, and route only `PUT /files/upload/{id}` from that origin to
-this server. `INFISICAL_MCP_FILE_PUBLIC_URL` must also be set. The server then
+client can reach, and route only `PUT /files/upload/{id}` and
+`GET /files/download/{id}` from that origin to this server. `INFISICAL_MCP_FILE_PUBLIC_URL` must also be set. The server then
 lists `prepare_upload`, which takes no arguments and returns a `file` reference
 along with the `upload` URL, method, and headers:
 
@@ -195,6 +196,24 @@ keep it out of logs.
 `INFISICAL_MCP_FILE_PUBLIC_URL` also makes secret results default to file
 references. A client that cannot download them must pass
 `delivery: "inlineValue"`.
+
+### Client downloads
+
+Setting `INFISICAL_MCP_FILE_UPLOAD_URL` also lists `prepare_download` for
+clients behind a gateway that does not implement `files/authorizeDownload`.
+
+1. Call the operation. The result contains a file reference, such as
+   `secretFile` from `secrets.reveal`.
+2. Pass that object as `file` to `prepare_download`. It returns the `download`
+   URL, method, and headers.
+3. Request the URL with those headers. Save the response to a file readable only
+   by its owner. The response is JSON. `data` holds the result, such as
+   `data.secretValue`.
+
+The file expires `INFISICAL_MCP_FILE_TTL_SECONDS` after the operation. It can be
+downloaded once and is then deleted. When human approval is enabled, only the
+caller who ran the operation can prepare the download. Withdrawing the approval
+stops it. The download header is a single-use credential. Keep it out of logs.
 
 ### Transfer lifetime and uncertain receipt
 
