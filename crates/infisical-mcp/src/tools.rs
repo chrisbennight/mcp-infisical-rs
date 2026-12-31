@@ -3985,7 +3985,8 @@ struct KubernetesAuthAttachInput {
     /// HTTPS Kubernetes API endpoint required in api mode.
     #[schemars(regex(pattern = r"^https://[A-Za-z0-9:./-]+$"), length(max = 2_048))]
     kubernetes_host: Option<String>,
-    /// PEM CA bundle required exactly when TLS verification is enabled.
+    /// PEM CA bundle. In api mode, supply it exactly when TLS verification is enabled.
+    /// In gateway mode, the bundle is optional and stored for future API review.
     #[schemars(length(max = 131_072))]
     ca_cert: Option<String>,
     /// Required in api mode. Verify the Kubernetes API certificate using the supplied CA bundle.

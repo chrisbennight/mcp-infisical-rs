@@ -1348,6 +1348,11 @@ name as the change kind and supply all desired ranges. For example,
 `{"kind":"accessTokenTrustedIps","ranges":["192.0.2.0/24","2001:db8::1"]}`
 replaces the access token list and preserves all other settings.
 
+Infisical returns extra metadata for each address. Very large lists can
+exceed the server's 2 MiB upstream response limit on both writes and reads.
+A write may have succeeded even if its response was too large. Check the
+configuration directly in Infisical before retrying.
+
 Removing Universal Auth requires `confirm: true` and
 is destructive because it revokes the method's credentials and derived tokens.
 Clearing lockouts also requires confirmation because it changes an authentication
