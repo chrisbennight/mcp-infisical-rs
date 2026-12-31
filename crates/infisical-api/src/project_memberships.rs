@@ -9,7 +9,7 @@ use crate::{
     IdentityId, InfisicalClient, MutationOperation, Page, PageRequest, ProjectId, ReadOperation,
     ResourceError,
     client::{ApiVersion, Endpoint, sealed},
-    resources::paginate,
+    resources::paginate_with,
 };
 
 /// Maximum users accepted by one project invitation call.
@@ -818,14 +818,7 @@ impl InfisicalClient {
                 project_id: project_id.clone(),
             })
             .await?;
-        paginate(
-            page,
-            response
-                .memberships
-                .into_iter()
-                .map(ProjectUserMembership::from)
-                .collect(),
-        )
+        paginate_with(page, response.memberships, ProjectUserMembership::from)
     }
 
     /// Get one human-user project membership by exact membership ID.

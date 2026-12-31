@@ -25,7 +25,7 @@ use serde::Serialize;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
-use tower::limit::ConcurrencyLimitLayer;
+use tower::limit::GlobalConcurrencyLimitLayer;
 use tower_http::{timeout::TimeoutLayer, trace::TraceLayer};
 
 use crate::{
@@ -137,7 +137,7 @@ pub fn build_router(
             .with_json_response(true),
     );
 
-    let mcp = Router::new()
+    let mut mcp = Router::new()
         .nest_service("/mcp", service)
         .layer(middleware::from_fn_with_state(
             settings.max_body_bytes,
@@ -146,40 +146,30 @@ pub fn build_router(
         .layer(middleware::from_fn_with_state(
             auth,
             require_mcp_authentication,
-        ))
-        .layer(ConcurrencyLimitLayer::new(settings.max_concurrent_requests))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            settings.request_timeout,
         ));
 
-    let mut app = Router::new().route("/healthz", get(healthz)).merge(mcp);
-    if let Some(approval) = approval {
-        app = app.merge(
-            approval
-                .router()
-                .layer(ConcurrencyLimitLayer::new(settings.max_concurrent_requests))
-                .layer(TimeoutLayer::with_status_code(
-                    StatusCode::REQUEST_TIMEOUT,
-                    settings.request_timeout,
-                )),
-        );
-    }
     if let Some(plane) = files {
-        // The per-transfer credential is the only authority on these routes: the
-        // gateway moves file bytes with descriptor headers alone, not its MCP bearer,
-        // so they sit beside `/mcp` rather than behind its ingress auth. They do carry
-        // the same concurrency and deadline bounds, so a stalled transfer cannot hold
-        // an envelope buffer indefinitely or multiply without limit.
-        app = app.merge(
-            files_router(Arc::clone(&plane))
-                .layer(ConcurrencyLimitLayer::new(settings.max_concurrent_requests))
-                .layer(TimeoutLayer::with_status_code(
-                    StatusCode::REQUEST_TIMEOUT,
-                    settings.request_timeout,
-                )),
-        );
+        // Transfers use their own credentials but share capacity with MCP calls.
+        mcp = mcp.merge(files_router(Arc::clone(&plane)));
         tokio::spawn(run_sweeper(plane, cancellation.child_token()));
+    }
+    // Axum clones a layer for each route. Share one permit pool across those
+    // clones and give the dashboard its own so operators can still revoke access.
+    let bounded = |routes: Router| {
+        routes
+            .layer(GlobalConcurrencyLimitLayer::new(
+                settings.max_concurrent_requests,
+            ))
+            .layer(TimeoutLayer::with_status_code(
+                StatusCode::REQUEST_TIMEOUT,
+                settings.request_timeout,
+            ))
+    };
+    let mut app = Router::new()
+        .route("/healthz", get(healthz))
+        .merge(bounded(mcp));
+    if let Some(approval) = approval {
+        app = app.merge(bounded(approval.router()));
     }
     Ok(app.layer(TraceLayer::new_for_http()))
 }

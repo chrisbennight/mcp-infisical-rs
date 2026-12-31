@@ -14,6 +14,14 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+#[path = "operations_list.rs"]
+mod operations_list;
+#[cfg(test)]
+use operations_list::dispatch_operations_list;
+use operations_list::{
+    OperationsListInput, OperationsListOutput, dispatch_operations_list_for_profile,
+};
+
 #[cfg(test)]
 #[path = "discovery_tests.rs"]
 mod discovery_tests;
@@ -9011,6 +9019,16 @@ fn secret_file_annotation_schema() -> schemars::Schema {
     })
 }
 
+fn validate_secret_source(inline: bool, file: bool) -> Result<(), McpError> {
+    if inline == file {
+        return Err(McpError::invalid_params(
+            "provide exactly one of secretValue and secretValueFile",
+            None,
+        ));
+    }
+    Ok(())
+}
+
 /// Resolve a write-class secret value from exactly one of its two sources.
 ///
 /// The uploaded bytes are consumed single-use and move directly into the redacting
@@ -9021,9 +9039,10 @@ fn resolve_secret_value(
     inline: Option<SecretValue>,
     file: Option<SecretFileInput>,
 ) -> Result<SecretValue, McpError> {
-    match (inline, file) {
-        (Some(value), None) => Ok(value),
-        (None, Some(reference)) => {
+    validate_secret_source(inline.is_some(), file.is_some())?;
+    match file {
+        None => Ok(inline.expect("validated inline secret")),
+        Some(reference) => {
             let Some(plane) = files else {
                 return Err(McpError::invalid_params(
                     "secretValueFile requires the transfer plane, which this deployment does                      not configure; send secretValue instead",
@@ -9038,10 +9057,6 @@ fn resolve_secret_value(
             })?;
             Ok(SecretValue::new(text))
         }
-        _ => Err(McpError::invalid_params(
-            "provide exactly one of secretValue and secretValueFile",
-            None,
-        )),
     }
 }
 
@@ -9078,7 +9093,7 @@ where
     F: FnOnce(T) -> Result<O, McpError>,
 {
     match result {
-        Ok(value) => structured(build(value)?),
+        Ok(value) => operation_payload(build(value)?),
         Err(error) => {
             Ok(crate::execution_error::ExecutionError::from_resource(&error).into_result())
         }
@@ -10830,89 +10845,6 @@ impl ToolTier {
     }
 }
 
-/// Tier an `operations_list` caller can filter by.
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-enum OperationTierFilter {
-    Read,
-    ReadAudited,
-    Write,
-    Destroy,
-}
-
-impl OperationTierFilter {
-    const fn tier(self) -> ToolTier {
-        match self {
-            Self::Read => ToolTier::Read,
-            Self::ReadAudited => ToolTier::ReadAudited,
-            Self::Write => ToolTier::Write,
-            Self::Destroy => ToolTier::Destroy,
-        }
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct OperationsListInput {
-    /// Filter by executor tier.
-    tier: Option<OperationTierFilter>,
-    /// Name prefix, such as secrets.
-    #[schemars(length(max = 64))]
-    name_prefix: Option<String>,
-    /// Search names, descriptions and aliases.
-    #[schemars(length(min = 1, max = 128))]
-    query: Option<String>,
-    /// Offset; retain search filters.
-    #[serde(default)]
-    #[schemars(range(max = 10_000))]
-    offset: usize,
-    /// Maximum records.
-    #[serde(default = "default_discovery_limit")]
-    #[schemars(range(min = 1))]
-    limit: usize,
-    /// Return full descriptions.
-    #[serde(default)]
-    full_descriptions: bool,
-    /// Include each argument schema.
-    #[serde(default)]
-    include_input_schema: bool,
-}
-
-const fn default_discovery_limit() -> usize {
-    10
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct OperationSummary {
-    /// Operation name.
-    name: String,
-    /// Serving executor.
-    executor: &'static str,
-    /// Operation tier.
-    tier: &'static str,
-    /// Purpose.
-    description: String,
-    /// Optional argument schema.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<SchemaDocument>")]
-    input_schema: Option<Value>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct OperationsListOutput {
-    /// Matches ranked by relevance, then name.
-    operations: Vec<OperationSummary>,
-    /// Total enabled operations.
-    total: usize,
-    /// Total matches.
-    matched: usize,
-    /// Next offset, if more matches exist.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    next_offset: Option<usize>,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OperationsDescribeInput {
@@ -11011,6 +10943,7 @@ enum ResultDeliveryMode {
 
 /// Static operation facts with independently lazy Rust-derived schemas.
 struct OperationDefinition {
+    search: crate::discovery::SearchText,
     approval_validator: OnceLock<jsonschema::Validator>,
     name: &'static str,
     description: &'static str,
@@ -11283,6 +11216,7 @@ where
     Output: JsonSchema,
 {
     OperationDefinition {
+        search: crate::discovery::SearchText::new(name, description),
         approval_validator: OnceLock::new(),
         name,
         description,
@@ -11882,7 +11816,7 @@ async fn dispatch_executor(
                 None,
             ));
         }
-        let scope = approval_scope(definition.name, &effective["arguments"])?;
+        let scope = validate_approval_request(definition.name, &effective["arguments"])?;
         let permit = match context.service.authorize(
             &context.owner,
             definition.name,
@@ -11933,17 +11867,9 @@ async fn dispatch_executor(
 
         // The published dispatch boundary sizes the final result once, after any
         // requested file delivery has replaced the payload with its reference.
-        let result = match dispatch_tool(&client, files, params).await {
+        let result = match dispatch_operation(&client, files, &mut params, result_slot).await {
             Ok(result) => result,
             Err(error) => crate::execution_error::ExecutionError::from_handler(error).into_result(),
-        };
-        let result = match result_slot {
-            Some(slot) => {
-                deliver_result_as_file(&operation, slot, result).unwrap_or_else(|error| {
-                    crate::execution_error::ExecutionError::from_handler(error).into_result()
-                })
-            }
-            None => result,
         };
         Ok(crate::execution_error::name_error(&operation, result))
     };
@@ -11955,17 +11881,53 @@ async fn dispatch_executor(
     .await
 }
 
-fn approval_scope(
+fn validate_approval_request(
     operation: &str,
     arguments: &Value,
 ) -> Result<Option<crate::approval::ProjectEnvironment>, McpError> {
-    // These adapters correspond to the exact namespace each typed handler consumes.
+    // These top-level confirmations always require true, including for
+    // operations such as lease revocation that do not have delete in the name.
+    for field in ["confirm", "confirmDelete"] {
+        if arguments[field] == false {
+            return Err(McpError::invalid_params(
+                format!("{field} must be true to request this operation"),
+                None,
+            ));
+        }
+    }
+    // Only these two deletion inputs have conditional cleanup. Their typed
+    // validators consume identifiers and options without reading any secrets.
+    let invalid_cleanup = |_| {
+        McpError::invalid_params(
+            "Check the deletion options against the operation schema",
+            None,
+        )
+    };
+    match operation {
+        GITHUB_SECRET_SYNC_DELETE_TOOL => {
+            GitHubSecretSyncDeleteInput::deserialize(arguments)
+                .map_err(invalid_cleanup)?
+                .into_parts()?;
+        }
+        SQL_SECRET_ROTATION_DELETE_TOOL => {
+            SqlSecretRotationDeleteInput::deserialize(arguments)
+                .map_err(invalid_cleanup)?
+                .into_parts()?;
+        }
+        _ => {}
+    }
     // Imports and mixed-environment batches cannot grant a single namespace scope.
     let coordinates = match operation {
         SECRET_METADATA_LIST_TOOL | FOLDERS_LIST_TOOL => arguments,
         FOLDERS_CREATE_TOOL => &arguments["parent"],
         FOLDERS_UPDATE_TOOL | FOLDERS_DELETE_TOOL => &arguments["target"]["parent"],
-        SECRET_REVEAL_TOOL | SECRET_CREATE_TOOL | SECRET_UPDATE_TOOL | SECRET_DELETE_TOOL => {
+        SECRET_REVEAL_TOOL | SECRET_DELETE_TOOL => &arguments["target"],
+        SECRET_CREATE_TOOL | SECRET_UPDATE_TOOL => {
+            // Match the typed optional fields without copying values or consuming an upload.
+            validate_secret_source(
+                !arguments["secretValue"].is_null(),
+                !arguments["secretValueFile"].is_null(),
+            )?;
             &arguments["target"]
         }
         SECRET_BATCH_CREATE_TOOL | SECRET_BATCH_UPDATE_TOOL | SECRET_BATCH_DELETE_TOOL => {
@@ -12062,6 +12024,7 @@ fn take_payload_wiping_text(result: &mut CallToolResult) -> Option<Value> {
     Some(payload)
 }
 
+#[cfg(test)]
 pub(crate) async fn dispatch_tool(
     client: &InfisicalClient,
     files: Option<&SecretFilePlane>,
@@ -12087,10 +12050,29 @@ async fn dispatch_tool_with_approval(
             OperationProfile::Full,
         );
     }
-    if is_dynamic_secret_tool(params.name.as_ref()) {
-        return dispatch_dynamic_secret_workflow(client, files, &mut params).await;
+    dispatch_operation(client, files, &mut params, None).await
+}
+
+async fn dispatch_operation(
+    client: &InfisicalClient,
+    files: Option<&SecretFilePlane>,
+    params: &mut CallToolRequestParams,
+    slot: Option<StageSlot<'_>>,
+) -> Result<CallToolResult, McpError> {
+    let mut result = if is_dynamic_secret_tool(params.name.as_ref()) {
+        dispatch_dynamic_secret_workflow(client, files, params).await?
+    } else {
+        dispatch_upstream(client, files, params).await?
+    };
+    if let Some(slot) = slot {
+        return deliver_result_as_file(&params.name, slot, result);
     }
-    dispatch_upstream(client, files, &mut params).await
+    if result.content.is_empty()
+        && let Some(payload) = &result.structured_content
+    {
+        result.content.push(ContentBlock::text(payload.to_string()));
+    }
+    Ok(result)
 }
 
 /// Largest tool result this server places in a caller's context, in bytes.
@@ -12300,101 +12282,6 @@ fn oversized_result_advice(tool: &str) -> OversizedResultAdvice {
     } else {
         OversizedResultAdvice::NoNarrowingParameter
     }
-}
-
-#[cfg(test)]
-fn dispatch_operations_list(
-    params: &mut CallToolRequestParams,
-) -> Result<CallToolResult, McpError> {
-    dispatch_operations_list_for_profile(params, OperationProfile::Full)
-}
-
-fn dispatch_operations_list_for_profile(
-    params: &mut CallToolRequestParams,
-    profile: OperationProfile,
-) -> Result<CallToolResult, McpError> {
-    let input = parse_arguments::<OperationsListInput>(
-        params,
-        "operations_list arguments do not match the declared schema",
-    )?;
-    if input
-        .name_prefix
-        .as_ref()
-        .is_some_and(|prefix| prefix.chars().count() > 64)
-    {
-        return Err(McpError::invalid_params(
-            "namePrefix must contain at most 64 characters",
-            None,
-        ));
-    }
-    if input.limit == 0 || input.offset > 10_000 {
-        return Err(McpError::invalid_params(
-            "limit must be positive; offset must not exceed 10000",
-            None,
-        ));
-    }
-    let terms = input
-        .query
-        .as_deref()
-        .map(crate::discovery::query_terms)
-        .transpose()
-        .map_err(|message| McpError::invalid_params(message, None))?
-        .unwrap_or_default();
-    let described = described_operations();
-    let mut matching: Vec<_> = described
-        .iter()
-        .filter(|operation| profile.allows(operation.policy))
-        .filter(|operation| {
-            input
-                .tier
-                .is_none_or(|filter| operation.tier == filter.tier())
-        })
-        .filter(|operation| {
-            input
-                .name_prefix
-                .as_ref()
-                .is_none_or(|prefix| operation.name.starts_with(prefix))
-        })
-        .filter_map(|operation| {
-            crate::discovery::score(&terms, operation.name, operation.description)
-                .map(|score| (operation, score))
-        })
-        .collect();
-    matching.sort_by(|(left, left_score), (right, right_score)| {
-        right_score
-            .cmp(left_score)
-            .then_with(|| left.name.cmp(right.name))
-    });
-    let matched = matching.len();
-    let operations: Vec<_> = matching
-        .into_iter()
-        .skip(input.offset)
-        .take(input.limit)
-        .map(|(operation, _)| OperationSummary {
-            name: operation.name.to_owned(),
-            executor: operation.tier.executor(),
-            tier: operation.tier.slug(),
-            description: if input.full_descriptions {
-                operation.description.to_owned()
-            } else {
-                crate::discovery::brief(operation.description)
-            },
-            input_schema: input
-                .include_input_schema
-                .then(|| Value::Object(operation.input_schema().as_ref().clone())),
-        })
-        .collect();
-
-    structured(OperationsListOutput {
-        next_offset: (input.offset + operations.len() < matched)
-            .then_some(input.offset + operations.len()),
-        operations,
-        total: described
-            .iter()
-            .filter(|operation| profile.allows(operation.policy))
-            .count(),
-        matched,
-    })
 }
 
 #[cfg(test)]
@@ -16978,17 +16865,27 @@ where
     T: Serialize,
 {
     match result {
-        Ok(output) => structured(output),
+        Ok(output) => operation_payload(output),
         Err(error) => {
             Ok(crate::execution_error::ExecutionError::from_resource(&error).into_result())
         }
     }
 }
 
+fn result_value(output: impl Serialize) -> Result<Value, McpError> {
+    serde_json::to_value(output)
+        .map_err(|_| McpError::internal_error("serialize tool result", None))
+}
+
+/// Defer compatibility text to `dispatch_operation` so a file response renders only its receipt.
+fn operation_payload(output: impl Serialize) -> Result<CallToolResult, McpError> {
+    let mut result = CallToolResult::success(Vec::new());
+    result.structured_content = Some(result_value(output)?);
+    Ok(result)
+}
+
 fn structured<T: Serialize>(output: T) -> Result<CallToolResult, McpError> {
-    let value = serde_json::to_value(output)
-        .map_err(|_| McpError::internal_error("serialize tool result", None))?;
-    Ok(CallToolResult::structured(value))
+    Ok(CallToolResult::structured(result_value(output)?))
 }
 
 pub(crate) fn schema_object<T: JsonSchema>() -> Map<String, Value> {
@@ -27200,9 +27097,14 @@ mod tests {
     #[test]
     fn lost_whole_result_download_keeps_a_value_free_reconciliation_receipt() {
         let plane = test_plane();
-        let result = super::CallToolResult::structured(json!({
+        let result = super::tool_result(Ok(json!({
             "metadata": {"id": "token-1"}, "accessToken": "lost-delivery-canary"
-        }));
+        })))
+        .unwrap();
+        assert!(
+            result.content.is_empty(),
+            "do not render the compatibility copy before delivery"
+        );
         let output = super::deliver_result_as_file(
             "identityTokenAuth.tokens.create",
             plane.reserve().unwrap(),
@@ -27265,6 +27167,10 @@ mod tests {
 
         let structured = result.structured_content.unwrap();
         assert_eq!(structured["operation"], "projects.list");
+        assert_eq!(
+            result.content[0].as_text().unwrap().text,
+            structured.to_string()
+        );
         assert!(
             structured.get("items").is_none(),
             "file delivery returns the wrapper, not the payload"
@@ -27915,44 +27821,48 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn oversized_local_discovery_can_be_narrowed_without_upstream_effects() {
+    async fn schema_discovery_pages_stay_within_budget_without_upstream_effects() {
         let server = MockServer::start().await;
         let client = unused_client(&server);
         let plane = test_plane();
-        let result = dispatch(
-            &client,
-            Some(&plane),
-            request(
-                super::OPERATIONS_LIST_TOOL,
-                &json!({"limit":usize::MAX,"includeInputSchema":true}),
-            ),
-        )
-        .await
-        .unwrap();
-        assert_eq!(result.is_error, Some(true));
-        let error = &result.structured_content.as_ref().unwrap()["error"];
-        assert_eq!(error["category"], "capacity");
-        assert_eq!(error["effect"], "notStarted");
-        assert_eq!(error["recovery"], "correctRequest");
-        let guidance = error["correction"].as_str().unwrap();
-        assert!(guidance.contains("smaller limit"));
-        assert!(!guidance.contains("completed upstream"));
-        assert!(!guidance.contains("resultDelivery"));
-        let narrowed = dispatch(
-            &client,
-            Some(&plane),
-            request(
-                super::OPERATIONS_LIST_TOOL,
-                &json!({"limit":1,"includeInputSchema":true}),
-            ),
-        )
-        .await
-        .unwrap();
-        assert_ne!(narrowed.is_error, Some(true));
-        assert_eq!(
-            narrowed.structured_content.as_ref().unwrap()["nextOffset"],
-            1
-        );
+        let mut seen = Vec::new();
+        loop {
+            let result = dispatch(
+                &client,
+                Some(&plane),
+                request(
+                    super::OPERATIONS_LIST_TOOL,
+                    &json!({"limit":usize::MAX,"includeInputSchema":true,"offset":seen.len()}),
+                ),
+            )
+            .await
+            .unwrap();
+            assert_eq!(result.is_error, Some(false));
+            assert!(serde_json::to_vec(&result).unwrap().len() <= super::MAX_TOOL_RESULT_BYTES);
+            let wire = serde_json::to_value(&result).unwrap();
+            let output = &wire["structuredContent"];
+            assert_eq!(
+                serde_json::from_str::<Value>(wire["content"][0]["text"].as_str().unwrap())
+                    .unwrap(),
+                *output
+            );
+            let rows = output["operations"].as_array().unwrap();
+            assert_ne!(rows.len(), 0);
+            for row in rows {
+                assert!(row["inputSchema"].is_object());
+                seen.push(row["name"].as_str().unwrap().to_owned());
+            }
+            let Some(next) = output.get("nextOffset") else {
+                break;
+            };
+            assert_eq!(next, seen.len());
+        }
+        let mut expected: Vec<_> = super::described_operations()
+            .iter()
+            .map(|op| op.name)
+            .collect();
+        expected.sort_unstable();
+        assert_eq!(seen, expected);
         assert!(server.received_requests().await.unwrap().is_empty());
     }
 

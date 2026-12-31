@@ -7,9 +7,12 @@ fn metadata_lookup_and_search_do_not_construct_schemas() {
     assert!(registry.get("not.a.served.operation").is_none());
     assert_eq!(registry.get("projects.list").unwrap().tier, ToolTier::Read);
     let terms = crate::discovery::query_terms("rotate database password").unwrap();
-    assert!(registry.operations.iter().any(|operation| {
-        crate::discovery::score(&terms, operation.name, operation.description).is_some()
-    }));
+    assert!(
+        registry
+            .operations
+            .iter()
+            .any(|operation| { operation.search.score(&terms).is_some() })
+    );
     assert!(registry.operations.iter().all(|operation| {
         operation.input_schema.get().is_none() && operation.output_schema.get().is_none()
     }));
