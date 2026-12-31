@@ -72,7 +72,7 @@ impl ProjectMembershipRoles {
         Ok(Self(roles))
     }
 
-    fn into_requests(self) -> Vec<RoleRequest> {
+    pub(crate) fn into_requests(self) -> Vec<RoleRequest> {
         self.0
             .into_iter()
             .map(|role| RoleRequest {
@@ -342,7 +342,7 @@ impl From<Vec<ProjectMembershipMutationReceipt>> for ProjectMembershipMutationRe
 /// Wrapped for the same reason as
 /// [`ProjectMembershipMutationReceiptBatch`]: `structuredContent` is an
 /// object, so a bare array cannot be the payload or the schema root.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ProjectMembershipRoleSet {
     /// Roles now attached to the membership, in the order Infisical returned them.
     pub roles: Vec<ProjectMembershipRole>,
@@ -425,7 +425,7 @@ impl From<UserMembershipWire> for ProjectUserMembership {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct RoleRequest {
+pub(crate) struct RoleRequest {
     role: String,
     is_temporary: bool,
 }

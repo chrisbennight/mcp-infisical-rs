@@ -35,6 +35,7 @@ pub(crate) fn pagination(name: &str) -> Option<PaginationKind> {
         | "dynamicSecrets.list"
         | "dynamicSecretLeases.list" => LocalSlice,
         "projectIdentityMemberships.list"
+        | "organizationGroupMemberships.list"
         | "groups.members.list"
         | "groups.projects.list"
         | "identityTokenAuth.tokens.list"

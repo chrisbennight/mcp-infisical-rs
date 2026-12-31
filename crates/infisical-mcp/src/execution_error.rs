@@ -291,6 +291,7 @@ impl ExecutionError {
                 result
             }
             ResourceError::DeletionNotConfirmed
+            | ResourceError::InvalidGroupInput(_)
             | ResourceError::SecretImportDeletionNotConfirmed
             | ResourceError::ProjectDeletionNotConfirmed
             | ResourceError::EnvironmentDeletionNotConfirmed

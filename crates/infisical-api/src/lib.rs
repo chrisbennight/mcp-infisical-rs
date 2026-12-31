@@ -102,8 +102,9 @@ pub use folders::{
     FolderUpdate, MAX_FOLDER_BATCH_SIZE,
 };
 pub use groups::{
-    Group, GroupIdentity, GroupMember, GroupMemberTypeFilter, GroupProject, GroupProjectFilter,
-    GroupReference, GroupUser, ProjectGroupMembership,
+    Group, GroupChanges, GroupIdentity, GroupIdentityReceipt, GroupMember, GroupMemberChange,
+    GroupMemberTypeFilter, GroupProject, GroupProjectFilter, GroupReference, GroupUser,
+    OrganizationGroupMembership, ProjectGroupMembership, ProjectGroupRemoval,
 };
 pub use identities::{
     IdentityChange, IdentityCreation, MachineIdentity, MachineIdentityPage, OrganizationRole,

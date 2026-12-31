@@ -1229,30 +1229,30 @@
     "groups/add-group-machine-identity.mdx": "POST /api/v1/groups/{id}/machine-identities/{machineIdentityId}",
     "groups/add-group-user.mdx": "POST /api/v1/groups/{id}/users/{username}"
    },
-   "id": "groups-add-members-edition-gated",
+   "id": "groups-add-members-implemented",
    "mcpFamily": "groups",
-   "reason": "Group membership mutation depends on the plan-gated complete group lifecycle.",
-   "status": "edition_gated"
+   "reason": "Typed group and member changes use the authenticated organization.",
+   "status": "implemented"
   },
   {
    "capability": "groups.admin",
    "endpoints": {
     "groups/create.mdx": "POST /api/v1/groups"
    },
-   "id": "groups-create-edition-gated",
+   "id": "groups-create-implemented",
    "mcpFamily": "groups",
-   "reason": "Group lifecycle administration is plan-gated and is not exposed as a partial mutation surface.",
-   "status": "edition_gated"
+   "reason": "Typed group and member changes use the authenticated organization.",
+   "status": "implemented"
   },
   {
    "capability": "groups.admin",
    "endpoints": {
     "groups/delete.mdx": "DELETE /api/v1/groups/{id}"
    },
-   "id": "groups-delete-edition-gated",
+   "id": "groups-delete-implemented",
    "mcpFamily": "groups",
-   "reason": "Group lifecycle administration is plan-gated and is not exposed as a partial mutation surface.",
-   "status": "edition_gated"
+   "reason": "Typed group and member changes use the authenticated organization.",
+   "status": "implemented"
   },
   {
    "capability": "groups.read",
@@ -1273,20 +1273,20 @@
     "groups/remove-group-machine-identity.mdx": "DELETE /api/v1/groups/{id}/machine-identities/{machineIdentityId}",
     "groups/remove-group-user.mdx": "DELETE /api/v1/groups/{id}/users/{username}"
    },
-   "id": "groups-remove-members-edition-gated",
+   "id": "groups-remove-members-implemented",
    "mcpFamily": "groups",
-   "reason": "Group membership mutation depends on the plan-gated complete group lifecycle.",
-   "status": "edition_gated"
+   "reason": "Typed group and member changes use the authenticated organization.",
+   "status": "implemented"
   },
   {
    "capability": "groups.admin",
    "endpoints": {
     "groups/update.mdx": "PATCH /api/v1/groups/{id}"
    },
-   "id": "groups-update-edition-gated",
+   "id": "groups-update-implemented",
    "mcpFamily": "groups",
-   "reason": "Group lifecycle administration is plan-gated and is not exposed as a partial mutation surface.",
-   "status": "edition_gated"
+   "reason": "Typed group and member changes use the authenticated organization.",
+   "status": "implemented"
   },
   {
    "capability": "identities.create",
@@ -1726,28 +1726,37 @@
    "status": "intentionally_omitted"
   },
   {
-   "capability": "organizations.read",
+   "capability": "organizationGroupMemberships.availableGroups.read",
    "endpoints": {
     "organization-available-groups/list.mdx": "GET /api/v1/organization/available-groups"
    },
-   "id": "organization-available-groups-omitted",
+   "id": "organization-available-groups-deferred",
    "mcpFamily": "organizations.groups",
-   "reason": "The pinned organization-scoped route requires a user JWT and is not reachable through Universal Auth.",
-   "status": "intentionally_omitted"
+   "reason": "The route accepts machine identities. Discovery of parent groups available for linking to a sub-organization remains unimplemented.",
+   "status": "deferred"
+  },
+  {
+   "capability": "organizationGroupMemberships.read",
+   "endpoints": {
+    "organization-group-memberships/get-by-id.mdx": "GET /api/v1/organizations/memberships/groups/{groupId}",
+    "organization-group-memberships/list.mdx": "GET /api/v1/organizations/memberships/groups"
+   },
+   "id": "organization-group-memberships-read-implemented",
+   "mcpFamily": "organizationGroupMemberships",
+   "reason": "List and get accept the authenticated machine identity.",
+   "status": "implemented"
   },
   {
    "capability": "organizationGroupMemberships.admin",
    "endpoints": {
     "organization-group-memberships/create.mdx": "POST /api/v1/organizations/memberships/groups/{groupId}",
     "organization-group-memberships/delete.mdx": "DELETE /api/v1/organizations/memberships/groups/{groupId}",
-    "organization-group-memberships/get-by-id.mdx": "GET /api/v1/organizations/memberships/groups/{groupId}",
-    "organization-group-memberships/list.mdx": "GET /api/v1/organizations/memberships/groups",
     "organization-group-memberships/update.mdx": "PATCH /api/v1/organizations/memberships/groups/{groupId}"
    },
-   "id": "organization-group-memberships-edition-gated",
+   "id": "organization-group-memberships-write-omitted",
    "mcpFamily": "organizationGroupMemberships",
-   "reason": "Organization group membership depends on the plan-gated group lifecycle and is not exposed partially.",
-   "status": "edition_gated"
+   "reason": "Creating, replacing and deleting organization group memberships require a user JWT.",
+   "status": "intentionally_omitted"
   },
   {
    "capability": "organizationSso.admin",
@@ -1996,20 +2005,20 @@
    "endpoints": {
     "project-group-memberships/create.mdx": "POST /api/v1/projects/{projectId}/memberships/groups/{groupId}"
    },
-   "id": "project-group-memberships-create-edition-gated",
+   "id": "project-group-memberships-create-implemented",
    "mcpFamily": "projectGroupMemberships",
-   "reason": "Project group-membership mutation depends on plan-gated group lifecycle and temporary scheduling.",
-   "status": "edition_gated"
+   "reason": "Project group assignments use permanent role slugs and explicit project and group IDs.",
+   "status": "implemented"
   },
   {
    "capability": "projectGroupMemberships.admin",
    "endpoints": {
     "project-group-memberships/delete.mdx": "DELETE /api/v1/projects/{projectId}/memberships/groups/{groupId}"
    },
-   "id": "project-group-memberships-delete-edition-gated",
+   "id": "project-group-memberships-delete-implemented",
    "mcpFamily": "projectGroupMemberships",
-   "reason": "Project group-membership mutation depends on plan-gated group lifecycle and temporary scheduling.",
-   "status": "edition_gated"
+   "reason": "Project group assignments use permanent role slugs and explicit project and group IDs.",
+   "status": "implemented"
   },
   {
    "capability": "projectGroupMemberships.read",
@@ -2027,10 +2036,10 @@
    "endpoints": {
     "project-group-memberships/update.mdx": "PATCH /api/v1/projects/{projectId}/memberships/groups/{groupId}"
    },
-   "id": "project-group-memberships-update-edition-gated",
+   "id": "project-group-memberships-update-implemented",
    "mcpFamily": "projectGroupMemberships",
-   "reason": "Project group-membership mutation depends on plan-gated group lifecycle and temporary scheduling.",
-   "status": "edition_gated"
+   "reason": "Project group assignments use permanent role slugs and explicit project and group IDs.",
+   "status": "implemented"
   },
   {
    "capability": "projectIdentityMemberships.read",

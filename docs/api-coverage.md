@@ -28,7 +28,7 @@ The compact table summarizes the checked-in endpoint matrix. The [CSV matrix](..
 | `external-migrations` | 0 | 0 | 0 | 3 | 0 | 0 | 3 |
 | `folders` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | `gcp-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `groups` | 4 | 7 | 0 | 0 | 2 | 0 | 13 |
+| `groups` | 11 | 0 | 0 | 0 | 2 | 0 | 13 |
 | `identities` | 5 | 0 | 0 | 2 | 0 | 0 | 7 |
 | `identity-specific-privilege` | 6 | 0 | 0 | 0 | 6 | 0 | 12 |
 | `jwt-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
@@ -37,8 +37,8 @@ The compact table summarizes the checked-in endpoint matrix. The [CSV matrix](..
 | `ldap-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
 | `oci-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
 | `oidc-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `organization-available-groups` | 0 | 0 | 0 | 1 | 0 | 0 | 1 |
-| `organization-group-memberships` | 0 | 5 | 0 | 0 | 0 | 0 | 5 |
+| `organization-available-groups` | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| `organization-group-memberships` | 2 | 0 | 0 | 3 | 0 | 0 | 5 |
 | `organization-roles` | 5 | 0 | 0 | 0 | 1 | 0 | 6 |
 | `organizations` | 0 | 0 | 0 | 16 | 0 | 0 | 16 |
 | `pki` | 0 | 0 | 62 | 0 | 0 | 0 | 62 |
@@ -46,7 +46,7 @@ The compact table summarizes the checked-in endpoint matrix. The [CSV matrix](..
 | `pki-collections` | 0 | 0 | 0 | 7 | 0 | 0 | 7 |
 | `pki-discovery` | 0 | 0 | 8 | 0 | 0 | 0 | 8 |
 | `pki-installations` | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
-| `project-group-memberships` | 2 | 3 | 0 | 0 | 0 | 0 | 5 |
+| `project-group-memberships` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | `project-identities` | 0 | 0 | 0 | 0 | 5 | 0 | 5 |
 | `project-identities-membership` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | `project-roles` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
@@ -67,7 +67,7 @@ The compact table summarizes the checked-in endpoint matrix. The [CSV matrix](..
 | `token-auth` | 9 | 0 | 0 | 0 | 0 | 0 | 9 |
 | `universal-auth` | 8 | 0 | 0 | 2 | 1 | 0 | 11 |
 | `users` | 0 | 0 | 0 | 2 | 0 | 0 | 2 |
-| **Total** | **245** | **15** | **80** | **631** | **417** | **71** | **1459** |
+| **Total** | **257** | **0** | **81** | **633** | **417** | **71** | **1459** |
 
 ## Declared workflow identifier dependencies
 
@@ -84,6 +84,7 @@ These unavailable capabilities are recorded as unfinished work, not as enduring 
 | Rule | MCP family | Capability | Reason |
 | --- | --- | --- | --- |
 | `certificate-syncs-deferred` | `certificateSyncs` | `certificateSyncs.admin` | Certificate synchronization remains unfinished pending a typed provider and external-side-effect boundary. |
+| `organization-available-groups-deferred` | `organizations.groups` | `organizationGroupMemberships.availableGroups.read` | The route accepts machine identities. Discovery of parent groups available for linking to a sub-organization remains unimplemented. |
 | `pki-alerts-deferred` | `pkiAlerts` | `pkiAlerts.admin` | Certificate alert administration remains unfinished pending a typed notification and recipient boundary. |
 | `pki-discovery-deferred` | `pkiDiscovery` | `pkiDiscovery.admin` | Certificate discovery jobs remain unfinished pending typed targets, scan lifecycle, and result boundaries. |
 | `pki-installations-deferred` | `pkiInstallations` | `pkiInstallations.admin` | Certificate installation remains unfinished pending typed target and external-side-effect boundaries. |

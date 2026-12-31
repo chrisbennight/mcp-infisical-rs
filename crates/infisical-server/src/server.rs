@@ -4601,12 +4601,50 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_group_reads_preserve_pinned_streamable_http_contracts() {
+    async fn authenticated_group_operations_preserve_pinned_streamable_http_contracts() {
         let (router, key, upstream_server) = test_router().await;
         mount_group_wire_fixtures(&upstream_server).await;
+        let mut org = project_group_membership_wire_fixture();
+        org.as_object_mut().unwrap().remove("projectId");
+        for (verb, route, response) in [
+            (
+                "GET",
+                "/api/v1/organizations/memberships/groups",
+                json!({"groupMemberships":[org],"totalCount":1}),
+            ),
+            (
+                "POST",
+                "/api/v1/groups/group-1/machine-identities/machine-1",
+                json!({"id":"machine-1"}),
+            ),
+            (
+                "POST",
+                "/api/v1/projects/project-1/memberships/groups/group-1",
+                json!({"groupMembership":project_group_membership_wire_fixture()}),
+            ),
+        ] {
+            Mock::given(method(verb))
+                .and(path(route))
+                .and(wire_header("authorization", "Bearer group-wire-token"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(response))
+                .expect(1)
+                .mount(&upstream_server)
+                .await;
+        }
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         for (id, name, arguments) in [
+            (53, "organizationGroupMemberships.list", json!({"limit":1})),
+            (
+                54,
+                "groups.identities.add",
+                json!({"groupId":"group-1","identityId":"machine-1"}),
+            ),
+            (
+                55,
+                "projectGroupMemberships.create",
+                json!({"groupId":"group-1","projectId":"project-1","roles":["viewer"]}),
+            ),
             (47, "groups.list", json!({"limit": 1})),
             (48, "groups.get", json!({"groupId": "group-1"})),
             (
