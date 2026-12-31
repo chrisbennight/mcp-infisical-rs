@@ -968,7 +968,9 @@ pub enum ResourceError {
     InvalidRoleScope,
     #[error("Infisical exact-role response omitted permission rules")]
     MissingRolePermissions,
-    #[error("Infisical project group membership omitted or mismatched its owning scope")]
+    #[error("{0}")]
+    InvalidGroupInput(&'static str),
+    #[error("Infisical group membership omitted or mismatched its owning scope")]
     InvalidGroupMembershipScope,
     #[error("Infisical group response mismatched the requested identifier or member type")]
     InvalidGroupResponse,

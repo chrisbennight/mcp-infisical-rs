@@ -442,9 +442,10 @@ project group-membership requests. Human group members expose sanitized PII;
 machine members expose only identity ID and display name. Project-assignment
 pages retain an explicit nullable join timestamp so assigned and unassigned
 projects cannot be confused. Returned project group memberships must echo their
-requested project and group scope. Group and project group-membership mutations
-remain capability-gated because group administration requires the Groups plan
-feature and temporary project-role scheduling is not yet typed.
+requested project and group scope. Group and project membership updates
+submit only the requested fields or the confirmed complete role assignment.
+The organization membership routes accept identity tokens for reads and
+require a user JWT for writes.
 
 Identity project additional privileges use the pinned v2 identity-token-compatible
 router for their complete lifecycle. The public model separates locally bounded

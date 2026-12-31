@@ -280,19 +280,11 @@ effective role intent. The implementation follows the pinned
 [organization role router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/org-role-router.ts),
 and [role service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/role/role-service.ts).
 
-The pinned enterprise group router accepts Universal Auth identity tokens for
-organization group, member, project-assignment, and project group-membership
-reads. Group list is unpaginated; member and project-assignment reads accept
-bounded offset and limit values. Project-assignment results deliberately include
-both assigned and unassigned projects unless filtered, with `joinedGroupAt` as
-the assignment marker. Group create, update, and delete check the Groups plan
-feature. The server therefore implements the six typed read workflows and
-capability-accounts group and project group-membership administration as
-unavailable instead of publishing an incomplete mutation subset. This mapping
-follows the pinned
-[group router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/group-router.ts),
-[group service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/services/group/group-service.ts),
-and [project group-membership router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/project-group-memberships-router.ts).
+The pinned [group router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/group-router.ts)
+and [project group-membership router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/project-group-memberships-router.ts)
+accept machine identity tokens for reads and writes. The
+[organization membership router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/organization-memberships-router.ts)
+requires a user JWT for writes. Its list and exact reads accept machine identity tokens.
 
 The pinned v2 identity project additional-privilege router accepts both JWT and
 identity access tokens for list, exact-ID read, exact-slug read, permanent or

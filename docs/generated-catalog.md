@@ -6,9 +6,9 @@ catalog validation checks this file for drift.
 
 Schema revision: `2026-12-31.2`. Pinned upstream: `0.160.12`.
 
-This build serves **234 operations**. The separate capability ledger has
-**169 implemented** and
-**70 unavailable** entries. Ledger entries
+This build serves **246 operations**. The separate capability ledger has
+**172 implemented** and
+**69 unavailable** entries. Ledger entries
 describe capabilities and are not a count of callable operations.
 
 These are build facts. Check the instance's `server_capabilities` and
@@ -21,10 +21,10 @@ permissions and edition entitlement are not probed by these exports. See
 
 | Executor | Operations |
 | --- | ---: |
-| `infisical_read` | 38 |
+| `infisical_read` | 40 |
 | `infisical_readAudited` | 66 |
-| `infisical_write` | 67 |
-| `infisical_destroy` | 63 |
+| `infisical_write` | 72 |
+| `infisical_destroy` | 68 |
 
 Audited reads, mutation classes, destructive effects, credential disclosure,
 and confirmation fields are separate policy facts. A class is not caller
@@ -34,10 +34,10 @@ authorization and does not prove every action changes durable configuration.
 
 | Profile | Enabled operations |
 | --- | ---: |
-| `metadata` | 96 |
+| `metadata` | 98 |
 | `secrets` | 55 |
 | `pkiSsh` | 101 |
-| `full` | 234 |
+| `full` | 246 |
 
 ## Domain and delivery facts
 
@@ -65,7 +65,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `events` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `externalMigrations` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `folders` | 6 | 0 | 0 | 0 | 5 | 0 |
-| `groups` | 4 | 0 | 0 | 0 | 1 | 1 |
+| `groups` | 11 | 0 | 0 | 0 | 2 | 0 |
 | `identities` | 5 | 0 | 0 | 0 | 4 | 1 |
 | `identityAliCloudAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -84,7 +84,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `identityUniversalAuth` | 9 | 1 | 1 | 0 | 8 | 1 |
 | `integrations` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `kms` | 15 | 3 | 3 | 0 | 10 | 1 |
-| `organizationGroupMemberships` | 0 | 0 | 0 | 0 | 0 | 1 |
+| `organizationGroupMemberships` | 2 | 0 | 0 | 0 | 1 | 2 |
 | `organizationRoles` | 2 | 0 | 0 | 0 | 1 | 1 |
 | `organizationScim` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `organizationSso` | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -93,7 +93,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `pkiCollections` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `pkiDiscovery` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `pkiInstallations` | 0 | 0 | 0 | 0 | 0 | 1 |
-| `projectGroupMemberships` | 2 | 0 | 0 | 0 | 1 | 1 |
+| `projectGroupMemberships` | 5 | 0 | 0 | 0 | 2 | 0 |
 | `projectIdentityMemberships` | 5 | 0 | 0 | 0 | 4 | 0 |
 | `projectMemberships` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `projectRoles` | 2 | 0 | 0 | 0 | 1 | 1 |
@@ -145,7 +145,6 @@ establish licensing, caller permission, or deployment readiness.
 | `dynamicSecrets.updateProviderInputs` | the pinned API exposes only a name-addressed replacement without an ID or version precondition, so a concurrent delete and recreation cannot be targeted safely |
 | `events.subscriptions` | long-lived event subscriptions are outside the stateless MCP request contract |
 | `externalMigrations.admin` | provider migration workflows are not implemented in this server |
-| `groups.admin` | group creation, update, and deletion require Infisical&#x27;s Groups plan feature; partial administration is not exposed |
 | `identities.search` | the server exposes bounded identity inventory and exact reads rather than the upstream search and count endpoints |
 | `identityAliCloudAuth.admin` | Alibaba Cloud Auth is intentionally not implemented in this server |
 | `identityAuth.tokenMinting` | provider login and access-token lifecycle routes are not MCP tools; callers authenticate to the gateway and the server owns its dedicated upstream token |
@@ -165,7 +164,8 @@ establish licensing, caller permission, or deployment readiness.
 | `identityUniversalAuth.trustedIps.update` | trusted-IP mutation is an enterprise feature; current ranges remain visible as read-only metadata |
 | `integrations.admin` | the pinned snapshot has no non-deprecated Machine-Identity-compatible integration administration contract |
 | `kms.postQuantum.entitlementDetection` | post-quantum algorithms remain accepted as pinned typed variants, but Infisical enforces the kmsPqc plan entitlement and exposes no identity-token entitlement probe |
-| `organizationGroupMemberships.admin` | organization group-membership administration is plan-gated and not exposed as a partial lifecycle |
+| `organizationGroupMemberships.admin` | the pinned organization group-membership writes require a user JWT and do not accept Universal Auth identity tokens |
+| `organizationGroupMemberships.availableGroups.read` | discovery of parent groups available to link to a sub-organization is not implemented |
 | `organizationRoles.admin` | custom organization-role creation and update require Infisical&#x27;s RBAC plan feature; partial destructive administration is not exposed |
 | `organizationScim.admin` | organization SCIM administration requires a user JWT and is not exposed through the Machine Identity |
 | `organizationSso.admin` | organization SSO administration requires a user JWT and is not exposed through the Machine Identity |
@@ -175,7 +175,6 @@ establish licensing, caller permission, or deployment readiness.
 | `pkiCollections.admin` | legacy PKI collection administration is not implemented in this server |
 | `pkiDiscovery.admin` | certificate discovery jobs and scans are not implemented in this server |
 | `pkiInstallations.admin` | certificate installation targets are not implemented in this server |
-| `projectGroupMemberships.admin` | project group-membership administration depends on the plan-gated group lifecycle and temporary role scheduling is not implemented |
 | `projectMemberships.temporaryRoles.update` | temporary role creation and scheduling are not implemented; confirmed complete replacement may remove omitted temporary assignments |
 | `projectRoles.admin` | custom project-role creation and update require Infisical&#x27;s RBAC plan feature; partial destructive administration is not exposed |
 | `projectTemplates.admin` | project-template administration is not implemented in this server |
