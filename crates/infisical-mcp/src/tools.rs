@@ -4146,19 +4146,21 @@ struct SecretDeleteInput {
 impl SecretDeleteInput {
     fn into_confirmed_parts(self) -> Result<(SecretScope, SecretName), McpError> {
         let target = self.target.into_parts()?;
-        Self::validate_confirmation(self.confirm)?;
+        validate_secret_deletion(self.confirm, SECRET_DELETE_TOOL)?;
         Ok(target)
     }
+}
 
-    fn validate_confirmation(confirm: bool) -> Result<(), McpError> {
-        if !confirm {
-            return Err(McpError::invalid_params(
-                "confirm must be true to delete the exact secret target",
-                None,
-            ));
-        }
-        Ok(())
+fn validate_secret_deletion(confirm: bool, operation: &str) -> Result<(), McpError> {
+    if confirm {
+        return Ok(());
     }
+    let message = if operation == SECRET_BATCH_DELETE_TOOL {
+        "confirm must be true to delete the exact secret batch"
+    } else {
+        "confirm must be true to delete the exact secret target"
+    };
+    Err(McpError::invalid_params(message, None))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -4236,12 +4238,7 @@ struct SecretBatchDeleteInput {
 
 impl SecretBatchDeleteInput {
     fn into_confirmed_parts(self) -> Result<(SecretScope, Vec<SecretName>), McpError> {
-        if !self.confirm {
-            return Err(McpError::invalid_params(
-                "confirm must be true to delete the exact secret batch",
-                None,
-            ));
-        }
+        validate_secret_deletion(self.confirm, SECRET_BATCH_DELETE_TOOL)?;
         let scope = self.scope.into_scope()?;
         let names = self
             .names
@@ -11855,21 +11852,20 @@ fn validate_approval_request(
 ) -> Result<Option<crate::approval::ProjectEnvironment>, McpError> {
     // These adapters correspond to the exact namespace each typed handler consumes.
     // Imports and mixed-environment batches cannot grant a single namespace scope.
+    if matches!(operation, SECRET_DELETE_TOOL | SECRET_BATCH_DELETE_TOOL) {
+        validate_secret_deletion(arguments["confirm"] == true, operation)?;
+    }
     let coordinates = match operation {
         SECRET_METADATA_LIST_TOOL | FOLDERS_LIST_TOOL => arguments,
         FOLDERS_CREATE_TOOL => &arguments["parent"],
         FOLDERS_UPDATE_TOOL | FOLDERS_DELETE_TOOL => &arguments["target"]["parent"],
-        SECRET_REVEAL_TOOL => &arguments["target"],
+        SECRET_REVEAL_TOOL | SECRET_DELETE_TOOL => &arguments["target"],
         SECRET_CREATE_TOOL | SECRET_UPDATE_TOOL => {
             // Match the typed optional fields without copying values or consuming an upload.
             validate_secret_source(
                 !arguments["secretValue"].is_null(),
                 !arguments["secretValueFile"].is_null(),
             )?;
-            &arguments["target"]
-        }
-        SECRET_DELETE_TOOL => {
-            SecretDeleteInput::validate_confirmation(arguments["confirm"].as_bool() == Some(true))?;
             &arguments["target"]
         }
         SECRET_BATCH_CREATE_TOOL | SECRET_BATCH_UPDATE_TOOL | SECRET_BATCH_DELETE_TOOL => {

@@ -841,6 +841,11 @@ async fn invalid_secret_mutations_do_not_request_approval() {
             json!({"target":target,"secretValue":"inline","secretValueFile":"mcp-file://infisical/upload"}),
         ),
         ("secrets.delete", json!({"target":target,"confirm":false})),
+        (
+            "secrets.batch.delete",
+            json!({"scope":{"projectId":"project-1","environment":"prod","path":"/"},
+                "names":["APP_KEY"],"confirm":false}),
+        ),
     ] {
         let executor = infisical_mcp::executor_for_operation(operation).unwrap();
         let result = f

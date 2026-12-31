@@ -63,7 +63,7 @@ fn discovery_pages_are_disjoint_complete_and_deterministic() {
 
 #[test]
 fn intent_search_finds_reviewed_workflows_and_keeps_exact_executors() {
-    for (query, expected) in [
+    let cases = [
         ("rotate database password", "secretRotations.sql.rotate"),
         (
             "create temporary database credentials",
@@ -81,16 +81,23 @@ fn intent_search_finds_reviewed_workflows_and_keeps_exact_executors() {
         ("dynamic secret leases create", "dynamicSecretLeases.create"),
         ("sign ssh certificate", "sshCertificates.sign"),
         ("encrypt data", "kms.encrypt"),
-    ] {
-        let value = list(json!({"query": query, "limit": 1}))
-            .structured_content
-            .unwrap();
-        assert_eq!(value["operations"][0]["name"], expected, "{query}");
-        assert_eq!(
-            value["operations"][0]["executor"],
-            tool_tier(expected).unwrap().executor()
-        );
+    ];
+    let mut hits = [0, 0];
+    let mut bytes = [0, 0];
+    for (i, limit) in [1, 3].into_iter().enumerate() {
+        for (query, expected) in cases {
+            let result = list(json!({"query":query,"limit":limit}));
+            bytes[i] += tool_result_bytes(&result).unwrap();
+            let value = result.structured_content.unwrap();
+            let rows = value["operations"].as_array().unwrap();
+            if let Some(row) = rows.iter().find(|row| row["name"] == expected) {
+                assert_eq!(row["executor"], tool_tier(expected).unwrap().executor());
+                hits[i] += 1;
+            }
+        }
     }
+    assert_eq!(hits, [cases.len(); 2], "response bytes {bytes:?}");
+    assert!(bytes[0] < bytes[1], "response bytes {bytes:?}");
     for (query, excluded) in [
         ("list secret names", "secrets.reveal"),
         ("show secret value", "secrets.delete"),
@@ -113,6 +120,34 @@ fn intent_search_finds_reviewed_workflows_and_keeps_exact_executors() {
             "an alias must name a served operation"
         );
     }
+}
+
+#[test]
+fn discovery_follows_the_documented_inventory_handoffs() {
+    // The catalog check verifies each declared output and input field against the schemas.
+    let workflows: Vec<Value> =
+        serde_json::from_str(include_str!("../../../docs/workflows.json")).unwrap();
+    let mut previous = None;
+    for query in [
+        "list projects",
+        "list environments",
+        "list secret names",
+        "show secret value",
+    ] {
+        let page = list(json!({"query":query,"limit":1}))
+            .structured_content
+            .unwrap();
+        let name = &page["operations"][0]["name"];
+        if let Some(source) = previous {
+            assert!(
+                workflows
+                    .iter()
+                    .any(|edge| edge["source"] == source && edge["consumer"] == *name)
+            );
+        }
+        previous = Some(name.clone());
+    }
+    assert_eq!(previous, Some(json!("secrets.reveal")));
 }
 
 #[test]
