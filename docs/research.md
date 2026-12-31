@@ -39,7 +39,7 @@ generation.
 
 The [generated coverage matrix](api-coverage.md) pins that inventory to source
 commit `0a9dd1005f9d088c88b639760da3544fafd11388` and maps each endpoint document
-to an implemented, edition-gated, intentionally omitted, superseded, or
+to an implemented, deferred, intentionally omitted, superseded, or
 deprecated disposition backed by a `server_capabilities` identifier. Coverage
 decisions enumerate the exact document, method, and route; refresh also requires
 the tagged upstream checkout to have a clean working tree. Normal CI reconstructs
@@ -244,12 +244,10 @@ mutation responses return the direct identity. Creation defaults upstream to
 `no-access` but leaves delete protection disabled, so this server selects the
 safer explicit default of enabled protection. Updates permit mixed partial
 changes upstream; the MCP surface narrows each call to exactly one typed field.
-Custom roles exist in returned memberships. The separate project and
-organization role routers accept Universal Auth identity tokens for list and
-exact-slug reads, while creation and update explicitly require the RBAC plan
-feature. Role discovery is therefore implemented, but custom-role
-administration is capability-accounted as unavailable on the community
-deployment. The core organization resource routes still require a user JWT, so
+The identity router accepts custom organization role slugs on creation and
+update. The separate project and organization role routers accept Universal
+Auth identity tokens for reads and changes. Infisical checks the RBAC plan
+feature on creation and update, and checks assignments before deletion. The core organization resource routes still require a user JWT, so
 general organization read and administration remain unavailable.
 
 The pinned v1 project-membership routers also accept Universal Auth identity
@@ -273,7 +271,7 @@ The pinned role service returns built-in and custom role definitions without a
 license check on list or exact reads. Project built-ins receive a new UUID and
 current timestamps for every response; organization built-ins use fixed dummy
 UUIDs. Neither is a durable identifier, so the MCP surface selects roles by
-validated stable slug and omits IDs and timestamps. Exact reads retain the
+validated slug and returns IDs only for custom roles. Exact reads retain the
 normalized action, subject, condition, and inversion fields needed to inspect
 effective role intent. The implementation follows the pinned
 [project role router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/project-role-router.ts),

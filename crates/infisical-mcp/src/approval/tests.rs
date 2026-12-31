@@ -671,3 +671,72 @@ fn invalid_limits_and_duration_do_not_create_authority() {
         ApprovalState::Pending
     );
 }
+
+#[test]
+fn role_approval_shows_assignment_impact_without_a_lookup() {
+    let (store, _, _) = setup(ApprovalLimits::default());
+    let service = ApprovalService::new(
+        store.clone(),
+        &"https://approval.example.test".parse().unwrap(),
+    )
+    .unwrap();
+    let rules = json!([
+        {"subject":"certificate-profiles","action":["issue-cert"],"conditions":{"slug":"runner-mtls"}},
+        {"subject":"secrets","action":["read"],"inverted":true}
+    ]);
+    for (permissions, label) in [
+        (rules, "Replace all"),
+        (json!([]), "Clear all"),
+        (Value::Null, "Keep existing"),
+    ] {
+        let mut args = json!({"projectId":"project-1","roleId":"role-1","name":"Runner","description":"excluded"});
+        if !permissions.is_null() {
+            args["replacePermissions"] = permissions;
+        }
+        let result = service.authorize(
+            &owner(),
+            "projectRoles.update",
+            &json!({"arguments":args}),
+            None,
+            None,
+        );
+        assert!(result.is_err());
+        let session = store
+            .sessions()
+            .into_iter()
+            .find(|(_, session)| session.target["permissions"].starts_with(label))
+            .unwrap()
+            .1;
+        assert_eq!(session.target["roleId"], "role-1");
+        assert!(!session.target.contains_key("description"));
+        if label == "Replace all" {
+            assert!(session.target["rule 01"].contains("runner-mtls"));
+            assert!(session.target["rule 02"].starts_with("Deny"));
+        }
+    }
+}
+
+#[test]
+fn group_approval_identifies_the_group_and_the_affected_user() {
+    let (store, _, _) = setup(ApprovalLimits::default());
+    let service = ApprovalService::new(
+        store.clone(),
+        &"https://approval.example.test".parse().unwrap(),
+    )
+    .unwrap();
+    let args = json!({"groupId":"team-1","username":"alex","confirm":true});
+    assert!(
+        service
+            .authorize(
+                &owner(),
+                "groups.users.remove",
+                &json!({"arguments":args}),
+                None,
+                None,
+            )
+            .is_err()
+    );
+    let (_, session) = store.sessions().pop().unwrap();
+    assert_eq!(session.target["groupId"], "team-1");
+    assert_eq!(session.target["username"], "alex");
+}

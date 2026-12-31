@@ -39,7 +39,7 @@ pub const MCP_ENDPOINT: &str = "/mcp";
 pub const MCP_PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// Security guidance returned to every MCP client during initialization.
-pub const MCP_INSTRUCTIONS: &str = "Manage Infisical through typed, bounded operations. Call operations_list with includeInputSchema true to find an operation and its arguments in one reply, or use operations_describe for its full contract. Pass operation_id and arguments to its tier's executor. infisical_read runs repeatable reads; infisical_readAudited runs reads Infisical records as access events; infisical_write applies changes this server does not classify as destructive; infisical_destroy applies the ones it does. Everything except infisical_read is sent exactly once and never replayed, so a failure is not retried for you. Collections are bounded and paginated, every input is validated before the first upstream call, and most destructive operations take their own explicit confirmation field, except dynamicSecretLeases.create, which issues a credential lease and takes none; some write operations take one too, so the field is the operation's property rather than the tier's and its schema is what states it. Secret values appear only from secrets.reveal, the one-time outputs of identityUniversalAuth.clientSecrets.create, identityTokenAuth.tokens.create, dynamicSecretLeases.create, sshCertificates.issue, certificates.issue with an Infisical-managed key, and certificates.renew, and the confirmed secretRotations.sql.generatedCredentials.get, kms.decrypt, kms.keys.privateKey.reveal, kms.keys.privateKeys.bulkReveal, certificates.bundle.reveal, certificates.privateKey.reveal, certificateProfiles.latestActiveBundle.reveal, certificateProfiles.acmeEabSecret.reveal, and certificateRequests.result.reveal operations; mutations never echo submitted secret values. When this deployment configures the reveal transfer plane, those operations return an opaque secretFile reference delivered out-of-band instead of the value, and an inline value requires the operation's delivery argument set to inlineValue. On such a deployment secrets.create and secrets.update also accept a secretValueFile reference to a value uploaded out-of-band, and certificates.import accepts certificateFile plus optional privateKeyFile and certificateChainFile uploads; every executor accepts resultDelivery set to file to receive any operation's whole structured result as an out-of-context resultFile reference instead of inline content.";
+pub const MCP_INSTRUCTIONS: &str = "Manage Infisical through typed, bounded operations. Call operations_list with includeInputSchema true to find an operation and its arguments in one reply, or use operations_describe for its full contract. Pass operation_id and arguments to its tier's executor. infisical_read runs repeatable reads; infisical_readAudited runs reads Infisical records as access events; infisical_write applies changes this server does not classify as destructive; infisical_destroy applies the ones it does. Everything except infisical_read is sent exactly once and never replayed, so a failure is not retried for you. Collections are bounded and paginated, every input is validated before the first upstream call, and confirmation depends on the operation schema. Check operations_describe for required confirmation fields on writes and destructive changes. Secret values appear only from secrets.reveal, the one-time outputs of identityUniversalAuth.clientSecrets.create, identityTokenAuth.tokens.create, dynamicSecretLeases.create, sshCertificates.issue, certificates.issue with an Infisical-managed key, and certificates.renew, and the confirmed secretRotations.sql.generatedCredentials.get, kms.decrypt, kms.keys.privateKey.reveal, kms.keys.privateKeys.bulkReveal, certificates.bundle.reveal, certificates.privateKey.reveal, certificateProfiles.latestActiveBundle.reveal, certificateProfiles.acmeEabSecret.reveal, and certificateRequests.result.reveal operations; mutations never echo submitted secret values. When this deployment configures the reveal transfer plane, those operations return an opaque secretFile reference delivered out-of-band instead of the value, and an inline value requires the operation's delivery argument set to inlineValue. On such a deployment secrets.create and secrets.update also accept a secretValueFile reference to a value uploaded out-of-band, and certificates.import accepts certificateFile plus optional privateKeyFile and certificateChainFile uploads; every executor accepts resultDelivery set to file to receive any operation's whole structured result as an out-of-context resultFile reference instead of inline content.";
 
 /// Typed MCP surface backed by a dedicated Infisical Machine Identity.
 #[derive(Clone)]
@@ -437,27 +437,27 @@ mod tests {
         assert_folder_tag_catalog_identity(&tools[11..22]);
         assert_identity_catalog_identity(&tools[22..27]);
         assert_project_membership_catalog_identity(&tools[27..37]);
-        assert_role_catalog_identity(&tools[37..41]);
-        assert_group_catalog_identity(&tools[41..47]);
-        assert_identity_project_additional_privilege_catalog_identity(&tools[47..53]);
-        assert_universal_auth_catalog_identity(&tools[53..62]);
-        assert_token_auth_catalog_identity(&tools[62..71]);
-        assert_kubernetes_auth_catalog_identity(&tools[71..75]);
-        assert_secret_catalog_identity(&tools[75..83]);
-        assert_secret_import_catalog_identity(&tools[83..88]);
-        assert_audit_log_catalog_identity(&tools[88..89]);
-        assert_app_automation_catalog_identity(&tools[89..103]);
-        assert_sql_secret_rotation_catalog_identity(&tools[103..112]);
-        assert_certificate_authority_catalog_identity(&tools[112..127]);
-        assert_certificate_catalog_identity(&tools[127..138]);
-        assert_certificate_request_catalog_identity(&tools[138..142]);
-        assert_certificate_policy_catalog_identity(&tools[142..147]);
-        assert_certificate_profile_catalog_identity(&tools[147..156]);
-        assert_ssh_certificate_authority_catalog_identity(&tools[156..170]);
-        assert_code_signer_catalog_identity(&tools[170..193]);
-        assert_kms_catalog_identity(&tools[193..208]);
-        assert_dynamic_secret_catalog_identity(&tools[208..218]);
-        assert_ssh_host_catalog_identity(&tools[218..234]);
+        assert_role_catalog_identity(&tools[37..47]);
+        assert_group_catalog_identity(&tools[47..53]);
+        assert_identity_project_additional_privilege_catalog_identity(&tools[53..59]);
+        assert_universal_auth_catalog_identity(&tools[59..68]);
+        assert_token_auth_catalog_identity(&tools[68..77]);
+        assert_kubernetes_auth_catalog_identity(&tools[77..81]);
+        assert_secret_catalog_identity(&tools[81..89]);
+        assert_secret_import_catalog_identity(&tools[89..94]);
+        assert_audit_log_catalog_identity(&tools[94..95]);
+        assert_app_automation_catalog_identity(&tools[95..109]);
+        assert_sql_secret_rotation_catalog_identity(&tools[109..118]);
+        assert_certificate_authority_catalog_identity(&tools[118..133]);
+        assert_certificate_catalog_identity(&tools[133..144]);
+        assert_certificate_request_catalog_identity(&tools[144..148]);
+        assert_certificate_policy_catalog_identity(&tools[148..153]);
+        assert_certificate_profile_catalog_identity(&tools[153..162]);
+        assert_ssh_certificate_authority_catalog_identity(&tools[162..176]);
+        assert_code_signer_catalog_identity(&tools[176..199]);
+        assert_kms_catalog_identity(&tools[199..214]);
+        assert_dynamic_secret_catalog_identity(&tools[214..224]);
+        assert_ssh_host_catalog_identity(&tools[224..240]);
     }
 
     type ToolIdentity<'a> = (&'a str, &'a str, &'a str);
@@ -1054,12 +1054,12 @@ mod tests {
                 (
                     "identities.create",
                     "Create machine identity",
-                    "Create one machine identity with a built-in role and delete protection enabled by default.",
+                    "Create one machine identity with a built-in or custom organization role and delete protection enabled by default.",
                 ),
                 (
                     "identities.update",
                     "Update machine identity",
-                    "Apply one exact name, built-in role, or delete-protection change to a machine identity.",
+                    "Apply one exact name, organization role slug, or delete-protection change to a machine identity.",
                 ),
                 (
                     "identities.delete",
@@ -1132,6 +1132,36 @@ mod tests {
         assert_tool_identity(
             tools,
             &[
+                (
+                    "projectRoles.create",
+                    "Create custom project role",
+                    "Create one custom project role with a complete permission set.",
+                ),
+                (
+                    "projectRoles.update",
+                    "Update custom project role",
+                    "Update one custom project role by ID. Use replacePermissions to replace all rules for every assignee.",
+                ),
+                (
+                    "projectRoles.delete",
+                    "Delete custom project role",
+                    "Delete one custom project role by ID after explicit confirmation.",
+                ),
+                (
+                    "organizationRoles.create",
+                    "Create custom organization role",
+                    "Create one custom organization role with a complete permission set.",
+                ),
+                (
+                    "organizationRoles.update",
+                    "Update custom organization role",
+                    "Update one custom organization role by ID. Use replacePermissions to replace all rules for every assignee.",
+                ),
+                (
+                    "organizationRoles.delete",
+                    "Delete custom organization role",
+                    "Delete one custom organization role by ID after explicit confirmation.",
+                ),
                 (
                     "projectRoles.list",
                     "List project roles",
@@ -1905,27 +1935,27 @@ mod tests {
         assert_folder_tag_catalog_schema_fields(&tools[11..22]);
         assert_identity_catalog_schema_fields(&tools[22..27]);
         assert_project_membership_catalog_schema_fields(&tools[27..37]);
-        assert_role_catalog_schema_fields(&tools[37..41]);
-        assert_group_catalog_schema_fields(&tools[41..47]);
-        assert_identity_project_additional_privilege_catalog_schema_fields(&tools[47..53]);
-        assert_universal_auth_catalog_schema_fields(&tools[53..62]);
-        assert_token_auth_catalog_schema_fields(&tools[62..71]);
-        assert_kubernetes_auth_catalog_schema_fields(&tools[71..75]);
-        assert_secret_catalog_schema_fields(&tools[75..83]);
-        assert_secret_import_catalog_schema_fields(&tools[83..88]);
-        assert_audit_log_catalog_schema_fields(&tools[88..89]);
-        assert_app_automation_catalog_schema_fields(&tools[89..103]);
-        assert_sql_secret_rotation_catalog_schema_fields(&tools[103..112]);
-        assert_certificate_authority_catalog_schema_fields(&tools[112..127]);
-        assert_certificate_catalog_schema_fields(&tools[127..138]);
-        assert_certificate_request_catalog_schema_fields(&tools[138..142]);
-        assert_certificate_policy_catalog_schema_fields(&tools[142..147]);
-        assert_certificate_profile_catalog_schema_fields(&tools[147..156]);
-        assert_ssh_certificate_authority_catalog_schema_fields(&tools[156..170]);
-        assert_code_signer_catalog_schema_fields(&tools[170..193]);
-        assert_kms_catalog_schema_fields(&tools[193..208]);
-        assert_dynamic_secret_catalog_schema_fields(&tools[208..218]);
-        assert_ssh_host_catalog_schema_fields(&tools[218..234]);
+        assert_role_catalog_schema_fields(&tools[37..47]);
+        assert_group_catalog_schema_fields(&tools[47..53]);
+        assert_identity_project_additional_privilege_catalog_schema_fields(&tools[53..59]);
+        assert_universal_auth_catalog_schema_fields(&tools[59..68]);
+        assert_token_auth_catalog_schema_fields(&tools[68..77]);
+        assert_kubernetes_auth_catalog_schema_fields(&tools[77..81]);
+        assert_secret_catalog_schema_fields(&tools[81..89]);
+        assert_secret_import_catalog_schema_fields(&tools[89..94]);
+        assert_audit_log_catalog_schema_fields(&tools[94..95]);
+        assert_app_automation_catalog_schema_fields(&tools[95..109]);
+        assert_sql_secret_rotation_catalog_schema_fields(&tools[109..118]);
+        assert_certificate_authority_catalog_schema_fields(&tools[118..133]);
+        assert_certificate_catalog_schema_fields(&tools[133..144]);
+        assert_certificate_request_catalog_schema_fields(&tools[144..148]);
+        assert_certificate_policy_catalog_schema_fields(&tools[148..153]);
+        assert_certificate_profile_catalog_schema_fields(&tools[153..162]);
+        assert_ssh_certificate_authority_catalog_schema_fields(&tools[162..176]);
+        assert_code_signer_catalog_schema_fields(&tools[176..199]);
+        assert_kms_catalog_schema_fields(&tools[199..214]);
+        assert_dynamic_secret_catalog_schema_fields(&tools[214..224]);
+        assert_ssh_host_catalog_schema_fields(&tools[224..240]);
         assert_catalog_resource_fields(tools);
     }
 
@@ -2276,11 +2306,55 @@ mod tests {
             "description",
             "name",
             "permissions",
+            "roleId",
             "scope",
             "scopeId",
             "slug",
         ][..];
-        let expected: [ToolSchemaFields<'_>; 4] = [
+        let expected: [ToolSchemaFields<'_>; 10] = [
+            (
+                "projectRoles.create",
+                &["description", "name", "permissions", "projectId", "slug"][..],
+                role_fields,
+            ),
+            (
+                "projectRoles.update",
+                &[
+                    "description",
+                    "name",
+                    "projectId",
+                    "replacePermissions",
+                    "roleId",
+                    "slug",
+                ][..],
+                role_fields,
+            ),
+            (
+                "projectRoles.delete",
+                &["confirmDelete", "projectId", "roleId"][..],
+                role_fields,
+            ),
+            (
+                "organizationRoles.create",
+                &["description", "name", "permissions", "slug"][..],
+                role_fields,
+            ),
+            (
+                "organizationRoles.update",
+                &[
+                    "description",
+                    "name",
+                    "replacePermissions",
+                    "roleId",
+                    "slug",
+                ][..],
+                role_fields,
+            ),
+            (
+                "organizationRoles.delete",
+                &["confirmDelete", "roleId"][..],
+                role_fields,
+            ),
             (
                 "projectRoles.list",
                 &["limit", "offset", "projectId"][..],
@@ -4603,7 +4677,15 @@ mod tests {
         assert_definition_properties(
             roles,
             "RoleSummary",
-            &["builtIn", "description", "name", "scope", "scopeId", "slug"],
+            &[
+                "builtIn",
+                "description",
+                "name",
+                "roleId",
+                "scope",
+                "scopeId",
+                "slug",
+            ],
         );
         let role = tools
             .iter()
@@ -5056,6 +5138,12 @@ mod tests {
                 | PROJECT_IDENTITY_MEMBERSHIPS_CREATE_TOOL
                 | PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL
                 | PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL
+                | "projectRoles.create"
+                | "projectRoles.update"
+                | "projectRoles.delete"
+                | "organizationRoles.create"
+                | "organizationRoles.update"
+                | "organizationRoles.delete"
                 | IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_CREATE_TOOL
                 | IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_UPDATE_TOOL
                 | IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_DELETE_TOOL
@@ -5183,6 +5271,12 @@ mod tests {
                 | PROJECT_USER_MEMBERSHIPS_DELETE_TOOL
                 | PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL
                 | PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL
+                | "projectRoles.create"
+                | "projectRoles.update"
+                | "projectRoles.delete"
+                | "organizationRoles.create"
+                | "organizationRoles.update"
+                | "organizationRoles.delete"
                 | IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_CREATE_TOOL
                 | IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_UPDATE_TOOL
                 | IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_DELETE_TOOL
@@ -7265,7 +7359,9 @@ mod tests {
                 "projectIdentityMemberships.update",
                 "projectIdentityMemberships.delete",
                 "projectRoles.read",
+                "projectRoles.admin",
                 "organizationRoles.read",
+                "organizationRoles.admin",
                 "groups.read",
                 "projectGroupMemberships.read",
                 "identityProjectAdditionalPrivileges.read",
@@ -7377,8 +7473,6 @@ mod tests {
                 "identityTlsCertificateAuth.admin",
                 "identitySpiffeAuth.admin",
                 "projectMemberships.temporaryRoles.update",
-                "projectRoles.admin",
-                "organizationRoles.admin",
                 "userProjectAdditionalPrivileges.read",
                 "userProjectAdditionalPrivileges.admin",
                 "appConnections.otherProviders.admin",

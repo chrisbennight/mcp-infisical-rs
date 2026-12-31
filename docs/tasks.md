@@ -121,9 +121,9 @@ prepare the required delivery path before invoking them.
 
 The [generated catalog summary](generated-catalog.md) counts exact served
 operations separately from the compiled capability ledger. An unavailable ledger
-entry explains a compiled omission; an implemented entry still needs deployment,
-permission, and edition checks. The [API coverage matrix](api-coverage.md)
-records the broader pinned API, including deferred and edition-gated routes.
+entry explains a compiled omission. Infisical decides whether it will accept
+each operation. The [API coverage matrix](api-coverage.md) records the
+broader pinned API, including deferred and omitted routes.
 
 Audited reads, mutation classes, destructive actions, credential disclosure, and
 confirmation fields are separate policy facts. Executor names alone are not an

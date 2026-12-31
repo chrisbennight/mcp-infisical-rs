@@ -156,7 +156,7 @@ def render(policy: dict, capabilities: dict, workflows: list[dict] | None = None
         values = [counts[key] for key in ("operations", "disclosure", "delivery", "requires_files", "available", "unavailable")]
         lines.append(f"| `{domain}` | " + " | ".join(map(str, values)) + " |")
     lines += ["", "## Unavailable compiled capabilities", "",
-              "This list preserves each exported reason. Edition-gated and deferred API routes",
+              "This list preserves each exported reason. Deferred and omitted API routes",
               "are classified separately in the coverage matrix; availability here does not",
               "establish licensing, caller permission, or deployment readiness.", "",
               "| Capability | Reason |", "| --- | --- |"]

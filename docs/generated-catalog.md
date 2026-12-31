@@ -6,9 +6,9 @@ catalog validation checks this file for drift.
 
 Schema revision: `2026-12-31.2`. Pinned upstream: `0.160.12`.
 
-This build serves **246 operations**. The separate capability ledger has
-**177 implemented** and
-**64 unavailable** entries. Ledger entries
+This build serves **252 operations**. The separate capability ledger has
+**179 implemented** and
+**62 unavailable** entries. Ledger entries
 describe capabilities and are not a count of callable operations.
 
 These are build facts. Check the instance's `server_capabilities` and
@@ -24,7 +24,7 @@ permissions and edition entitlement are not probed by these exports. See
 | `infisical_read` | 40 |
 | `infisical_readAudited` | 66 |
 | `infisical_write` | 72 |
-| `infisical_destroy` | 68 |
+| `infisical_destroy` | 74 |
 
 Audited reads, mutation classes, destructive effects, credential disclosure,
 and confirmation fields are separate policy facts. A class is not caller
@@ -37,7 +37,7 @@ authorization and does not prove every action changes durable configuration.
 | `metadata` | 98 |
 | `secrets` | 55 |
 | `pkiSsh` | 101 |
-| `full` | 246 |
+| `full` | 252 |
 
 ## Domain and delivery facts
 
@@ -85,7 +85,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `integrations` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `kms` | 15 | 3 | 3 | 0 | 10 | 1 |
 | `organizationGroupMemberships` | 2 | 0 | 0 | 0 | 1 | 2 |
-| `organizationRoles` | 2 | 0 | 0 | 0 | 1 | 1 |
+| `organizationRoles` | 5 | 0 | 0 | 0 | 2 | 0 |
 | `organizationScim` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `organizationSso` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `organizations` | 0 | 0 | 0 | 0 | 0 | 2 |
@@ -96,7 +96,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `projectGroupMemberships` | 5 | 0 | 0 | 0 | 2 | 0 |
 | `projectIdentityMemberships` | 5 | 0 | 0 | 0 | 4 | 0 |
 | `projectMemberships` | 0 | 0 | 0 | 0 | 0 | 1 |
-| `projectRoles` | 2 | 0 | 0 | 0 | 1 | 1 |
+| `projectRoles` | 5 | 0 | 0 | 0 | 2 | 0 |
 | `projectTemplates` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `projectUserMemberships` | 5 | 0 | 0 | 0 | 4 | 0 |
 | `projects` | 5 | 0 | 0 | 0 | 4 | 0 |
@@ -122,7 +122,7 @@ when the file plane is enabled. Inline errors remain inline.
 
 ## Unavailable compiled capabilities
 
-This list preserves each exported reason. Edition-gated and deferred API routes
+This list preserves each exported reason. Deferred and omitted API routes
 are classified separately in the coverage matrix; availability here does not
 establish licensing, caller permission, or deployment readiness.
 
@@ -161,7 +161,6 @@ establish licensing, caller permission, or deployment readiness.
 | `kms.postQuantum.entitlementDetection` | post-quantum algorithms remain accepted as pinned typed variants, but Infisical enforces the kmsPqc plan entitlement and exposes no identity-token entitlement probe |
 | `organizationGroupMemberships.admin` | the pinned organization group-membership writes require a user JWT and do not accept Universal Auth identity tokens |
 | `organizationGroupMemberships.availableGroups.read` | discovery of parent groups available to link to a sub-organization is not implemented |
-| `organizationRoles.admin` | custom organization-role creation and update require Infisical&#x27;s RBAC plan feature; partial destructive administration is not exposed |
 | `organizationScim.admin` | organization SCIM administration requires a user JWT and is not exposed through the Machine Identity |
 | `organizationSso.admin` | organization SSO administration requires a user JWT and is not exposed through the Machine Identity |
 | `organizations.admin` | the pinned organization administration routes require a user JWT and do not accept Universal Auth identity tokens |
@@ -171,7 +170,6 @@ establish licensing, caller permission, or deployment readiness.
 | `pkiDiscovery.admin` | certificate discovery jobs and scans are not implemented in this server |
 | `pkiInstallations.admin` | certificate installation targets are not implemented in this server |
 | `projectMemberships.temporaryRoles.update` | temporary role creation and scheduling are not implemented; confirmed complete replacement may remove omitted temporary assignments |
-| `projectRoles.admin` | custom project-role creation and update require Infisical&#x27;s RBAC plan feature; partial destructive administration is not exposed |
 | `projectTemplates.admin` | project-template administration is not implemented in this server |
 | `secretImports.replicationResync` | the pinned replication-resync route does not accept Universal Auth identity tokens |
 | `secretImports.values.read` | bulk imported-secret values are intentionally omitted; reveal one exact secret with secrets.reveal |
