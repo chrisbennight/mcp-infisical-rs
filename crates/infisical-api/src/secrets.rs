@@ -8,7 +8,7 @@ use crate::{
     InfisicalClient, MutationOperation, Page, PageRequest, ReadOperation, ResourceError,
     SecretName, SecretScope, SecretValue,
     client::{ApiVersion, Endpoint, sealed},
-    resources::paginate,
+    resources::paginate_with,
 };
 
 /// Maximum number of secrets accepted by one bounded batch mutation.
@@ -734,14 +734,7 @@ impl InfisicalClient {
         {
             return Err(ResourceError::InvalidSecretTagResponse);
         }
-        paginate(
-            page,
-            response
-                .secrets
-                .into_iter()
-                .map(SecretMetadata::from)
-                .collect(),
-        )
+        paginate_with(page, response.secrets, SecretMetadata::from)
     }
 
     /// Reveal one precisely identified current shared secret.

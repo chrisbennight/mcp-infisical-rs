@@ -25,6 +25,38 @@ const AGENT: &str = "isolated-agent-bearer-00000000000000000000";
 const PROXY: &str = "isolated-human-proxy-bearer-00000000000000";
 
 #[tokio::test]
+async fn stalled_mcp_call_limits_transfers_but_leaves_approvals_and_health_available() {
+    use futures_util::{FutureExt, stream};
+    let mut f = Fixture::new().await;
+    f.settings.max_concurrent_requests = 1;
+    f.enable_files();
+
+    // Poll each request once without timers. The unfinished request body holds
+    // the only slot until the caller disconnects.
+    let body = stream::pending::<Result<axum::body::Bytes, std::io::Error>>();
+    let request = Request::post("/mcp")
+        .header("Host", "localhost")
+        .header("Authorization", format!("Bearer {AGENT}"))
+        .body(Body::from_stream(body))
+        .unwrap();
+    let mut stalled = Box::pin(f.router.clone().oneshot(request));
+    assert!(stalled.as_mut().now_or_never().is_none());
+    let get = |path| {
+        f.router
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+    };
+    let mut download = Box::pin(get("/files/download/missing"));
+    assert!(download.as_mut().now_or_never().is_none());
+
+    f.context().await;
+    assert_eq!(get("/healthz").await.unwrap().status(), StatusCode::OK);
+    drop(stalled);
+    assert_eq!(download.await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(f.requests().await, 0);
+}
+
+#[tokio::test]
 async fn gateway_tokens_are_bound_to_verified_subject_and_calling_actor() {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
@@ -131,13 +163,7 @@ async fn transfer(
 #[allow(clippy::too_many_lines)]
 async fn approval_preserves_governed_uploads_and_result_files_and_revokes_downloads() {
     let mut f = Fixture::new().await;
-    f.settings.files = Some(infisical_server::config::FileSettings {
-        public_origin: "http://localhost".into(),
-        ttl: Duration::from_secs(120),
-        max_staged: 4,
-        max_staged_bytes: 4 * infisical_mcp::files::MAX_ENVELOPE_BYTES,
-    });
-    f.router = build_router(&f.settings, &f.cancellation).unwrap();
+    f.enable_files();
     Mock::given(method("POST")).and(path("/api/v4/secrets/APP_KEY"))
         .and(wiremock::matchers::body_partial_json(json!({"secretValue":"approval-upload-canary"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"secret":{
@@ -239,13 +265,7 @@ async fn approval_preserves_governed_uploads_and_result_files_and_revokes_downlo
 #[tokio::test]
 async fn consumed_once_permission_keeps_its_withdrawal_window_for_an_outstanding_download() {
     let mut f = Fixture::new().await;
-    f.settings.files = Some(infisical_server::config::FileSettings {
-        public_origin: "http://localhost".into(),
-        ttl: Duration::from_secs(120),
-        max_staged: 4,
-        max_staged_bytes: 4 * infisical_mcp::files::MAX_ENVELOPE_BYTES,
-    });
-    f.router = build_router(&f.settings, &f.cancellation).unwrap();
+    f.enable_files();
     let first = f
         .rpc(
             "infisical_read",
@@ -360,6 +380,16 @@ impl Fixture {
             router,
             cancellation,
         }
+    }
+
+    fn enable_files(&mut self) {
+        self.settings.files = Some(infisical_server::config::FileSettings {
+            public_origin: "http://localhost".into(),
+            ttl: Duration::from_secs(120),
+            max_staged: 4,
+            max_staged_bytes: 4 * infisical_mcp::files::MAX_ENVELOPE_BYTES,
+        });
+        self.router = build_router(&self.settings, &self.cancellation).unwrap();
     }
 
     async fn rpc(&self, name: &str, arguments: Value) -> Value {
@@ -797,6 +827,75 @@ async fn human_group_access_and_same_origin_decisions_are_enforced_by_the_server
         .await
         .unwrap();
     assert_eq!(result.status(), StatusCode::OK);
+    assert_eq!(f.requests().await, 0);
+}
+
+#[tokio::test]
+async fn invalid_secret_mutations_do_not_request_approval() {
+    let f = Fixture::new().await;
+    let target = json!({"projectId":"project-1","environment":"prod","path":"/","name":"APP_KEY"});
+    let id = "11111111-1111-4111-8111-111111111111";
+    for (operation, arguments) in [
+        ("secrets.create", json!({"target":target})),
+        (
+            "secrets.update",
+            json!({"target":target,"secretValue":"inline","secretValueFile":"mcp-file://infisical/upload"}),
+        ),
+        ("secrets.delete", json!({"target":target,"confirm":false})),
+        (
+            "dynamicSecretLeases.revoke",
+            json!({"scope":{"projectSlug":"project-1","environmentSlug":"prod","path":"/"},
+                "leaseId":id,"confirm":false}),
+        ),
+        (
+            "secretImports.delete",
+            json!({"target":{"projectId":"project-1","environment":"prod","path":"/"},
+                "secretImportId":"import-1","confirm":false}),
+        ),
+        (
+            "appConnections.github.delete",
+            json!({"connectionId":id,"confirmDelete":false}),
+        ),
+        (
+            "secretSyncs.github.delete",
+            json!({"projectId":"project-1","syncId":id,"confirmDelete":true,"removeSecrets":true}),
+        ),
+        (
+            "secretSyncs.github.removeSecrets",
+            json!({"projectId":"project-1","syncId":id,"confirm":false}),
+        ),
+        (
+            "secretRotations.sql.delete",
+            json!({"projectId":"project-1","rotationId":id,"provider":"postgres-credentials",
+                "confirmDelete":true,"mappedSecrets":{"action":"delete","confirm":false}}),
+        ),
+        (
+            "secrets.batch.delete",
+            json!({"scope":{"projectId":"project-1","environment":"prod","path":"/"},
+                "names":["APP_KEY"],"confirm":false}),
+        ),
+    ] {
+        let executor = infisical_mcp::executor_for_operation(operation).unwrap();
+        let result = f
+            .rpc(
+                executor,
+                json!({"operation_id":operation,"arguments":arguments}),
+            )
+            .await;
+        assert_eq!(result["error"]["code"], -32602);
+    }
+    assert_eq!(f.context().await["sessions"], json!([]));
+    // Preserving destination secrets does not require remote removal consent.
+    let pending = f
+        .rpc(
+            "infisical_destroy",
+            json!({
+                "operation_id":"secretSyncs.github.delete",
+                "arguments":{"projectId":"project-1","syncId":id,"confirmDelete":true}
+            }),
+        )
+        .await;
+    offer(&pending);
     assert_eq!(f.requests().await, 0);
 }
 

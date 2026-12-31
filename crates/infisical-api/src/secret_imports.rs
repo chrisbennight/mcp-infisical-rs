@@ -6,7 +6,7 @@ use crate::{
     EnvironmentSlug, InfisicalClient, MutationOperation, Page, PageRequest, ReadOperation,
     ResourceError, SecretImportId, SecretImportPosition, SecretPath, SecretScope,
     client::{ApiVersion, Endpoint, sealed},
-    resources::paginate,
+    resources::paginate_with,
 };
 
 /// Concise Infisical environment metadata attached to an import source.
@@ -412,14 +412,9 @@ impl InfisicalClient {
             })
             .await?;
         let target = SecretImportTarget::from(target);
-        paginate(
-            page,
-            response
-                .secret_imports
-                .into_iter()
-                .map(|secret_import| secret_import.into_resource(target.clone()))
-                .collect(),
-        )
+        paginate_with(page, response.secret_imports, |secret_import| {
+            secret_import.into_resource(target.clone())
+        })
     }
 
     /// Get one value-free secret import by its opaque identifier.

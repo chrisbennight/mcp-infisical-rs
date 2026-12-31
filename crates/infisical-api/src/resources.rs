@@ -774,12 +774,22 @@ pub(crate) fn paginate<T>(
     request: PageRequest,
     all_items: Vec<T>,
 ) -> Result<Page<T>, ResourceError> {
+    paginate_with(request, all_items, std::convert::identity)
+}
+
+/// Validate the full collection before calling this. Only selected rows are converted.
+pub(crate) fn paginate_with<T, U>(
+    request: PageRequest,
+    all_items: Vec<T>,
+    convert: impl FnMut(T) -> U,
+) -> Result<Page<U>, ResourceError> {
     let total = u64::try_from(all_items.len()).map_err(|_| ResourceError::CollectionTooLarge)?;
     let offset = usize::try_from(request.offset()).map_err(|_| PaginationError::OffsetLimit)?;
     let items = all_items
         .into_iter()
         .skip(offset)
         .take(request.limit())
+        .map(convert)
         .collect();
     Ok(Page::new(request, items, Some(total))?)
 }
@@ -1283,6 +1293,24 @@ mod tests {
         SecretImportPosition, SecretName, SecretPath, TagColor, TagId, TagSlug, TokenAuthTokenId,
         UniversalAuthClientSecretId,
     };
+
+    #[test]
+    fn local_paging_converts_only_returned_rows() {
+        let mut conversions = 0;
+        let page = super::paginate_with(
+            crate::PageRequest::new(500, 50).unwrap(),
+            (0..1000).collect(),
+            |row| {
+                conversions += 1;
+                row.to_string()
+            },
+        )
+        .unwrap();
+        assert_eq!(conversions, 50);
+        assert_eq!(page.items[0], "500");
+        assert_eq!(page.next.unwrap().offset(), 550);
+        assert_eq!(page.total, Some(1000));
+    }
 
     #[test]
     fn identity_coordinates_reject_ambiguous_or_unbounded_values() {

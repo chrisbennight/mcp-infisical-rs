@@ -22,6 +22,8 @@ authenticated MCP user
           | private network A
           | Authorization: Bearer <service secret>
           | X-MCP-Identity: <gateway-signed JWT>
+          | or, when configured
+          | Authorization: Bearer <exchanged Authentik access token>
           v
   mcp-infisical-rs
   - authenticates every MCP request
@@ -34,10 +36,11 @@ authenticated MCP user
   Infisical REST API
 ```
 
-There are three distinct authorities:
+The gateway profile uses three distinct authorities.
 
 1. The user credential terminates at the gateway.
-2. The opaque service bearer authenticates the gateway to this server.
+2. The service bearer and signed identity authenticate the gateway and caller.
+   An exchanged Authentik token can carry both identities in one bearer.
 3. The Universal Auth credential authenticates this server to Infisical.
 
 Token passthrough is not used. MCP session identifiers are routing state and
@@ -75,21 +78,25 @@ It is not a guarantee of complete process-memory erasure.
 
 ## Authentication details
 
-The ingress bearer is a randomly generated 256-bit opaque value stored in
-Infisical, not a user token. Comparison uses a vetted constant-time primitive.
+The shared service bearer is a randomly generated 256-bit opaque value stored
+in Infisical. Comparison uses a vetted constant-time primitive.
 The server accepts `CURRENT` and optionally `PREVIOUS`; rotation adds the new
 server value, switches the gateway, and then removes the old value.
 
-In gateway mode, the signed identity is verified using the gateway JWKS. The verifier pins the
-configured issuer and audience (`infisical`, unless
-`INFISICAL_MCP_IDENTITY_AUDIENCE` sets another), rejects expired tokens and
-unsupported algorithms, and refreshes keys only through bounded,
-redirect-free requests that ignore ambient proxies. HTTPS is the default;
-loopback HTTP supports isolated tests, and an explicit private-HTTP opt-in
-permits only DNS-pinned container service names or private IP literals while
-still rejecting the IPv6 instance-metadata endpoint. A fresh unknown key
-identifier triggers one single-flight refresh, globally limited to once every
-five seconds. Failed JWKS fetches also impose a five-second cooldown for empty
+In gateway mode, the service bearer requires an EdDSA identity signed by
+the gateway. Its audience defaults to `infisical`. When
+[Authentik token exchange](http-configuration.md) is configured, the server
+also accepts an RS256 access token from Authentik. Its `sub` identifies the
+caller and the outermost `act.sub` must match the configured gateway.
+
+Each verifier has its own issuer, audience and signing key cache. Both reject
+expired tokens and unsupported algorithms and refresh keys only through bounded,
+redirect-free requests that ignore ambient proxies. HTTPS is the default.
+Loopback HTTP supports isolated tests. Only the gateway signing key endpoint
+allows an explicit private-HTTP opt-in for DNS-pinned container service names
+or private IP literals, excluding the IPv6 instance-metadata endpoint. A fresh unknown key
+identifier triggers one shared refresh, limited to once every five seconds
+per verifier. Failed JWKS fetches also impose a five-second cooldown for empty
 and expired caches. A cancelled fetch retains a bounded retry window through
 the request timeout plus that cooldown. Still-fresh cached keys remain usable;
 expired keys never become an availability fallback. Requests that require a
@@ -99,10 +106,10 @@ the server does not currently emit them as a per-user operation audit trail or
 use them to invent local authorization rules.
 
 The MCP path also enforces an exact host-authority allowlist, an explicit
-browser-origin allowlist, a one MiB default body bound, a 32-request default
-concurrency bound, and a 30-second default deadline. These limits do not wrap
-`/healthz`, so a saturated MCP workload does not make the container appear
-dead.
+browser-origin allowlist and a one MiB default body bound. MCP calls and
+file transfers share 32 request slots by default. The approval dashboard has
+its own pool of the same size so a busy server can still accept revocations.
+Both pools use a 30-second default request deadline. Health checks use neither.
 
 The upstream access token is cached until a conservative pre-expiry deadline.
 Concurrent callers share one refresh. A failed login imposes a five-second

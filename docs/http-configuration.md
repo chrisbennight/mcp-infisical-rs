@@ -28,8 +28,8 @@ enables the same DNS-pinned private-authority policy used by the Infisical API
 client. A present browser `Origin` is rejected unless it is explicitly
 configured; `Host` is always matched against exact authorities.
 
-`INFISICAL_MCP_IDENTITY_AUDIENCE` sets the only identity token audience the
-server accepts. It defaults to `infisical`. The gateway issues each identity
+`INFISICAL_MCP_IDENTITY_AUDIENCE` sets the audience for gateway-signed
+identities. It defaults to `infisical`. The gateway issues each identity
 token for the name the server is registered under. If a second instance is
 registered under another name, such as `infisical_parents`, set this variable to
 that name so two servers sharing one gateway bearer still reject each other's
@@ -71,12 +71,19 @@ authentication failure retries a declared idempotent read once; observable
 reads and mutations invalidate the rejected token for the next call but are
 never replayed.
 
+`INFISICAL_MCP_MAX_CONCURRENT_REQUESTS` limits the combined number of active
+`/mcp`, upload and download handlers (default 32, range 1 to 1024). The optional
+approval dashboard has a separate limit of the same size across all its routes.
+Waiting for a slot counts toward `INFISICAL_MCP_REQUEST_TIMEOUT_SECONDS`.
+Handlers release slots when they return a response or are cancelled. Download
+bytes remain charged until the response body is dropped. Health checks bypass
+both limits.
+
 `INFISICAL_API_MAX_CONCURRENT_REQUESTS` bounds simultaneous upstream HTTP
 requests across every client clone, including authentication, reads, and writes.
 It defaults to 32 and accepts 1 through 256 in both HTTP and stdio modes. Waiting
 for capacity consumes the same per-request timeout as network work. An exhausted
-budget rejects that HTTP request before sending it. This is separate from
-`INFISICAL_MCP_MAX_CONCURRENT_REQUESTS`, which bounds incoming HTTP requests.
+budget rejects that HTTP request before sending it.
 Bulk KMS private-key preflights also have a total deadline and at most eight
 concurrent reads per batch; they share the upstream budget with other work.
 
