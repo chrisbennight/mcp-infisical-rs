@@ -238,7 +238,7 @@ fn target_summary(
                 } else {
                     format!("{prefix}.{field}")
                 };
-                summary.insert(label, bounded_preview(value));
+                summary.insert(label, bounded_preview(value, 512));
             }
         }
     }
@@ -249,7 +249,7 @@ fn target_summary(
         .as_str()
         .or_else(|| arguments["change"]["role"].as_str())
     {
-        summary.insert("role".into(), bounded_preview(role));
+        summary.insert("role".into(), bounded_preview(role, 512));
     }
     let group_field = match operation {
         "groups.create" | "groups.update" => Some("slug"),
@@ -259,7 +259,7 @@ fn target_summary(
     if let Some(key) = group_field
         && let Some(value) = arguments[key].as_str()
     {
-        summary.insert(key.into(), bounded_preview(value));
+        summary.insert(key.into(), bounded_preview(value, 255 * 4));
     }
     if matches!(
         operation,
@@ -271,15 +271,16 @@ fn target_summary(
     {
         summary.insert(
             "roles".into(),
-            bounded_preview(&arguments["roles"].to_string()),
+            // Ten 128-byte role slugs plus JSON separators fit within 2 KiB.
+            bounded_preview(&arguments["roles"].to_string(), 2048),
         );
     }
     role_summary(&mut summary, operation, arguments);
     summary
 }
 
-fn bounded_preview(value: &str) -> String {
-    if value.len() <= 512 {
+fn bounded_preview(value: &str, max_bytes: usize) -> String {
+    if value.len() <= max_bytes {
         value.to_owned()
     } else {
         "[long coordinate omitted]".to_owned()

@@ -799,13 +799,14 @@ impl InfisicalClient {
         change: GroupMemberChange,
     ) -> Result<GroupUser, ResourceError> {
         if username.is_empty()
+            || username.chars().count() > 255
             || username.trim() != username
             || matches!(username.as_str(), "." | "..")
             || username.contains(['/', '\\'])
             || username.chars().any(char::is_control)
         {
             return Err(ResourceError::InvalidGroupInput(
-                "provide a non-empty username without surrounding whitespace, controls or path segments",
+                "provide a username of 1 to 255 characters without surrounding whitespace, controls or path segments",
             ));
         }
         let request = MemberRequest {

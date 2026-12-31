@@ -2036,7 +2036,7 @@ struct GroupUserInput {
     #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
     group_id: String,
     /// Exact Infisical username, including the domain for email usernames.
-    #[schemars(length(min = 1))]
+    #[schemars(length(min = 1, max = 255))]
     username: String,
 }
 
@@ -24356,6 +24356,10 @@ mod tests {
             (
                 "groups.users.add",
                 json!({"groupId":"group-1","username":"../alice"}),
+            ),
+            (
+                "groups.users.remove",
+                json!({"groupId":"group-1","username":"a".repeat(256),"confirm":true}),
             ),
             (
                 "groups.identities.remove",

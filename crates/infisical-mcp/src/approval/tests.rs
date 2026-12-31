@@ -717,14 +717,15 @@ fn role_approval_shows_assignment_impact_without_a_lookup() {
 }
 
 #[test]
-fn group_approval_identifies_the_group_and_the_affected_user() {
+fn group_approval_displays_complete_usernames_and_role_lists() {
     let (store, _, _) = setup(ApprovalLimits::default());
     let service = ApprovalService::new(
         store.clone(),
         &"https://approval.example.test".parse().unwrap(),
     )
     .unwrap();
-    let args = json!({"groupId":"team-1","username":"alex","confirm":true});
+    let username = "界".repeat(255);
+    let args = json!({"groupId":"team-1","username":username,"confirm":true});
     assert!(
         service
             .authorize(
@@ -738,5 +739,24 @@ fn group_approval_identifies_the_group_and_the_affected_user() {
     );
     let (_, session) = store.sessions().pop().unwrap();
     assert_eq!(session.target["groupId"], "team-1");
-    assert_eq!(session.target["username"], "alex");
+    assert_eq!(session.target["username"], username);
+    let roles: Vec<_> = (0..10).map(|i| format!("{}{i}", "r".repeat(127))).collect();
+    let args = json!({"groupId":"team-1","projectId":"project-1","roles":roles,"confirmReplaceAllRoles":true});
+    assert!(
+        service
+            .authorize(
+                &owner(),
+                "projectGroupMemberships.update",
+                &json!({"arguments":args}),
+                None,
+                None,
+            )
+            .is_err()
+    );
+    let (_, session) = store
+        .sessions()
+        .into_iter()
+        .find(|(_, s)| s.target.contains_key("roles"))
+        .unwrap();
+    assert_eq!(session.target["roles"], json!(roles).to_string());
 }
