@@ -204,6 +204,7 @@ fn target_summary(
         "folderId",
         "certificateId",
         "identityId",
+        "groupId",
         "roleId",
         "roleSlug",
         "organizationId",
@@ -237,33 +238,53 @@ fn target_summary(
                 } else {
                     format!("{prefix}.{field}")
                 };
-                summary.insert(label, bounded_preview(value));
+                summary.insert(label, bounded_preview(field, value));
             }
         }
     }
-    if matches!(operation, "identities.create" | "identities.update")
-        && let Some(role) = arguments["role"]
-            .as_str()
-            .or_else(|| arguments["change"]["role"].as_str())
+    if matches!(
+        operation,
+        "identities.create" | "identities.update" | "groups.create" | "groups.update"
+    ) && let Some(role) = arguments["role"]
+        .as_str()
+        .or_else(|| arguments["change"]["role"].as_str())
     {
-        summary.insert("role".into(), bounded_preview(role));
+        summary.insert("role".into(), bounded_preview("role", role));
+    }
+    let group_field = match operation {
+        "groups.create" | "groups.update" => Some("slug"),
+        "groups.users.add" | "groups.users.remove" => Some("username"),
+        _ => None,
+    };
+    if let Some(key) = group_field
+        && let Some(value) = arguments[key].as_str()
+    {
+        summary.insert(key.into(), bounded_preview(key, value));
     }
     if matches!(
         operation,
-        "projectIdentityMemberships.create" | "projectIdentityMemberships.update"
+        "projectIdentityMemberships.create"
+            | "projectIdentityMemberships.update"
+            | "projectGroupMemberships.create"
+            | "projectGroupMemberships.update"
     ) && arguments["roles"].is_array()
     {
         summary.insert(
             "roles".into(),
-            bounded_preview(&arguments["roles"].to_string()),
+            bounded_preview("roles", &arguments["roles"].to_string()),
         );
     }
     role_summary(&mut summary, operation, arguments);
     summary
 }
 
-fn bounded_preview(value: &str) -> String {
-    if value.len() <= 512 {
+fn bounded_preview(field: &str, value: &str) -> String {
+    // A 255-character name or ten serialized 128-byte role slugs can exceed 512 bytes.
+    let max_bytes = match field {
+        "name" | "username" | "roles" => 2048,
+        _ => 512,
+    };
+    if value.len() <= max_bytes {
         value.to_owned()
     } else {
         "[long coordinate omitted]".to_owned()

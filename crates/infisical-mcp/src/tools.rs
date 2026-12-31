@@ -98,28 +98,29 @@ use infisical_api::{
     FolderName, FolderParent, FolderUpdate, GitHubAppConnection, GitHubAppConnectionChange,
     GitHubAppConnectionCreation, GitHubAppConnectionCredentials, GitHubInstance, GitHubSecretSync,
     GitHubSecretSyncChange, GitHubSecretSyncCreation, GitHubSecretSyncDestination,
-    GitHubSecretSyncOptions, GitHubSyncVisibility, Group, GroupId, GroupMember,
-    GroupMemberTypeFilter, GroupProject, GroupProjectFilter, IdentityChange, IdentityCreation,
-    IdentityId, IdentityName, IdentityProjectAdditionalPrivilege,
-    IdentityProjectAdditionalPrivilegeSummary, InfisicalClient, InternalCertificateAuthority,
-    InternalCertificateAuthorityChange, InternalCertificateAuthorityCreation,
-    InternalCertificateAuthorityType, IssuedSshCertificate, KmsBulkImportEntry,
-    KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData, KmsDecryptedData, KmsKey,
-    KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId, KmsKeyListRequest, KmsKeyMaterial,
-    KmsKeyName, KmsKeyUsage, KmsPrivateKey, KmsPublicKey, KmsSignature, KmsSigningAlgorithm,
-    KmsSigningAlgorithms, KmsVerification, KubernetesAuthChange, KubernetesAuthConfig,
-    KubernetesAuthSettings, KubernetesTokenReviewerJwtChange, MAX_FOLDER_BATCH_SIZE,
-    MAX_KMS_BULK_KEYS, MachineIdentity, MachineIdentityPage, NewProjectSlug, OrganizationId,
-    OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, Project, ProjectChange,
-    ProjectCreation, ProjectDescription, ProjectGroupMembership, ProjectId,
-    ProjectIdentityMembership, ProjectKind, ProjectMemberIdentity, ProjectMemberUser,
-    ProjectMembershipId, ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch,
-    ProjectMembershipRole, ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectName,
-    ProjectRoleSlug, ProjectSlug, ProjectUserInvitation, ProjectUserMembership, RenewedCertificate,
-    RevealedSecret, Role, RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug, RoleSummary,
-    RotationTimeOfDay, SecretBatchMutationReceipt, SecretImport, SecretImportChange,
-    SecretImportId, SecretImportPosition, SecretMetadata, SecretMutationReceipt, SecretName,
-    SecretPath, SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation,
+    GitHubSecretSyncOptions, GitHubSyncVisibility, Group, GroupChanges, GroupId,
+    GroupIdentityReceipt, GroupMember, GroupMemberChange, GroupMemberTypeFilter, GroupProject,
+    GroupProjectFilter, GroupReference, GroupUser, IdentityChange, IdentityCreation, IdentityId,
+    IdentityName, IdentityProjectAdditionalPrivilege, IdentityProjectAdditionalPrivilegeSummary,
+    InfisicalClient, InternalCertificateAuthority, InternalCertificateAuthorityChange,
+    InternalCertificateAuthorityCreation, InternalCertificateAuthorityType, IssuedSshCertificate,
+    KmsBulkImportEntry, KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData,
+    KmsDecryptedData, KmsKey, KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId,
+    KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage, KmsPrivateKey, KmsPublicKey,
+    KmsSignature, KmsSigningAlgorithm, KmsSigningAlgorithms, KmsVerification, KubernetesAuthChange,
+    KubernetesAuthConfig, KubernetesAuthSettings, KubernetesTokenReviewerJwtChange,
+    MAX_FOLDER_BATCH_SIZE, MAX_KMS_BULK_KEYS, MachineIdentity, MachineIdentityPage, NewProjectSlug,
+    OrganizationGroupMembership, OrganizationId, OrganizationRole, Page, PageRequest,
+    PointInTimeVersionLimit, Project, ProjectChange, ProjectCreation, ProjectDescription,
+    ProjectGroupMembership, ProjectGroupRemoval, ProjectId, ProjectIdentityMembership, ProjectKind,
+    ProjectMemberIdentity, ProjectMemberUser, ProjectMembershipId,
+    ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch, ProjectMembershipRole,
+    ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectName, ProjectRoleSlug, ProjectSlug,
+    ProjectUserInvitation, ProjectUserMembership, RenewedCertificate, RevealedSecret, Role,
+    RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug, RoleSummary, RotationTimeOfDay,
+    SecretBatchMutationReceipt, SecretImport, SecretImportChange, SecretImportId,
+    SecretImportPosition, SecretMetadata, SecretMutationReceipt, SecretName, SecretPath,
+    SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation,
     SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
     SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
     SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredential,
@@ -245,6 +246,19 @@ pub(crate) const PROJECT_ROLES_LIST_TOOL: &str = "projectRoles.list";
 pub(crate) const PROJECT_ROLES_GET_TOOL: &str = "projectRoles.get";
 pub(crate) const ORGANIZATION_ROLES_LIST_TOOL: &str = "organizationRoles.list";
 pub(crate) const ORGANIZATION_ROLES_GET_TOOL: &str = "organizationRoles.get";
+pub(crate) const GROUPS_CREATE_TOOL: &str = "groups.create";
+pub(crate) const GROUPS_UPDATE_TOOL: &str = "groups.update";
+pub(crate) const GROUPS_DELETE_TOOL: &str = "groups.delete";
+pub(crate) const GROUP_USERS_ADD_TOOL: &str = "groups.users.add";
+pub(crate) const GROUP_USERS_REMOVE_TOOL: &str = "groups.users.remove";
+pub(crate) const GROUP_IDENTITIES_ADD_TOOL: &str = "groups.identities.add";
+pub(crate) const GROUP_IDENTITIES_REMOVE_TOOL: &str = "groups.identities.remove";
+pub(crate) const PROJECT_GROUP_MEMBERSHIPS_CREATE_TOOL: &str = "projectGroupMemberships.create";
+pub(crate) const PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL: &str = "projectGroupMemberships.update";
+pub(crate) const PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL: &str = "projectGroupMemberships.delete";
+pub(crate) const ORGANIZATION_GROUP_MEMBERSHIPS_LIST_TOOL: &str =
+    "organizationGroupMemberships.list";
+pub(crate) const ORGANIZATION_GROUP_MEMBERSHIPS_GET_TOOL: &str = "organizationGroupMemberships.get";
 pub(crate) const GROUPS_LIST_TOOL: &str = "groups.list";
 pub(crate) const GROUPS_GET_TOOL: &str = "groups.get";
 pub(crate) const GROUP_MEMBERS_LIST_TOOL: &str = "groups.members.list";
@@ -1970,6 +1984,129 @@ impl GroupTargetInput {
     fn into_group_id(self) -> Result<GroupId, McpError> {
         GroupId::new(self.group_id).map_err(invalid_input)
     }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GroupCreateInput {
+    /// Group display name without surrounding whitespace. Infisical allows up to 255 UTF-16 code units.
+    #[schemars(length(min = 1, max = 255))]
+    name: String,
+    /// Group slug. Omit to let Infisical generate it.
+    #[schemars(
+        length(min = 5, max = 255),
+        regex(pattern = r"^[a-z0-9]+(-[a-z0-9]+)*$")
+    )]
+    slug: Option<String>,
+    /// Organization role slug. Infisical defaults to no-access.
+    role: Option<RoleSlug>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GroupUpdateInput {
+    #[serde(flatten)]
+    target: GroupTargetInput,
+    /// New group display name up to 255 UTF-16 code units. Omit to preserve the current name.
+    #[schemars(length(min = 1, max = 255))]
+    name: Option<String>,
+    /// New group slug. Omit to preserve the current slug.
+    #[schemars(
+        length(min = 5, max = 255),
+        regex(pattern = r"^[a-z0-9]+(-[a-z0-9]+)*$")
+    )]
+    slug: Option<String>,
+    /// Replacement organization role slug for all group members.
+    role: Option<RoleSlug>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GroupDeleteInput {
+    #[serde(flatten)]
+    target: GroupTargetInput,
+    /// Must be true to delete the group and revoke its assignments.
+    confirm: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GroupUserInput {
+    /// Exact Infisical group identifier.
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    group_id: String,
+    /// Exact Infisical username, including the domain for email usernames.
+    #[schemars(length(min = 1, max = 255))]
+    username: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GroupUserRemovalInput {
+    #[serde(flatten)]
+    member: GroupUserInput,
+    /// Must be true to revoke the user's group membership.
+    confirm: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GroupIdentityInput {
+    /// Exact Infisical group identifier.
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    group_id: String,
+    /// Machine identity whose group membership changes.
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    identity_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GroupIdentityRemovalInput {
+    #[serde(flatten)]
+    member: GroupIdentityInput,
+    /// Must be true to revoke the machine identity's group membership.
+    confirm: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProjectGroupCreateInput {
+    #[serde(flatten)]
+    target: ProjectGroupMembershipTargetInput,
+    /// Complete set of distinct permanent built-in or custom project role slugs.
+    #[schemars(length(min = 1, max = 10))]
+    roles: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProjectGroupUpdateInput {
+    #[serde(flatten)]
+    target: ProjectGroupMembershipTargetInput,
+    /// Complete replacement set of permanent project role slugs.
+    #[schemars(length(min = 1, max = 10))]
+    roles: Vec<String>,
+    /// Must be true to replace all project roles, including temporary roles.
+    confirm_replace_all_roles: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProjectGroupDeleteInput {
+    #[serde(flatten)]
+    target: ProjectGroupMembershipTargetInput,
+    /// Must be true to remove the group from the project.
+    confirm: bool,
+}
+
+fn confirm_group_change(confirm: bool) -> Result<(), McpError> {
+    if !confirm {
+        return Err(invalid_input(
+            "set confirm to true to apply the group change",
+        ));
+    }
+    Ok(())
 }
 
 fn default_group_member_type() -> GroupMemberTypeFilter {
@@ -9511,6 +9648,7 @@ fn build_operation_catalog() -> Vec<OperationDefinition> {
     tools.extend(kms_tools());
     tools.extend(dynamic_secret_tools());
     tools.extend(ssh_host_tools());
+    tools.extend(group_administration_tools());
     tools
 }
 
@@ -10308,6 +10446,71 @@ fn role_tools() -> [OperationDefinition; 10] {
         read_tool::<OrganizationRoleTargetInput, Role>(
             ORGANIZATION_ROLES_GET_TOOL,
             "Get one organization role by stable slug, including its normalized permission rules.",
+            true,
+        ),
+    ]
+}
+
+fn group_administration_tools() -> [OperationDefinition; 12] {
+    [
+        mutation_tool::<GroupCreateInput, GroupReference>(
+            GROUPS_CREATE_TOOL,
+            "Create an organization group with a generated or explicit slug and an optional organization role.",
+            false,
+        ),
+        mutation_tool::<GroupUpdateInput, GroupReference>(
+            GROUPS_UPDATE_TOOL,
+            "Change the supplied group fields. A role change affects every group member.",
+            false,
+        ),
+        mutation_tool::<GroupDeleteInput, GroupReference>(
+            GROUPS_DELETE_TOOL,
+            "Delete the exact group and revoke its assignments.",
+            true,
+        ),
+        mutation_tool::<GroupUserInput, GroupUser>(
+            GROUP_USERS_ADD_TOOL,
+            "Add a user to a group by exact username.",
+            false,
+        ),
+        mutation_tool::<GroupUserRemovalInput, GroupUser>(
+            GROUP_USERS_REMOVE_TOOL,
+            "Remove a user from a group by exact username.",
+            true,
+        ),
+        mutation_tool::<GroupIdentityInput, GroupIdentityReceipt>(
+            GROUP_IDENTITIES_ADD_TOOL,
+            "Add a machine identity to a group by exact ID.",
+            false,
+        ),
+        mutation_tool::<GroupIdentityRemovalInput, GroupIdentityReceipt>(
+            GROUP_IDENTITIES_REMOVE_TOOL,
+            "Remove a machine identity from a group by exact ID.",
+            true,
+        ),
+        mutation_tool::<ProjectGroupCreateInput, ProjectGroupMembership>(
+            PROJECT_GROUP_MEMBERSHIPS_CREATE_TOOL,
+            "Assign a group to a project with permanent built-in or custom roles.",
+            false,
+        ),
+        mutation_tool::<ProjectGroupUpdateInput, ProjectMembershipRoleSet>(
+            PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL,
+            "Replace all group roles in a project, including temporary roles, with permanent roles.",
+            true,
+        ),
+        mutation_tool::<ProjectGroupDeleteInput, ProjectGroupRemoval>(
+            PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL,
+            "Remove one group from a project without deleting the group.",
+            true,
+        ),
+        read_tool::<GroupsListInput, Page<OrganizationGroupMembership>>(
+            ORGANIZATION_GROUP_MEMBERSHIPS_LIST_TOOL,
+            "List a bounded page of group memberships in the authenticated organization.",
+            true,
+        ),
+        read_tool::<GroupTargetInput, OrganizationGroupMembership>(
+            ORGANIZATION_GROUP_MEMBERSHIPS_GET_TOOL,
+            "Get one membership by group ID in the authenticated organization.",
             true,
         ),
     ]
@@ -11369,6 +11572,18 @@ fn tool_title(name: &str) -> &'static str {
         PROJECT_ROLES_GET_TOOL => "Get project role",
         ORGANIZATION_ROLES_LIST_TOOL => "List organization roles",
         ORGANIZATION_ROLES_GET_TOOL => "Get organization role",
+        GROUPS_CREATE_TOOL => "Create group",
+        GROUPS_UPDATE_TOOL => "Update group",
+        GROUPS_DELETE_TOOL => "Delete group",
+        GROUP_USERS_ADD_TOOL => "Add group user",
+        GROUP_USERS_REMOVE_TOOL => "Remove group user",
+        GROUP_IDENTITIES_ADD_TOOL => "Add group identity",
+        GROUP_IDENTITIES_REMOVE_TOOL => "Remove group identity",
+        PROJECT_GROUP_MEMBERSHIPS_CREATE_TOOL => "Create project group membership",
+        PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL => "Update project group membership",
+        PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL => "Delete project group membership",
+        ORGANIZATION_GROUP_MEMBERSHIPS_LIST_TOOL => "List organization group memberships",
+        ORGANIZATION_GROUP_MEMBERSHIPS_GET_TOOL => "Get organization group membership",
         GROUPS_LIST_TOOL => "List groups",
         GROUPS_GET_TOOL => "Get group",
         GROUP_MEMBERS_LIST_TOOL => "List group members",
@@ -15314,7 +15529,174 @@ fn is_group_tool(name: &str) -> bool {
             | GROUP_PROJECTS_LIST_TOOL
             | PROJECT_GROUP_MEMBERSHIPS_LIST_TOOL
             | PROJECT_GROUP_MEMBERSHIPS_GET_TOOL
+            | GROUPS_CREATE_TOOL
+            | GROUPS_UPDATE_TOOL
+            | GROUPS_DELETE_TOOL
+            | GROUP_USERS_ADD_TOOL
+            | GROUP_USERS_REMOVE_TOOL
+            | GROUP_IDENTITIES_ADD_TOOL
+            | GROUP_IDENTITIES_REMOVE_TOOL
+            | PROJECT_GROUP_MEMBERSHIPS_CREATE_TOOL
+            | PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL
+            | PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL
+            | ORGANIZATION_GROUP_MEMBERSHIPS_LIST_TOOL
+            | ORGANIZATION_GROUP_MEMBERSHIPS_GET_TOOL
     )
+}
+
+async fn dispatch_group_mutation(
+    client: &InfisicalClient,
+    params: &mut CallToolRequestParams,
+) -> Result<CallToolResult, McpError> {
+    match params.name.as_ref() {
+        GROUPS_CREATE_TOOL => {
+            let input = parse_arguments::<GroupCreateInput>(
+                params,
+                "expected a group name and optional slug and role",
+            )?;
+            let changes = GroupChanges {
+                name: Some(input.name),
+                slug: input.slug,
+                role: input.role,
+            };
+            tool_result(client.create_group(&changes).await)
+        }
+        GROUPS_UPDATE_TOOL => {
+            let input = parse_arguments::<GroupUpdateInput>(
+                params,
+                "expected a group ID and changed fields",
+            )?;
+            let changes = GroupChanges {
+                name: input.name,
+                slug: input.slug,
+                role: input.role,
+            };
+            tool_result(
+                client
+                    .update_group(&input.target.into_group_id()?, changes)
+                    .await,
+            )
+        }
+        GROUPS_DELETE_TOOL => {
+            let input = parse_arguments::<GroupDeleteInput>(
+                params,
+                "expected a group ID and deletion confirmation",
+            )?;
+            confirm_group_change(input.confirm)?;
+            tool_result(client.delete_group(&input.target.into_group_id()?).await)
+        }
+        GROUP_USERS_ADD_TOOL | GROUP_USERS_REMOVE_TOOL => {
+            let (member, change) = if params.name == GROUP_USERS_ADD_TOOL {
+                (
+                    parse_arguments::<GroupUserInput>(params, "expected a group ID and username")?,
+                    GroupMemberChange::Add,
+                )
+            } else {
+                let input = parse_arguments::<GroupUserRemovalInput>(
+                    params,
+                    "expected a group ID, username and confirmation",
+                )?;
+                confirm_group_change(input.confirm)?;
+                (input.member, GroupMemberChange::Remove)
+            };
+            tool_result(
+                client
+                    .change_group_user(
+                        &GroupId::new(member.group_id).map_err(invalid_input)?,
+                        member.username,
+                        change,
+                    )
+                    .await,
+            )
+        }
+        GROUP_IDENTITIES_ADD_TOOL | GROUP_IDENTITIES_REMOVE_TOOL => {
+            let (member, change) = if params.name == GROUP_IDENTITIES_ADD_TOOL {
+                (
+                    parse_arguments::<GroupIdentityInput>(
+                        params,
+                        "expected a group ID and identity ID",
+                    )?,
+                    GroupMemberChange::Add,
+                )
+            } else {
+                let input = parse_arguments::<GroupIdentityRemovalInput>(
+                    params,
+                    "expected a group ID, identity ID and confirmation",
+                )?;
+                confirm_group_change(input.confirm)?;
+                (input.member, GroupMemberChange::Remove)
+            };
+            let identity = IdentityId::new(member.identity_id).map_err(invalid_input)?;
+            tool_result(
+                client
+                    .change_group_identity(
+                        &GroupId::new(member.group_id).map_err(invalid_input)?,
+                        &identity,
+                        change,
+                    )
+                    .await,
+            )
+        }
+        _ => Err(McpError::method_not_found::<
+            rmcp::model::CallToolRequestMethod,
+        >()),
+    }
+}
+
+async fn dispatch_project_group_mutation(
+    client: &InfisicalClient,
+    params: &mut CallToolRequestParams,
+) -> Result<CallToolResult, McpError> {
+    match params.name.as_ref() {
+        PROJECT_GROUP_MEMBERSHIPS_CREATE_TOOL => {
+            let input = parse_arguments::<ProjectGroupCreateInput>(
+                params,
+                "expected project and group IDs and roles",
+            )?;
+            let (project, group) = input.target.into_parts()?;
+            tool_result(
+                client
+                    .create_project_group_membership(
+                        &project,
+                        &group,
+                        project_membership_roles(input.roles)?,
+                    )
+                    .await,
+            )
+        }
+        PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL => {
+            let input = parse_arguments::<ProjectGroupUpdateInput>(
+                params,
+                "expected project and group IDs, roles and confirmation",
+            )?;
+            let (project, group) = input.target.into_parts()?;
+            tool_result(
+                client
+                    .update_project_group_membership(
+                        &project,
+                        &group,
+                        project_membership_roles(input.roles)?,
+                        input.confirm_replace_all_roles,
+                    )
+                    .await,
+            )
+        }
+        PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL => {
+            let input = parse_arguments::<ProjectGroupDeleteInput>(
+                params,
+                "expected project and group IDs and confirmation",
+            )?;
+            let (project, group) = input.target.into_parts()?;
+            tool_result(
+                client
+                    .delete_project_group_membership(&project, &group, input.confirm)
+                    .await,
+            )
+        }
+        _ => Err(McpError::method_not_found::<
+            rmcp::model::CallToolRequestMethod,
+        >()),
+    }
 }
 
 async fn dispatch_group_workflow(
@@ -15322,6 +15704,37 @@ async fn dispatch_group_workflow(
     params: &mut CallToolRequestParams,
 ) -> Result<CallToolResult, McpError> {
     match params.name.as_ref() {
+        GROUPS_CREATE_TOOL
+        | GROUPS_UPDATE_TOOL
+        | GROUPS_DELETE_TOOL
+        | GROUP_USERS_ADD_TOOL
+        | GROUP_USERS_REMOVE_TOOL
+        | GROUP_IDENTITIES_ADD_TOOL
+        | GROUP_IDENTITIES_REMOVE_TOOL => dispatch_group_mutation(client, params).await,
+        PROJECT_GROUP_MEMBERSHIPS_CREATE_TOOL
+        | PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL
+        | PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL => {
+            dispatch_project_group_mutation(client, params).await
+        }
+        ORGANIZATION_GROUP_MEMBERSHIPS_LIST_TOOL => {
+            let input = parse_arguments::<GroupsListInput>(
+                params,
+                "expected membership pagination fields",
+            )?;
+            tool_result(
+                client
+                    .list_organization_group_memberships(input.into_request()?)
+                    .await,
+            )
+        }
+        ORGANIZATION_GROUP_MEMBERSHIPS_GET_TOOL => {
+            let input = parse_arguments::<GroupTargetInput>(params, "expected a group ID")?;
+            tool_result(
+                client
+                    .get_organization_group_membership(&input.into_group_id()?)
+                    .await,
+            )
+        }
         GROUPS_LIST_TOOL => {
             let input = parse_arguments::<GroupsListInput>(
                 params,
@@ -16767,17 +17180,16 @@ fn role_capabilities() -> [Capability; 4] {
     ]
 }
 
-fn group_capabilities() -> [Capability; 4] {
+fn group_capabilities() -> [Capability; 6] {
     [
         available("groups.read"),
-        unavailable(
-            "groups.admin",
-            "group creation, update, and deletion require Infisical's Groups plan feature; partial administration is not exposed",
-        ),
+        available("groups.admin"),
         available("projectGroupMemberships.read"),
+        available("projectGroupMemberships.admin"),
+        available("organizationGroupMemberships.read"),
         unavailable(
-            "projectGroupMemberships.admin",
-            "project group-membership administration depends on the plan-gated group lifecycle and temporary role scheduling is not implemented",
+            "organizationGroupMemberships.availableGroups.read",
+            "discovery of parent groups available to link to a sub-organization is not implemented",
         ),
     ]
 }
@@ -16923,7 +17335,7 @@ fn identity_omission_capabilities() -> [Capability; 8] {
         ),
         unavailable(
             "organizationGroupMemberships.admin",
-            "organization group-membership administration is plan-gated and not exposed as a partial lifecycle",
+            "the pinned organization group-membership writes require a user JWT and do not accept Universal Auth identity tokens",
         ),
         unavailable(
             "organizationSso.admin",
@@ -23805,6 +24217,175 @@ mod tests {
         assert_eq!(projects["items"][0]["type"], "secret-manager");
         assert_eq!(memberships["items"][0]["roles"][0]["role"], "viewer");
         assert_eq!(membership["group"]["slug"], "operators");
+    }
+
+    async fn mount_group_changes(server: &MockServer, create: &Value) {
+        let group = group_handler_fixture();
+        let user = json!({"id":"user-1", "username":"ada@example.test"});
+        let identity = json!({"id":"machine-1"});
+        let assignment = json!({"roles":[{"role":"viewer", "isTemporary":false}]});
+        let project = "/api/v1/projects/project-1/memberships/groups/group-1";
+        let membership = project_group_membership_handler_fixture();
+        let mut org = membership.clone();
+        org.as_object_mut().unwrap().remove("projectId");
+        let org_path = "/api/v1/organizations/memberships/groups";
+        let user_path = "/api/v1/groups/group-1/users/ada@example.test";
+        let identity_path = "/api/v1/groups/group-1/machine-identities/machine-1";
+        for (verb, route, body, response) in [
+            (
+                "POST",
+                "/api/v1/groups",
+                Some(create.clone()),
+                group.clone(),
+            ),
+            (
+                "PATCH",
+                "/api/v1/groups/group-1",
+                Some(json!({"role":"auditor"})),
+                group.clone(),
+            ),
+            ("DELETE", "/api/v1/groups/group-1", None, group),
+            ("POST", user_path, None, user.clone()),
+            ("DELETE", user_path, None, user),
+            ("POST", identity_path, None, identity.clone()),
+            ("DELETE", identity_path, None, identity),
+            (
+                "GET",
+                org_path,
+                None,
+                json!({"groupMemberships":[org],"totalCount":1}),
+            ),
+            (
+                "GET",
+                "/api/v1/organizations/memberships/groups/group-1",
+                None,
+                json!({"groupMembership":org}),
+            ),
+            (
+                "POST",
+                project,
+                Some(assignment.clone()),
+                json!({"groupMembership":membership}),
+            ),
+            (
+                "PATCH",
+                project,
+                Some(assignment),
+                json!({"roles":[{"id":"r","projectMembershipId":"membership-1","role":"viewer","isTemporary":false}]}),
+            ),
+            (
+                "DELETE",
+                project,
+                None,
+                json!({"groupMembership":{"id":"membership-1","projectId":"project-1","groupId":"group-1"}}),
+            ),
+        ] {
+            let mut mock = Mock::given(method(verb)).and(path(route));
+            if let Some(expected) = body {
+                mock = mock.and(body_json(expected));
+            }
+            mock.respond_with(ResponseTemplate::new(200).set_body_json(response))
+                .expect(1)
+                .mount(server)
+                .await;
+        }
+    }
+
+    #[tokio::test]
+    async fn group_changes_and_organization_memberships_use_the_pinned_contracts() {
+        let server = MockServer::start().await;
+        let client = client(&server).await;
+        let create = json!({"name":"Operators", "slug":"operators", "role":"auditor"});
+        mount_group_changes(&server, &create).await;
+        for (name, args) in [
+            ("groups.create", create),
+            (
+                "groups.update",
+                json!({"groupId":"group-1","role":"auditor"}),
+            ),
+            (
+                "groups.users.add",
+                json!({"groupId":"group-1","username":"ada@example.test"}),
+            ),
+            (
+                "groups.users.remove",
+                json!({"groupId":"group-1","username":"ada@example.test","confirm":true}),
+            ),
+            (
+                "groups.identities.add",
+                json!({"groupId":"group-1","identityId":"machine-1"}),
+            ),
+            (
+                "groups.identities.remove",
+                json!({"groupId":"group-1","identityId":"machine-1","confirm":true}),
+            ),
+            ("organizationGroupMemberships.list", json!({"limit":1})),
+            (
+                "organizationGroupMemberships.get",
+                json!({"groupId":"group-1"}),
+            ),
+            (
+                "projectGroupMemberships.create",
+                json!({"groupId":"group-1","projectId":"project-1","roles":["viewer"]}),
+            ),
+            (
+                "projectGroupMemberships.update",
+                json!({"groupId":"group-1","projectId":"project-1","roles":["viewer"],"confirmReplaceAllRoles":true}),
+            ),
+            (
+                "projectGroupMemberships.delete",
+                json!({"groupId":"group-1","projectId":"project-1","confirm":true}),
+            ),
+            ("groups.delete", json!({"groupId":"group-1","confirm":true})),
+        ] {
+            let result = dispatch_tool(&client, None, request(name, &args))
+                .await
+                .unwrap();
+            assert_ne!(result.is_error, Some(true), "{name}");
+            assert!(result.structured_content.unwrap().is_object(), "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_group_changes_never_reach_authentication() {
+        let server = MockServer::start().await;
+        let client = unused_client(&server);
+        for (name, args) in [
+            ("groups.create", json!({"name":"Operators","slug":"BAD"})),
+            ("groups.create", json!({"name":"🦀".repeat(128)})),
+            ("groups.update", json!({"groupId":"group-1"})),
+            (
+                "groups.users.add",
+                json!({"groupId":"group-1","username":"../alice"}),
+            ),
+            (
+                "groups.users.remove",
+                json!({"groupId":"group-1","username":"a".repeat(256),"confirm":true}),
+            ),
+            (
+                "groups.identities.remove",
+                json!({"groupId":"group-1","identityId":"machine-1","confirm":false}),
+            ),
+            (
+                "projectGroupMemberships.create",
+                json!({"groupId":"group-1","projectId":"project-1","roles":["viewer","viewer"]}),
+            ),
+            (
+                "projectGroupMemberships.update",
+                json!({"groupId":"group-1","projectId":"project-1","roles":["viewer"],"confirmReplaceAllRoles":false}),
+            ),
+            (
+                "projectGroupMemberships.delete",
+                json!({"groupId":"group-1","projectId":"project-1","confirm":false}),
+            ),
+        ] {
+            let result = dispatch_tool(&client, None, request(name, &args)).await;
+            assert!(
+                result.is_err() || result.unwrap().is_error == Some(true),
+                "{name}"
+            );
+        }
+        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     fn serialized_additional_privilege_fixture() -> Value {

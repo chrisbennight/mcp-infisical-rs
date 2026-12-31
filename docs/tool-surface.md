@@ -185,7 +185,12 @@ The operations below are served through the executors above.
 `organizationRoles.list`, `organizationRoles.get`, `organizationRoles.create`,
 `organizationRoles.update`, `organizationRoles.delete`,
 `groups.list`, `groups.get`, `groups.members.list`, `groups.projects.list`,
+`groups.create`, `groups.update`, `groups.delete`, `groups.users.add`,
+`groups.users.remove`, `groups.identities.add`, `groups.identities.remove`,
+`organizationGroupMemberships.list`, `organizationGroupMemberships.get`,
 `projectGroupMemberships.list`, `projectGroupMemberships.get`,
+`projectGroupMemberships.create`, `projectGroupMemberships.update`,
+`projectGroupMemberships.delete`,
 `identityProjectAdditionalPrivileges.list`,
 `identityProjectAdditionalPrivileges.get`,
 `identityProjectAdditionalPrivileges.getBySlug`,
@@ -1266,31 +1271,26 @@ could otherwise discard. Infisical validates subject and action combinations.
 If the returned role differs from the requested permissions, check the current
 role before submitting another change.
 
-## Group and project group-membership discovery
+## Groups and memberships
 
-The six group tools use the pinned v1 group and project-membership routes,
-which accept Universal Auth identity tokens for reads. `groups.list` applies
-bounded local pagination to the complete organization collection, while
-`groups.members.list` and `groups.projects.list` forward bounded offset and
-limit values to Infisical. Exact reads use validated group, project, and group
-membership coordinates. Project-membership responses are rejected if the
-returned project or group does not match those coordinates.
+Groups belong to the authenticated organization. `groups.list` paginates
+locally. Member and project lists use upstream pagination. A project with
+a null `joinedGroupAt` is unassigned. Use `groups.get` to inspect the current
+organization role. Create and update accept a built-in or custom role slug
+and return the group's identifiers, name and slug. Omitted update fields
+are preserved. Use the exact username for user membership changes and the
+identity ID for machine identities. Removals and group deletion require
+`confirm: true`.
 
-Group outputs include stable group identity, organization-role assignment, and
-timestamps. Member results distinguish human users from machine identities.
-Human results contain sanitized PII—username, optional email and names, user ID,
-and join time—while machine-identity results contain only ID, display name, and
-join time. Group project listing supports all, assigned, and unassigned views;
-the nullable `joinedGroupAt` timestamp preserves the assignment state rather
-than presenting every organization project as a membership.
+Project group creation and update take complete, permanent role assignments.
+Update requires `confirmReplaceAllRoles: true` and removes omitted roles,
+including temporary ones. Deleting the membership with `confirm: true`
+removes the group from that project and leaves the group itself intact.
 
-Group creation, update, and deletion require Infisical's Groups plan feature.
-`server_capabilities` therefore reports `groups.admin` unavailable. Project
-group-membership administration is also unavailable because a useful complete
-lifecycle depends on that plan-gated group administration, and this build does
-not implement temporary role scheduling. The read capabilities remain explicit
-as `groups.read` and `projectGroupMemberships.read`; no partial mutation or
-generic route passthrough is exposed.
+`organizationGroupMemberships.list` and `organizationGroupMemberships.get`
+return group assignments in the authenticated organization, including linked
+groups owned by a parent organization. Upstream requires a user JWT for
+writes to this membership resource.
 
 ## Identity project additional privileges
 
