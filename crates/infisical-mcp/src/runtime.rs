@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::files::SecretFilePlane;
 
 /// Revision of the discovery schemas; clients must include it in cache keys.
-pub const SCHEMA_REVISION: &str = "2026-12-31.1";
+pub const SCHEMA_REVISION: &str = "2026-12-31.2";
 
 /// gateway: bearer plus identity JWT; standalone: bearer only.
 #[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
@@ -53,18 +53,12 @@ pub enum Transport {
 pub(crate) struct RuntimeCapabilities {
     /// Approval required; use approvalToken and `approval_session`.
     pub human_approval: bool,
-    /// Enabled operation profile.
     pub operation_profile: crate::policy::OperationProfile,
-    /// Active transport.
     pub transport: Transport,
-    /// HTTP authentication profile.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub http_profile: Option<HttpProfile>,
-    /// Enforced limits.
     limits: RuntimeLimits,
-    /// Secret and result delivery.
     delivery: DeliveryCapabilities,
-    /// Upstream access is not probed.
     #[schemars(extend("const" = "notProbed"))]
     upstream_access: &'static str,
 }
@@ -94,15 +88,12 @@ struct RuntimeLimits {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct DeliveryCapabilities {
-    /// Default secret delivery.
     default_secret_delivery: &'static str,
-    /// Secret delivery modes.
     secret_modes: Vec<&'static str>,
     /// Whole-result delivery modes.
     result_modes: Vec<&'static str>,
     /// Typed upload support.
     upload_references: bool,
-    /// In-memory transfer limits.
     #[serde(skip_serializing_if = "Option::is_none")]
     file_transfer: Option<crate::files::FileCapabilities>,
 }
