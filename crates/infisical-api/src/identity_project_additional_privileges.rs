@@ -270,7 +270,7 @@ impl AdditionalPrivilegeChange {
     }
 }
 
-fn validate_permissions(
+pub(crate) fn validate_permissions(
     permissions: &[RolePermission],
 ) -> Result<(), AdditionalPrivilegeInputError> {
     if permissions.len() > MAX_ADDITIONAL_PRIVILEGE_PERMISSIONS {

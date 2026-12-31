@@ -4423,6 +4423,54 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn role_edits_keep_certificate_scope_and_clear_organization_rules_on_the_wire() {
+        let (router, key, upstream) = test_router().await;
+        let now = unix_timestamp();
+        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
+        Mock::given(method("POST")).and(path("/api/v1/auth/universal-auth/login"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"accessToken":"wire-role-test","expiresIn":60,"accessTokenMaxTTL":120,"tokenType":"Bearer"}))).expect(1).mount(&upstream).await;
+        for (op, base, scope, owner, permissions) in [
+            (
+                "projectRoles.update",
+                "projects/project-1",
+                "projectId",
+                "project-1",
+                json!([{"subject":"certificate-profiles","action":["issue-cert"],"conditions":{"slug":"runner-mtls"},"inverted":false}]),
+            ),
+            (
+                "organizationRoles.update",
+                "organization",
+                "orgId",
+                "org-1",
+                json!([]),
+            ),
+        ] {
+            let mut role = role_wire_fixture("role-1", "Runner", "runner", scope, owner, false);
+            role["permissions"] = permissions.clone();
+            Mock::given(method("PATCH"))
+                .and(path(format!("/api/v1/{base}/roles/role-1")))
+                .and(body_json(json!({"permissions":permissions})))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"role":role})))
+                .expect(1)
+                .mount(&upstream)
+                .await;
+            let mut args = json!({"roleId":"role-1","replacePermissions":permissions});
+            if scope == "projectId" {
+                args[scope] = json!(owner);
+            }
+            let response=router.clone().oneshot(mcp_request(&json!({
+                "jsonrpc":"2.0","id":47,"method":"tools/call","params":{"name":op,"arguments":args}
+            }),Some(CURRENT),Some(&identity))).await.unwrap();
+            let body = json_body(response).await;
+            assert_eq!(body["result"]["isError"], false, "{op}");
+            assert_eq!(
+                body["result"]["structuredContent"]["permissions"],
+                permissions
+            );
+        }
+    }
+
     fn group_wire_fixture() -> Value {
         json!({
             "id": "group-1",

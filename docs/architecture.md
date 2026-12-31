@@ -400,8 +400,8 @@ confirmation. These folder and tag mutations are also attempted only once.
 Machine-identity list and get reads return a deliberately narrow projection:
 identity and organization-membership identifiers, display name, deletion
 protection, authentication method names, and existing role slugs. Metadata
-values, login history, and credentials are dropped. Creation assigns only a
-built-in organization role and defaults to `no-access` plus deletion
+values, login history, and credentials are dropped. Creation accepts a
+built-in or custom organization role slug and defaults to `no-access` plus deletion
 protection. Updates serialize one typed field, and confirmed deletion is sent
 once. The pinned organization routes require a user JWT, so the server records
 that family as unavailable rather than weakening the dedicated Universal Auth
@@ -432,9 +432,10 @@ permissions; exact reads include normalized permission rules. Infisical's
 built-in project role IDs and timestamps are generated per response, while its
 built-in organization IDs are dummy values, so neither crosses the MCP
 boundary. Outputs instead derive a `builtIn` marker from the pinned built-in
-slug sets and retain the owning scope ID. Custom-role creation and update are
-RBAC-plan gated, and the community deployment capability-gates the complete
-administration lifecycle rather than exposing deletion alone.
+slug sets and retain the owning scope ID. Custom roles also expose the durable role ID
+used for updates and deletion. Each change submits one request through the
+existing executor and approval flow. The server checks returned role identifiers,
+scope and submitted permission rules. Infisical enforces authority and plan limits.
 
 Group discovery uses the authenticated organization for list and exact group
 reads, and validates explicit group and project IDs before project-assignment or

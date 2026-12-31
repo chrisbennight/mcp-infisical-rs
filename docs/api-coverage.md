@@ -39,7 +39,7 @@ The compact table summarizes the checked-in endpoint matrix. The [CSV matrix](..
 | `oidc-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
 | `organization-available-groups` | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
 | `organization-group-memberships` | 2 | 0 | 0 | 3 | 0 | 0 | 5 |
-| `organization-roles` | 2 | 3 | 0 | 0 | 1 | 0 | 6 |
+| `organization-roles` | 5 | 0 | 0 | 0 | 1 | 0 | 6 |
 | `organizations` | 0 | 0 | 0 | 16 | 0 | 0 | 16 |
 | `pki` | 0 | 0 | 62 | 0 | 0 | 0 | 62 |
 | `pki-alerts` | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
@@ -49,7 +49,7 @@ The compact table summarizes the checked-in endpoint matrix. The [CSV matrix](..
 | `project-group-memberships` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | `project-identities` | 0 | 0 | 0 | 0 | 5 | 0 | 5 |
 | `project-identities-membership` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
-| `project-roles` | 2 | 3 | 0 | 0 | 0 | 0 | 5 |
+| `project-roles` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
 | `project-templates` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
 | `project-users` | 4 | 0 | 0 | 0 | 2 | 0 | 6 |
 | `projects` | 5 | 0 | 0 | 2 | 1 | 0 | 8 |
@@ -67,7 +67,7 @@ The compact table summarizes the checked-in endpoint matrix. The [CSV matrix](..
 | `token-auth` | 9 | 0 | 0 | 0 | 0 | 0 | 9 |
 | `universal-auth` | 8 | 0 | 0 | 2 | 1 | 0 | 11 |
 | `users` | 0 | 0 | 0 | 2 | 0 | 0 | 2 |
-| **Total** | **251** | **6** | **81** | **633** | **417** | **71** | **1459** |
+| **Total** | **257** | **0** | **81** | **633** | **417** | **71** | **1459** |
 
 ## Declared workflow identifier dependencies
 
