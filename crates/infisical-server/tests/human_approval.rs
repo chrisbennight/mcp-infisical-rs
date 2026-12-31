@@ -843,6 +843,11 @@ async fn invalid_secret_mutations_do_not_request_approval() {
         ),
         ("secrets.delete", json!({"target":target,"confirm":false})),
         (
+            "dynamicSecretLeases.revoke",
+            json!({"scope":{"projectSlug":"project-1","environmentSlug":"prod","path":"/"},
+                "leaseId":id,"confirm":false}),
+        ),
+        (
             "secretImports.delete",
             json!({"target":{"projectId":"project-1","environment":"prod","path":"/"},
                 "secretImportId":"import-1","confirm":false}),

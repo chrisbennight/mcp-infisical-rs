@@ -11848,18 +11848,14 @@ fn validate_approval_request(
     operation: &str,
     arguments: &Value,
 ) -> Result<Option<crate::approval::ProjectEnvironment>, McpError> {
-    // The primary confirmation is required even when no secondary cleanup is requested.
-    if operation.ends_with(".delete")
-        || operation.ends_with(".remove")
-        || operation == GITHUB_SECRET_SYNC_REMOVE_SECRETS_TOOL
-    {
-        for field in ["confirm", "confirmDelete"] {
-            if arguments[field] == false {
-                return Err(McpError::invalid_params(
-                    format!("{field} must be true to request deletion"),
-                    None,
-                ));
-            }
+    // These top-level confirmations always require true, including for
+    // operations such as lease revocation that do not have delete in the name.
+    for field in ["confirm", "confirmDelete"] {
+        if arguments[field] == false {
+            return Err(McpError::invalid_params(
+                format!("{field} must be true to request this operation"),
+                None,
+            ));
         }
     }
     // Only these two deletion inputs have conditional cleanup. Their typed
