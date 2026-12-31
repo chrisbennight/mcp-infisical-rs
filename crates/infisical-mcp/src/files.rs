@@ -333,7 +333,6 @@ impl std::fmt::Debug for TransferBytes {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FileCapabilities {
-    /// Server extension identifier.
     extension: &'static str,
     /// Transfer contract revision.
     version: u8,
@@ -345,13 +344,9 @@ pub(crate) struct FileCapabilities {
     max_staged: usize,
     /// Aggregate promised and retained bytes.
     max_staged_bytes: usize,
-    /// Maximum padded envelope bytes.
     max_envelope_bytes: usize,
-    /// Maximum upload bytes.
     max_upload_bytes: usize,
-    /// References are instance-local.
     instance_local: bool,
-    /// Restart discards transfers.
     lost_on_restart: bool,
     /// One delivery attempt; receipt is unconfirmed.
     redemption: &'static str,

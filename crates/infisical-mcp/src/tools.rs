@@ -478,7 +478,6 @@ struct ServerCapabilitiesOutput {
     schema_revision: &'static str,
     /// Target Infisical release.
     target_infisical_version: &'static str,
-    /// Compiled capabilities.
     capabilities: Vec<Capability>,
     /// Effective deployment facts; omitted by offline build-catalog export.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -488,7 +487,6 @@ struct ServerCapabilitiesOutput {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct Capability {
-    /// Stable capability identifier.
     name: &'static str,
     /// Implemented here; upstream permission and licensing are not probed.
     available: bool,
@@ -11159,6 +11157,7 @@ const fn executor_title(tier: ToolTier) -> &'static str {
 /// publishing no output schema at all.
 fn executor_output_schema() -> Map<String, Value> {
     let Value::Object(schema) = serde_json::json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ExecutorResult",
         "type": "object",
         "description": "Output: operation schema or {operation, resultFile, reconciliation}.",
@@ -16898,10 +16897,6 @@ pub(crate) fn schema_object<T: JsonSchema>() -> Map<String, Value> {
 fn schema_value<T: JsonSchema>() -> Value {
     let mut schema =
         serde_json::to_value(schema_for!(T)).expect("Rust-derived schema must serialize");
-    // MCP reads a schema without `$schema` as JSON Schema 2020-12, the dialect used here.
-    if let Some(object) = schema.as_object_mut() {
-        object.remove("$schema");
-    }
     normalize_type_unions(&mut schema);
     schema
 }
