@@ -6886,7 +6886,8 @@ mod tests {
 
     #[test]
     fn published_catalog_stays_within_the_serialized_ceiling() {
-        let catalog = InfisicalMcp::list_tools_payload();
+        let mut catalog = InfisicalMcp::list_tools_payload();
+        catalog.tools.push(tools::prepare_upload_tool());
         let serialized =
             serde_json::to_string(&catalog).expect("catalog must serialize for a client");
 

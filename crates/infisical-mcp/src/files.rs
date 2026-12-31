@@ -215,55 +215,44 @@ pub struct AuthorizeUploadParams {
 }
 
 /// A SEP-2631 digest: SHA-256 only, base64url without padding.
-#[derive(Debug, Clone, Serialize, serde::Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct UploadDigest {
-    /// Digest algorithm.
     pub algorithm: String,
-    /// Digest value.
     pub value: String,
 }
 
 /// The file metadata an upload authorization echoes, exactly as declared: an
 /// intermediary refuses a result that alters the metadata it just sent.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EchoedFileValue {
-    /// Single-use reference to pass to the operation that consumes the upload.
     pub uri: String,
-    /// Declared file name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// Declared media type.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mime_type: Option<String>,
-    /// Declared size in bytes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
-    /// Declared digest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub digest: Option<UploadDigest>,
 }
 
 /// Wire shape of one `files/authorizeUpload` result.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct AuthorizeUploadResult {
-    /// Reference to the uploaded value.
     pub file: EchoedFileValue,
-    /// Request that sends the bytes.
     pub upload: TransferDescriptor,
 }
 
 /// Where and how the file bytes move.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferDescriptor {
     /// The scheme the URL actually uses. An intermediary that admits plaintext at all
     /// requires the two to agree, so a transfer cannot run in the clear under a
     /// descriptor claiming TLS.
     pub transport: &'static str,
-    /// HTTP method.
     pub method: &'static str,
-    /// Single-use URL.
     pub url: String,
     /// Carries the transfer credential, the only authority on the transfer route.
     pub headers: HashMap<String, String>,

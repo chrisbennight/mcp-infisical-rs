@@ -9443,9 +9443,10 @@ pub(crate) fn prepare_upload_tool() -> Tool {
         Arc::new(schema_object::<EmptyInput>()),
     )
     .with_title("Prepare upload")
-    .with_raw_output_schema(Arc::new(
-        schema_object::<crate::files::AuthorizeUploadResult>(),
-    ))
+    .with_raw_output_schema(Arc::new(Map::from_iter([(
+        "type".to_owned(),
+        Value::String("object".to_owned()),
+    )])))
     .with_annotations(
         ToolAnnotations::with_title("Prepare upload")
             .read_only(false)
@@ -11158,7 +11159,6 @@ const fn executor_title(tier: ToolTier) -> &'static str {
 /// publishing no output schema at all.
 fn executor_output_schema() -> Map<String, Value> {
     let Value::Object(schema) = serde_json::json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ExecutorResult",
         "type": "object",
         "description": "Output: operation schema or {operation, resultFile, reconciliation}.",
@@ -16898,6 +16898,10 @@ pub(crate) fn schema_object<T: JsonSchema>() -> Map<String, Value> {
 fn schema_value<T: JsonSchema>() -> Value {
     let mut schema =
         serde_json::to_value(schema_for!(T)).expect("Rust-derived schema must serialize");
+    // MCP reads a schema without `$schema` as JSON Schema 2020-12, the dialect used here.
+    if let Some(object) = schema.as_object_mut() {
+        object.remove("$schema");
+    }
     normalize_type_unions(&mut schema);
     schema
 }
@@ -17195,7 +17199,7 @@ mod schema_portability_tests {
     #[test]
     fn catalog_schemas_pass_mcp_inspector_portability_rules() {
         let mut findings = Vec::new();
-        for tool in catalog().tools {
+        for tool in catalog().tools.into_iter().chain([prepare_upload_tool()]) {
             for (kind, schema) in [
                 ("inputSchema", Value::Object((*tool.input_schema).clone())),
                 (
