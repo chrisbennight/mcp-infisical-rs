@@ -4,7 +4,8 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::{
-    InfisicalClient, Page, PageRequest, ProjectId, ReadOperation, ResourceError,
+    InfisicalClient, MutationOperation, Page, PageRequest, ProjectId, ReadOperation, ResourceError,
+    RoleId,
     client::{ApiVersion, Endpoint, sealed},
     resources::paginate,
 };
@@ -42,6 +43,9 @@ pub struct RolePermission {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RoleSummary {
+    /// Durable identifier for custom roles. Built-in roles have no mutation target.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role_id: Option<String>,
     /// Human-readable role name.
     pub name: String,
     /// Stable built-in or custom role slug.
@@ -69,9 +73,22 @@ pub struct Role {
 }
 
 /// Validated organization or project role slug.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
-pub struct RoleSlug(String);
+pub struct RoleSlug(
+    #[serde(deserialize_with = "parse_role_slug")]
+    #[schemars(
+        regex(pattern = r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$"),
+        length(min = 1, max = 128)
+    )]
+    String,
+);
+
+fn parse_role_slug<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    RoleSlug::new(String::deserialize(deserializer)?)
+        .map(|slug| slug.0)
+        .map_err(serde::de::Error::custom)
+}
 
 impl RoleSlug {
     /// Validate a role slug accepted by the pinned read routes.
@@ -106,7 +123,7 @@ impl RoleSlug {
     }
 }
 
-/// Validation failures for role discovery inputs.
+/// Validation failures for role discovery and administration inputs.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum RoleInputError {
     /// Role slug is outside the pinned route's safe input subset.
@@ -114,11 +131,35 @@ pub enum RoleInputError {
         "role slug must contain 1 to 128 lowercase ASCII letters or numbers separated by single hyphens or underscores"
     )]
     InvalidSlug,
+    /// The proposed slug is reserved or outside the mutation schema.
+    #[error(
+        "choose a non-reserved slug of up to 64 lowercase letters or numbers separated by single hyphens"
+    )]
+    ReservedSlug,
+    /// Create requires a name, slug and permissions. Updates require at least one field.
+    #[error(
+        "supply a nonempty role name, slug and permissions on create, and at least one change on update"
+    )]
+    MissingFields,
+    /// The database bounds each role metadata column separately.
+    #[error("role name and description each accept up to 255 characters")]
+    MetadataTooLong,
+    /// The pinned permission parser would discard part of this rule.
+    #[error(
+        "check whether this subject supports deny rules and the supplied condition fields and operators"
+    )]
+    UnsupportedCondition,
+    /// Common permission limits also apply to custom roles.
+    #[error(
+        "supply up to 256 rules with a subject, 1 to 64 actions (128 bytes per name), and at most 64 KiB of conditions per rule"
+    )]
+    InvalidPermissions,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UpstreamRole {
+    id: String,
     name: String,
     slug: String,
     #[serde(default)]
@@ -140,8 +181,10 @@ impl UpstreamRole {
             .project_id
             .filter(|project_id| project_id == expected_project_id.as_str())
             .ok_or(ResourceError::InvalidRoleScope)?;
+        let built_in = is_builtin_project_role(&self.slug);
         Ok(RoleSummary {
-            built_in: is_builtin_project_role(&self.slug),
+            built_in,
+            role_id: (!built_in).then_some(self.id),
             name: self.name,
             slug: self.slug,
             description: self.description,
@@ -163,8 +206,10 @@ impl UpstreamRole {
 
     fn into_organization_summary(self) -> Result<RoleSummary, ResourceError> {
         let scope_id = self.org_id.ok_or(ResourceError::InvalidRoleScope)?;
+        let built_in = is_builtin_organization_role(&self.slug);
         Ok(RoleSummary {
-            built_in: is_builtin_organization_role(&self.slug),
+            built_in,
+            role_id: (!built_in).then_some(self.id),
             name: self.name,
             slug: self.slug,
             description: self.description,
@@ -344,13 +389,16 @@ impl InfisicalClient {
         project_id: &ProjectId,
         role_slug: &RoleSlug,
     ) -> Result<Role, ResourceError> {
-        self.execute_read::<GetProjectRole>(&ProjectRoleQuery {
-            project_id: project_id.as_str().to_owned(),
-            role_slug: role_slug.as_str().to_owned(),
-        })
-        .await?
-        .role
-        .into_project(project_id)
+        let response = self
+            .execute_read::<GetProjectRole>(&ProjectRoleQuery {
+                project_id: project_id.as_str().to_owned(),
+                role_slug: role_slug.as_str().to_owned(),
+            })
+            .await?;
+        if response.role.slug != role_slug.as_str() {
+            return Err(ResourceError::InvalidRoleResponse);
+        }
+        response.role.into_project(project_id)
     }
 
     /// List a locally bounded page of built-in and custom organization roles.
@@ -383,14 +431,20 @@ impl InfisicalClient {
     ///
     /// Returns a typed client or response-contract error.
     pub async fn get_organization_role(&self, role_slug: &RoleSlug) -> Result<Role, ResourceError> {
-        self.execute_read::<GetOrganizationRole>(&OrganizationRoleQuery {
-            role_slug: role_slug.as_str().to_owned(),
-        })
-        .await?
-        .role
-        .into_organization()
+        let response = self
+            .execute_read::<GetOrganizationRole>(&OrganizationRoleQuery {
+                role_slug: role_slug.as_str().to_owned(),
+            })
+            .await?;
+        if response.role.slug != role_slug.as_str() {
+            return Err(ResourceError::InvalidRoleResponse);
+        }
+        response.role.into_organization()
     }
 }
+
+mod mutations;
+pub use mutations::{RoleFields, RoleMutation};
 
 #[cfg(test)]
 mod tests {
@@ -489,7 +543,7 @@ mod tests {
         assert_eq!(organization_role.permissions, expected_permissions());
 
         let serialized = serde_json::to_value(project_role).unwrap();
-        assert!(serialized.get("id").is_none());
+        assert_eq!(serialized["roleId"], "custom-id");
         assert!(serialized.get("createdAt").is_none());
         assert!(serialized.get("updatedAt").is_none());
     }
@@ -555,6 +609,7 @@ mod tests {
 
     fn upstream_role(project_id: Option<&str>, org_id: Option<&str>) -> UpstreamRole {
         UpstreamRole {
+            id: "custom-id".into(),
             name: "Role".into(),
             slug: "role".into(),
             description: None,

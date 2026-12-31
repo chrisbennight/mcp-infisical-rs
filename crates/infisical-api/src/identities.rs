@@ -9,8 +9,8 @@ use crate::{
     resources::paginate,
 };
 
-/// Built-in organization role assignable without enterprise custom RBAC.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// Built-in or custom organization role assigned by slug.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum OrganizationRole {
     /// Full organization administration.
@@ -19,6 +19,9 @@ pub enum OrganizationRole {
     Member,
     /// Identity exists but receives no organization access.
     NoAccess,
+    /// Existing custom role slug.
+    #[serde(untagged)]
+    Custom(crate::RoleSlug),
 }
 
 /// A bounded page of organization machine identities.
@@ -69,7 +72,7 @@ pub struct IdentityCreation {
     pub name: IdentityName,
     /// Organization that owns the identity.
     pub organization_id: OrganizationId,
-    /// Initial built-in organization role.
+    /// Initial built-in or custom organization role.
     pub role: OrganizationRole,
     /// Whether Infisical prevents accidental deletion.
     pub has_delete_protection: bool,
@@ -80,7 +83,7 @@ pub struct IdentityCreation {
 pub enum IdentityChange {
     /// Replace the display name.
     Name(IdentityName),
-    /// Assign one built-in organization role.
+    /// Assign one built-in or custom organization role.
     Role(OrganizationRole),
     /// Enable or disable delete protection.
     DeleteProtection(bool),
@@ -107,8 +110,15 @@ struct IdentityMembership {
     role: String,
     #[serde(default)]
     role_id: Option<String>,
+    custom_role: Option<CustomRoleReference>,
     org_id: String,
     identity: DirectIdentity,
+}
+
+#[derive(Debug, Deserialize)]
+struct CustomRoleReference {
+    id: String,
+    slug: String,
 }
 
 impl TryFrom<DirectIdentity> for MachineIdentity {
@@ -134,6 +144,11 @@ impl TryFrom<DirectIdentity> for MachineIdentity {
 impl From<IdentityMembership> for MachineIdentity {
     fn from(membership: IdentityMembership) -> Self {
         let identity = membership.identity;
+        let (role, role_id) = membership
+            .custom_role
+            .map_or((membership.role, membership.role_id), |custom| {
+                (custom.slug, Some(custom.id))
+            });
         Self {
             id: identity.id,
             name: identity.name,
@@ -142,8 +157,8 @@ impl From<IdentityMembership> for MachineIdentity {
             has_delete_protection: identity.has_delete_protection,
             auth_methods: identity.auth_methods,
             organization_membership_id: Some(membership.id),
-            organization_role: Some(membership.role),
-            organization_role_id: membership.role_id,
+            organization_role: Some(role),
+            organization_role_id: role_id,
         }
     }
 }
@@ -370,7 +385,7 @@ impl InfisicalClient {
         Ok(response.identity.into())
     }
 
-    /// Create one machine identity with a built-in organization role.
+    /// Create one machine identity with a built-in or custom organization role.
     ///
     /// # Errors
     ///

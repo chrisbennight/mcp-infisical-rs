@@ -69,6 +69,12 @@ inputs; it omits secret values, provider configuration, file credentials, and
 complete arguments. It does not establish authority. Compare the intended work
 with the client before approving when the preview is insufficient.
 
+Custom role requests show the target ID or new slug, whether permissions are
+preserved, cleared or replaced, and up to ten proposed rules with their effects
+and conditions. The dashboard flags omitted rules. These are submitted changes.
+The server performs no lookup before approval to compare them with existing
+access. Use the exact-request option for a single change.
+
 **Approve once** binds the exact operation, submitted arguments, file references,
 and whole-result delivery choice to one admitted attempt. The attempt consumes
 permission even if validation later fails or its response is lost. Changing an

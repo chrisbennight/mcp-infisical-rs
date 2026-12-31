@@ -217,11 +217,14 @@ pub use resources::{
     AdditionalPrivilegeId, EnvironmentId, EnvironmentName, EnvironmentPosition, EnvironmentSlug,
     FolderDescription, FolderId, FolderName, GroupId, IdentityId, IdentityName, NewProjectSlug,
     OrganizationId, PointInTimeVersionLimit, ProjectDescription, ProjectId, ProjectMembershipId,
-    ProjectName, ProjectSlug, ResourceError, ResourceInputError, SecretImportId,
+    ProjectName, ProjectSlug, ResourceError, ResourceInputError, RoleId, SecretImportId,
     SecretImportPosition, SecretName, SecretPath, SecretScope, TagColor, TagId, TagSlug,
     TokenAuthTokenId, UniversalAuthClientSecretId,
 };
-pub use roles::{Role, RoleInputError, RolePermission, RoleScope, RoleSlug, RoleSummary};
+pub use roles::{
+    Role, RoleFields, RoleInputError, RoleMutation, RolePermission, RoleScope, RoleSlug,
+    RoleSummary,
+};
 pub use secret_imports::{
     SecretImport, SecretImportChange, SecretImportEnvironment, SecretImportSource,
     SecretImportTarget,
