@@ -34,6 +34,9 @@ permission, and is marked for personal data. Its scope is the authenticated
 owner and the supplied approval token. Include this explicit manifest entry
 when refreshing the served catalog.
 
+`prepare_upload` is listed only when client uploads are configured. It is high
+risk, has side effects, and carries no personal data.
+
 A release that renames published tools must change the gateway catalog, any
 authorization rules that name those tools, and the image digest together. Roll
 them back together as well: an image whose tool names differ from the gateway

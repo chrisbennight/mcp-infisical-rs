@@ -70,7 +70,8 @@ the selected value. Choose reference delivery before execution when it is
 required by the host's information boundary.
 
 Create and update accept either an inline value or an uploaded `secretValueFile`,
-according to their schema. Upload through the file plane before invoking the
+according to their schema. Upload through the file plane, or with
+[`prepare_upload`](http-configuration.md#client-uploads) where it is listed, before invoking the
 operation, and keep the resulting reference in the authorized host. The server
 consumes uploads once and does not echo mutation values. Read the returned
 receipt: a request awaiting upstream approval is not an applied change. Deletion

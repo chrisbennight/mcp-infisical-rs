@@ -160,6 +160,57 @@ async fn transfer(
 }
 
 #[tokio::test]
+async fn prepare_upload_carries_a_secret_file_from_a_client_to_an_approved_write() {
+    let mut f = Fixture::new().await;
+    f.enable_files();
+    assert!(
+        f.rpc("prepare_upload", json!({}))
+            .await
+            .get("error")
+            .is_some()
+    );
+
+    f.settings.files.as_mut().unwrap().client_upload_origin = Some("https://uploads.test".into());
+    f.router = build_router(&f.settings, &f.cancellation).unwrap();
+    Mock::given(method("POST")).and(path("/api/v4/secrets/APP_KEY"))
+        .and(wiremock::matchers::body_partial_json(json!({"secretValue":"client-upload-canary"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"secret":{
+            "id":"secret-1","environment":"prod","version":1,"type":"shared","secretKey":"APP_KEY",
+            "secretValue":"client-upload-canary","createdAt":"2026-11-16T12:00:00.000Z","updatedAt":"2026-11-16T12:00:00.000Z"
+        }}))).expect(1).mount(&f.api).await;
+    let listed = raw_rpc(&f.router, "tools/list", json!({}), None).await;
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "prepare_upload"));
+
+    let prepared = f.rpc("prepare_upload", json!({})).await;
+    let prepared = &prepared["result"]["structuredContent"];
+    let mut upload = prepared["upload"].clone();
+    assert_eq!(upload["transport"], "https");
+    let route = upload["url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("https://uploads.test")
+        .unwrap();
+    upload["url"] = json!(format!("http://localhost{route}"));
+    assert_eq!(
+        transfer(&f.router, &upload, Some("client-upload-canary"))
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let mut call = json!({"operation_id":"secrets.create","arguments":{
+        "target":{"projectId":"project-1","environment":"prod","path":"/","name":"APP_KEY"},
+        "secretValueFile":prepared["file"]}});
+    let first = f.rpc("infisical_write", call.clone()).await;
+    let (token, id) = offer(&first);
+    f.decide(id, json!({"decision":"once"})).await;
+    call["approvalToken"] = json!(token);
+    let result = f.rpc("infisical_write", call).await;
+    assert_eq!(result["result"]["isError"], false);
+    assert!(!result.to_string().contains("client-upload-canary"));
+}
+
+#[tokio::test]
 #[allow(clippy::too_many_lines)]
 async fn approval_preserves_governed_uploads_and_result_files_and_revokes_downloads() {
     let mut f = Fixture::new().await;
@@ -385,6 +436,7 @@ impl Fixture {
     fn enable_files(&mut self) {
         self.settings.files = Some(infisical_server::config::FileSettings {
             public_origin: "http://localhost".into(),
+            client_upload_origin: None,
             ttl: Duration::from_secs(120),
             max_staged: 4,
             max_staged_bytes: 4 * infisical_mcp::files::MAX_ENVELOPE_BYTES,

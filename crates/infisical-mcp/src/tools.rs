@@ -9430,6 +9430,32 @@ pub(crate) fn catalog() -> ListToolsResult {
     }
 }
 
+const PREPARE_UPLOAD_TOOL: &str = "prepare_upload";
+
+/// Listed only when the operator configured an origin clients can upload to.
+pub(crate) fn prepare_upload_tool() -> Tool {
+    Tool::new(
+        PREPARE_UPLOAD_TOOL,
+        "Upload a secret value from a file without placing it in context. Send the exact bytes \
+         to upload.url using upload.method and upload.headers, then pass file as secretValueFile \
+         to secrets.create or secrets.update, or as a certificates.import file. One use; \
+         UTF-8 text up to 64 KiB.",
+        Arc::new(schema_object::<EmptyInput>()),
+    )
+    .with_title("Prepare upload")
+    .with_raw_output_schema(Arc::new(Map::from_iter([(
+        "type".to_owned(),
+        Value::String("object".to_owned()),
+    )])))
+    .with_annotations(
+        ToolAnnotations::with_title("Prepare upload")
+            .read_only(false)
+            .destructive(false)
+            .idempotent(false)
+            .open_world(false),
+    )
+}
+
 /// Look up the tier an operation was declared at.
 ///
 /// Returns `None` for a name this build does not serve, so a caller must
@@ -11133,7 +11159,6 @@ const fn executor_title(tier: ToolTier) -> &'static str {
 /// publishing no output schema at all.
 fn executor_output_schema() -> Map<String, Value> {
     let Value::Object(schema) = serde_json::json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ExecutorResult",
         "type": "object",
         "description": "Output: operation schema or {operation, resultFile, reconciliation}.",
@@ -11608,6 +11633,18 @@ pub(crate) async fn dispatch_with_approval(
     approval: Option<&crate::approval::ApprovalContext<'_>>,
     mut params: CallToolRequestParams,
 ) -> Result<CallToolResult, McpError> {
+    if params.name == PREPARE_UPLOAD_TOOL
+        && let Some((plane, origin)) =
+            files.and_then(|plane| Some((plane, plane.client_upload_origin()?)))
+    {
+        parse_arguments::<EmptyInput>(&mut params, "prepare_upload takes no arguments")?;
+        return structured(
+            plane
+                .authorize_upload_at(origin, crate::files::AuthorizeUploadParams::default())
+                .map_err(|error| McpError::invalid_params(error.to_string(), None))?,
+        );
+    }
+
     if !is_published_tool(params.name.as_ref()) {
         return Err(McpError::method_not_found::<
             rmcp::model::CallToolRequestMethod,
@@ -16861,6 +16898,10 @@ pub(crate) fn schema_object<T: JsonSchema>() -> Map<String, Value> {
 fn schema_value<T: JsonSchema>() -> Value {
     let mut schema =
         serde_json::to_value(schema_for!(T)).expect("Rust-derived schema must serialize");
+    // MCP reads a schema without `$schema` as JSON Schema 2020-12, the dialect used here.
+    if let Some(object) = schema.as_object_mut() {
+        object.remove("$schema");
+    }
     normalize_type_unions(&mut schema);
     schema
 }
@@ -17158,7 +17199,7 @@ mod schema_portability_tests {
     #[test]
     fn catalog_schemas_pass_mcp_inspector_portability_rules() {
         let mut findings = Vec::new();
-        for tool in catalog().tools {
+        for tool in catalog().tools.into_iter().chain([prepare_upload_tool()]) {
             for (kind, schema) in [
                 ("inputSchema", Value::Object((*tool.input_schema).clone())),
                 (
@@ -26806,6 +26847,7 @@ mod tests {
         let before = server.received_requests().await.unwrap().len();
         let plane = SecretFilePlane::new(crate::files::FileConfig {
             public_origin: "http://localhost:8000".to_owned(),
+            client_upload_origin: None,
             ttl: std::time::Duration::from_mins(1),
             max_staged: 4,
             max_staged_bytes: crate::files::MAX_ENVELOPE_BYTES - 1,
@@ -26833,6 +26875,7 @@ mod tests {
     fn test_plane() -> Arc<SecretFilePlane> {
         SecretFilePlane::new(crate::files::FileConfig {
             public_origin: "http://localhost:8000".to_owned(),
+            client_upload_origin: None,
             ttl: std::time::Duration::from_mins(1),
             max_staged: 4,
             max_staged_bytes: 4 * crate::files::MAX_ENVELOPE_BYTES,
