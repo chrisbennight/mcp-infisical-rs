@@ -4146,21 +4146,14 @@ struct SecretDeleteInput {
 impl SecretDeleteInput {
     fn into_confirmed_parts(self) -> Result<(SecretScope, SecretName), McpError> {
         let target = self.target.into_parts()?;
-        validate_secret_deletion(self.confirm, SECRET_DELETE_TOOL)?;
+        if !self.confirm {
+            return Err(McpError::invalid_params(
+                "confirm must be true to delete the exact secret target",
+                None,
+            ));
+        }
         Ok(target)
     }
-}
-
-fn validate_secret_deletion(confirm: bool, operation: &str) -> Result<(), McpError> {
-    if confirm {
-        return Ok(());
-    }
-    let message = if operation == SECRET_BATCH_DELETE_TOOL {
-        "confirm must be true to delete the exact secret batch"
-    } else {
-        "confirm must be true to delete the exact secret target"
-    };
-    Err(McpError::invalid_params(message, None))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -4238,7 +4231,12 @@ struct SecretBatchDeleteInput {
 
 impl SecretBatchDeleteInput {
     fn into_confirmed_parts(self) -> Result<(SecretScope, Vec<SecretName>), McpError> {
-        validate_secret_deletion(self.confirm, SECRET_BATCH_DELETE_TOOL)?;
+        if !self.confirm {
+            return Err(McpError::invalid_params(
+                "confirm must be true to delete the exact secret batch",
+                None,
+            ));
+        }
         let scope = self.scope.into_scope()?;
         let names = self
             .names
@@ -11850,11 +11848,19 @@ fn validate_approval_request(
     operation: &str,
     arguments: &Value,
 ) -> Result<Option<crate::approval::ProjectEnvironment>, McpError> {
-    // These adapters correspond to the exact namespace each typed handler consumes.
-    // Imports and mixed-environment batches cannot grant a single namespace scope.
-    if matches!(operation, SECRET_DELETE_TOOL | SECRET_BATCH_DELETE_TOOL) {
-        validate_secret_deletion(arguments["confirm"] == true, operation)?;
+    // The schema requires the primary deletion confirmation. Secondary cleanup
+    // choices depend on the provider and may legitimately be false.
+    if operation.ends_with(".delete") {
+        for field in ["confirm", "confirmDelete"] {
+            if arguments[field] == false {
+                return Err(McpError::invalid_params(
+                    format!("{field} must be true to request deletion"),
+                    None,
+                ));
+            }
+        }
     }
+    // Imports and mixed-environment batches cannot grant a single namespace scope.
     let coordinates = match operation {
         SECRET_METADATA_LIST_TOOL | FOLDERS_LIST_TOOL => arguments,
         FOLDERS_CREATE_TOOL => &arguments["parent"],

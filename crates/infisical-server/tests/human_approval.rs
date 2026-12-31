@@ -842,6 +842,15 @@ async fn invalid_secret_mutations_do_not_request_approval() {
         ),
         ("secrets.delete", json!({"target":target,"confirm":false})),
         (
+            "secretImports.delete",
+            json!({"target":{"projectId":"project-1","environment":"prod","path":"/"},
+                "secretImportId":"import-1","confirm":false}),
+        ),
+        (
+            "appConnections.github.delete",
+            json!({"connectionId":"11111111-1111-4111-8111-111111111111","confirmDelete":false}),
+        ),
+        (
             "secrets.batch.delete",
             json!({"scope":{"projectId":"project-1","environment":"prod","path":"/"},
                 "names":["APP_KEY"],"confirm":false}),
