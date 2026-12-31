@@ -69,17 +69,42 @@ fn intent_search_finds_reviewed_workflows_and_keeps_exact_executors() {
             "create temporary database credentials",
             "dynamicSecretLeases.create",
         ),
+        ("list projects", "projects.list"),
+        ("list environments", "environments.list"),
+        ("list secret names", "secrets.metadata.list"),
+        ("list secrets without values", "secrets.metadata.list"),
+        ("list secret metadata", "secrets.metadata.list"),
+        ("show secret value", "secrets.reveal"),
+        ("read password", "secrets.reveal"),
         ("reveal secret value", "secrets.reveal"),
+        ("list certificates", "certificates.list"),
+        ("dynamic secret leases create", "dynamicSecretLeases.create"),
         ("sign ssh certificate", "sshCertificates.sign"),
         ("encrypt data", "kms.encrypt"),
     ] {
         let value = list(json!({"query": query, "limit": 1}))
             .structured_content
             .unwrap();
-        assert_eq!(value["operations"][0]["name"], expected);
+        assert_eq!(value["operations"][0]["name"], expected, "{query}");
         assert_eq!(
             value["operations"][0]["executor"],
             tool_tier(expected).unwrap().executor()
+        );
+    }
+    for (query, excluded) in [
+        ("list secret names", "secrets.reveal"),
+        ("show secret value", "secrets.delete"),
+        ("list secrets without values", "secrets.reveal"),
+    ] {
+        let value = list(json!({"query":query, "limit":usize::MAX}))
+            .structured_content
+            .unwrap();
+        assert!(
+            value["operations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["name"] != excluded)
         );
     }
     for (name, _) in crate::discovery::REVIEWED_ALIASES {
@@ -181,14 +206,16 @@ fn input_only_schema_and_brief_pages_reduce_serialized_results() {
 fn explicit_discovery_limits_are_honored_without_a_request_ceiling() {
     let output = list(json!({"limit": 100})).structured_content.unwrap();
     assert_eq!(output["operations"].as_array().unwrap().len(), 100);
-    let all = list(json!({"limit": usize::MAX}))
-        .structured_content
-        .unwrap();
-    assert_eq!(
-        all["operations"].as_array().unwrap().len(),
-        described_operations().len()
-    );
-    assert!(all.get("nextOffset").is_none());
+    for full in [false, true] {
+        let result = list(json!({"limit": usize::MAX, "fullDescriptions": full}));
+        assert!(tool_result_bytes(&result).unwrap() <= MAX_TOOL_RESULT_BYTES);
+        let all = result.structured_content.unwrap();
+        assert_eq!(
+            all["operations"].as_array().unwrap().len(),
+            described_operations().len()
+        );
+        assert!(all.get("nextOffset").is_none());
+    }
     let schema = schema_value::<OperationsListInput>();
     assert!(schema["properties"]["limit"].get("maximum").is_none());
     assert_eq!(schema["properties"]["limit"]["minimum"], 1);

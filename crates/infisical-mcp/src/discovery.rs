@@ -9,7 +9,8 @@ pub(crate) const REVIEWED_ALIASES: &[(&str, &str)] = &[
         "dynamicSecretLeases.create",
         "create temporary database credentials",
     ),
-    ("secrets.reveal", "read reveal secret value password"),
+    ("secrets.metadata.list", "list secret names without values"),
+    ("secrets.reveal", "read show reveal secret value password"),
     ("sshCertificates.sign", "sign ssh certificate public key"),
     ("kms.encrypt", "encrypt data"),
 ];
@@ -29,28 +30,63 @@ pub(crate) fn query_terms(query: &str) -> Result<Vec<String>, &'static str> {
     Ok(terms)
 }
 
-pub(crate) fn score(terms: &[String], name: &str, description: &str) -> Option<u32> {
-    if terms.is_empty() {
-        return Some(0);
+/// Keep both forms so a single identifier and its separate words remain searchable.
+pub(crate) struct SearchText {
+    name: String,
+    words: String,
+    description: String,
+    aliases: &'static str,
+}
+
+impl SearchText {
+    pub(crate) fn new(name: &str, description: &str) -> Self {
+        let mut words = String::with_capacity(name.len());
+        for ch in name.chars() {
+            if ch.is_ascii_uppercase() {
+                words.push(' ');
+            }
+            words.push(if ch == '.' {
+                ' '
+            } else {
+                ch.to_ascii_lowercase()
+            });
+        }
+        Self {
+            name: name.to_ascii_lowercase(),
+            words,
+            description: description.to_lowercase(),
+            aliases: REVIEWED_ALIASES
+                .iter()
+                .find_map(|(operation, aliases)| (*operation == name).then_some(*aliases))
+                .unwrap_or_default(),
+        }
     }
-    let normalized_name = name.to_lowercase();
-    let normalized_description = description.to_lowercase();
-    let aliases = REVIEWED_ALIASES
-        .iter()
-        .find_map(|(operation, aliases)| (*operation == name).then_some(*aliases))
-        .unwrap_or_default();
-    terms.iter().try_fold(0, |score, term| {
-        let weight = if normalized_name.contains(term) {
-            20
-        } else if aliases.contains(term) {
-            10
-        } else if normalized_description.contains(term) {
-            1
-        } else {
-            return None;
-        };
-        Some(score + weight)
-    })
+
+    pub(crate) fn score(&self, terms: &[String]) -> Option<u32> {
+        if terms.is_empty() {
+            return Some(0);
+        }
+        if self.name.split('.').eq(terms) || self.words.split_ascii_whitespace().eq(terms) {
+            return Some(u32::MAX);
+        }
+        if self.name.rsplit('.').eq(terms) {
+            return Some(u32::MAX - 1);
+        }
+        terms.iter().try_fold(0, |score, term| {
+            let weight = if self.words.split_ascii_whitespace().any(|word| word == term) {
+                30
+            } else if self.name.contains(term) {
+                20
+            } else if self.aliases.contains(term) {
+                10
+            } else if self.description.contains(term) {
+                1
+            } else {
+                return None;
+            };
+            Some(score + weight)
+        })
+    }
 }
 
 pub(crate) fn brief(description: &str) -> String {
@@ -71,8 +107,16 @@ mod tests {
     #[test]
     fn reviewed_intent_aliases_match_all_query_terms() {
         let terms = query_terms("Rotate database password").unwrap();
-        assert!(score(&terms, "secretRotations.sql.rotate", "Rotate credentials.").is_some());
-        assert!(score(&terms, "secrets.reveal", "Read a password.").is_none());
+        assert!(
+            SearchText::new("secretRotations.sql.rotate", "Rotate credentials.")
+                .score(&terms)
+                .is_some()
+        );
+        assert!(
+            SearchText::new("secrets.reveal", "Read a password.")
+                .score(&terms)
+                .is_none()
+        );
     }
 
     #[test]

@@ -76,12 +76,15 @@ their own field names.
 Discovery defaults to ten brief results. `operations_list` accepts a `query`
 such as `rotate database password`, an exact `namePrefix`, and a `tier`.
 Search is local and deterministic: every query word must match the operation
-name, description, or a reviewed alias. Results rank name matches ahead of alias
-and description matches, with exact names breaking ties. This helps locate a
-workflow; execution still requires its exact operation name.
+name, description, or a reviewed alias. Exact names and their separate words
+rank first, followed by reversed names such as `list projects`. Other matches
+favor whole name words over partial names, aliases, then descriptions. Ties
+sort by operation name. For example, `list secret names` finds value-free
+inventory and `show secret value` finds the audited reveal operation.
 
 Use a positive `limit` and the returned `nextOffset` to continue, retaining the
-same filters. `matched` is the filtered count and `total` is the catalog count.
+same filters. Pages can end early to keep both the structured result and its
+compatibility text within the 256 KiB response budget. `matched` is the filtered count and `total` is the catalog count.
 An absent `nextOffset` means the final page. Set `fullDescriptions: true`
 for complete descriptions. Prefixes are limited to 64 characters and intent
 queries to 128 characters; handlers enforce these bounds. Set
