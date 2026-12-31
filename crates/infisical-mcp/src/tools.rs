@@ -1990,7 +1990,7 @@ impl GroupTargetInput {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GroupCreateInput {
-    /// Group display name without surrounding whitespace.
+    /// Group display name without surrounding whitespace. Infisical allows up to 255 UTF-16 code units.
     #[schemars(length(min = 1, max = 255))]
     name: String,
     /// Group slug. Omit to let Infisical generate it.
@@ -2008,7 +2008,7 @@ struct GroupCreateInput {
 struct GroupUpdateInput {
     #[serde(flatten)]
     target: GroupTargetInput,
-    /// New group display name. Omit to preserve the current name.
+    /// New group display name up to 255 UTF-16 code units. Omit to preserve the current name.
     #[schemars(length(min = 1, max = 255))]
     name: Option<String>,
     /// New group slug. Omit to preserve the current slug.
@@ -2037,7 +2037,7 @@ struct GroupUserInput {
     #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
     group_id: String,
     /// Exact Infisical username, including the domain for email usernames.
-    #[schemars(length(min = 1))]
+    #[schemars(length(min = 1, max = 255))]
     username: String,
 }
 
@@ -24459,10 +24459,15 @@ mod tests {
         let client = unused_client(&server);
         for (name, args) in [
             ("groups.create", json!({"name":"Operators","slug":"BAD"})),
+            ("groups.create", json!({"name":"🦀".repeat(128)})),
             ("groups.update", json!({"groupId":"group-1"})),
             (
                 "groups.users.add",
                 json!({"groupId":"group-1","username":"../alice"}),
+            ),
+            (
+                "groups.users.remove",
+                json!({"groupId":"group-1","username":"a".repeat(256),"confirm":true}),
             ),
             (
                 "groups.identities.remove",
