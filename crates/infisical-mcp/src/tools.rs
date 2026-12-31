@@ -485,7 +485,7 @@ struct ServerCapabilitiesOutput {
     /// Target Infisical release.
     target_infisical_version: &'static str,
     capabilities: Vec<Capability>,
-    /// Effective deployment facts; omitted by offline build-catalog export.
+    // Effective deployment facts; omitted by offline build-catalog export.
     #[serde(skip_serializing_if = "Option::is_none")]
     runtime: Option<RuntimeCapabilities>,
 }
@@ -9435,29 +9435,58 @@ pub(crate) fn catalog() -> ListToolsResult {
 }
 
 const PREPARE_UPLOAD_TOOL: &str = "prepare_upload";
+const PREPARE_DOWNLOAD_TOOL: &str = "prepare_download";
 
-/// Listed only when the operator configured an origin clients can upload to.
-pub(crate) fn prepare_upload_tool() -> Tool {
-    Tool::new(
-        PREPARE_UPLOAD_TOOL,
-        "Upload a secret value from a file without placing it in context. Send the exact bytes \
-         to upload.url using upload.method and upload.headers, then pass file as secretValueFile \
-         to secrets.create or secrets.update, or as a certificates.import file. One use; \
-         UTF-8 text up to 64 KiB.",
-        Arc::new(schema_object::<EmptyInput>()),
-    )
-    .with_title("Prepare upload")
-    .with_raw_output_schema(Arc::new(Map::from_iter([(
-        "type".to_owned(),
-        Value::String("object".to_owned()),
-    )])))
-    .with_annotations(
-        ToolAnnotations::with_title("Prepare upload")
-            .read_only(false)
-            .destructive(false)
-            .idempotent(false)
-            .open_world(false),
-    )
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PrepareDownloadInput {
+    file: DownloadReference,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DownloadReference {
+    uri: String,
+}
+
+/// Listed only when the operator configured an origin clients can transfer files with.
+pub(crate) fn client_transfer_tools() -> [Tool; 2] {
+    [
+        client_transfer_tool::<EmptyInput>(
+            PREPARE_UPLOAD_TOOL,
+            "Prepare upload",
+            "Upload a secret value from a file without placing it in context. Send the exact bytes \
+             to upload.url using upload.method and upload.headers, then pass file as secretValueFile \
+             to secrets.create or secrets.update, or as a certificates.import file. One use; \
+             UTF-8 text up to 64 KiB.",
+        ),
+        client_transfer_tool::<PrepareDownloadInput>(
+            PREPARE_DOWNLOAD_TOOL,
+            "Prepare download",
+            "Download a result file, such as secretFile from secrets.reveal, without placing it in \
+             context. Pass it as file, then request download.url using download.method and \
+             download.headers. One use; JSON with the result under data.",
+        ),
+    ]
+}
+
+fn client_transfer_tool<T: JsonSchema>(
+    name: &'static str,
+    title: &'static str,
+    description: &'static str,
+) -> Tool {
+    Tool::new(name, description, Arc::new(schema_object::<T>()))
+        .with_title(title)
+        .with_raw_output_schema(Arc::new(Map::from_iter([(
+            "type".to_owned(),
+            Value::String("object".to_owned()),
+        )])))
+        .with_annotations(
+            ToolAnnotations::with_title(title)
+                .read_only(false)
+                .destructive(false)
+                .idempotent(false)
+                .open_world(false),
+        )
 }
 
 /// Look up the tier an operation was declared at.
@@ -11672,16 +11701,31 @@ pub(crate) async fn dispatch_with_approval(
     approval: Option<&crate::approval::ApprovalContext<'_>>,
     mut params: CallToolRequestParams,
 ) -> Result<CallToolResult, McpError> {
-    if params.name == PREPARE_UPLOAD_TOOL
-        && let Some((plane, origin)) =
-            files.and_then(|plane| Some((plane, plane.client_upload_origin()?)))
+    if let Some((plane, origin)) =
+        files.and_then(|plane| Some((plane, plane.client_upload_origin()?)))
     {
-        parse_arguments::<EmptyInput>(&mut params, "prepare_upload takes no arguments")?;
-        return structured(
-            plane
-                .authorize_upload_at(origin, crate::files::AuthorizeUploadParams::default())
-                .map_err(|error| McpError::invalid_params(error.to_string(), None))?,
-        );
+        if params.name == PREPARE_UPLOAD_TOOL {
+            parse_arguments::<EmptyInput>(&mut params, "prepare_upload takes no arguments")?;
+            return structured(
+                plane
+                    .authorize_upload_at(origin, crate::files::AuthorizeUploadParams::default())
+                    .map_err(|error| McpError::invalid_params(error.to_string(), None))?,
+            );
+        }
+        if params.name == PREPARE_DOWNLOAD_TOOL {
+            let input = parse_arguments::<PrepareDownloadInput>(
+                &mut params,
+                "prepare_download takes the file reference from a result as file",
+            )?;
+            let authorized = plane
+                .authorize_download_at(origin, &input.file.uri)
+                .map_err(|error| McpError::invalid_params(error.to_string(), None))?;
+            // The file reference is left out: a file-aware intermediary would redeem it.
+            return structured(serde_json::json!({
+                "download": authorized.download,
+                "note": "Save it to a file with owner-only permissions and do not print it.",
+            }));
+        }
     }
 
     if !is_published_tool(params.name.as_ref()) {
@@ -17384,7 +17428,7 @@ mod schema_portability_tests {
     #[test]
     fn catalog_schemas_pass_mcp_inspector_portability_rules() {
         let mut findings = Vec::new();
-        for tool in catalog().tools.into_iter().chain([prepare_upload_tool()]) {
+        for tool in catalog().tools.into_iter().chain(client_transfer_tools()) {
             for (kind, schema) in [
                 ("inputSchema", Value::Object((*tool.input_schema).clone())),
                 (

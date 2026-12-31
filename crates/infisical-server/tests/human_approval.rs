@@ -211,6 +211,59 @@ async fn prepare_upload_carries_a_secret_file_from_a_client_to_an_approved_write
 }
 
 #[tokio::test]
+async fn prepare_download_carries_an_approved_reveal_to_a_client_once() {
+    let mut f = Fixture::new().await;
+    f.enable_files();
+    f.settings.files.as_mut().unwrap().client_upload_origin = Some("https://files.test".into());
+    f.router = build_router(&f.settings, &f.cancellation).unwrap();
+    Mock::given(method("GET")).and(path("/api/v4/secrets/APP_KEY"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"secret":{
+            "id":"secret-1","environment":"prod","version":1,"type":"shared","secretKey":"APP_KEY",
+            "secretValue":"client-download-canary","secretPath":"/","createdAt":"2026-11-16T12:00:00.000Z","updatedAt":"2026-11-16T12:00:00.000Z"
+        }}))).expect(1).mount(&f.api).await;
+    let listed = raw_rpc(&f.router, "tools/list", json!({}), None).await;
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "prepare_download"));
+
+    let mut call = json!({"operation_id":"secrets.reveal","arguments":{
+        "target":{"projectId":"project-1","environment":"prod","path":"/","name":"APP_KEY"}}});
+    let first = f.rpc("infisical_read", call.clone()).await;
+    let (token, id) = offer(&first);
+    f.decide(id, json!({"decision":"once"})).await;
+    call["approvalToken"] = json!(token);
+    let revealed = f.rpc("infisical_read", call).await;
+    let prepare = json!({"file": revealed["result"]["structuredContent"]["secretFile"]});
+    let prepared = f.rpc("prepare_download", prepare.clone()).await;
+    assert_eq!(prepared["result"]["isError"], false);
+    for result in [&revealed, &prepared] {
+        assert!(!result.to_string().contains("client-download-canary"));
+    }
+    let prepared = &prepared["result"]["structuredContent"];
+    assert!(prepared["note"].as_str().unwrap().contains("owner-only"));
+    let mut download = prepared["download"].clone();
+    let route = download["url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("https://files.test")
+        .unwrap();
+    download["url"] = json!(format!("http://localhost{route}"));
+
+    let served = transfer(&f.router, &download, None).await;
+    assert_eq!(served.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(served.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["data"]["secretValue"], "client-download-canary");
+    assert_eq!(
+        transfer(&f.router, &download, None).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let again = f.rpc("prepare_download", prepare).await;
+    assert!(again.get("error").is_some());
+}
+
+#[tokio::test]
 #[allow(clippy::too_many_lines)]
 async fn approval_preserves_governed_uploads_and_result_files_and_revokes_downloads() {
     let mut f = Fixture::new().await;

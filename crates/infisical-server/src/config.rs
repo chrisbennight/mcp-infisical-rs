@@ -43,7 +43,8 @@ pub struct Settings {
 pub struct FileSettings {
     /// Scheme and authority only, normalized; descriptors are built from it verbatim.
     pub public_origin: String,
-    /// HTTPS origin clients upload to directly; enables the `prepare_upload` tool.
+    /// HTTPS origin clients transfer files with directly; enables `prepare_upload` and
+    /// `prepare_download`.
     pub client_upload_origin: Option<String>,
     pub ttl: Duration,
     pub max_staged: usize,

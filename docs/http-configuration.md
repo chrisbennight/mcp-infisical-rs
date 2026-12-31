@@ -196,6 +196,25 @@ keep it out of logs.
 references. A client that cannot download them must pass
 `delivery: "inlineValue"`.
 
+### Client downloads
+
+Setting `INFISICAL_MCP_FILE_UPLOAD_URL` also lists `prepare_download` for
+clients behind a gateway that does not implement `files/authorizeDownload`.
+Route `GET /files/download/{id}` from that origin to this server as well.
+
+1. Call the operation. The result contains a file reference, such as
+   `secretFile` from `secrets.reveal`.
+2. Pass that object as `file` to `prepare_download`. It returns the `download`
+   URL, method, and headers.
+3. Request the URL with those headers. Save the response to a file readable only
+   by its owner. The response is JSON. `data` holds the result, such as
+   `data.secretValue`.
+
+The file expires `INFISICAL_MCP_FILE_TTL_SECONDS` after the operation. It can be
+downloaded once and is then deleted. When human approval is enabled, only the
+caller who ran the operation can prepare the download. Withdrawing the approval
+stops it. The download header is a single-use credential. Keep it out of logs.
+
 ### Transfer lifetime and uncertain receipt
 
 Before an operation that can issue a credential once, inspect

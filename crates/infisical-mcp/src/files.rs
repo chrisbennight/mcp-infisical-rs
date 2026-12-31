@@ -283,7 +283,8 @@ pub struct FileConfig {
     /// Origin the intermediary will dial, scheme and authority only, validated by the
     /// server's configuration layer before it reaches this type.
     pub public_origin: String,
-    /// Origin clients dial to upload directly; enables the `prepare_upload` tool.
+    /// Origin clients dial to transfer files directly; enables `prepare_upload` and
+    /// `prepare_download`.
     pub client_upload_origin: Option<String>,
     pub ttl: Duration,
     pub max_staged: usize,
@@ -334,21 +335,21 @@ impl std::fmt::Debug for TransferBytes {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FileCapabilities {
     extension: &'static str,
-    /// Transfer contract revision.
+    // Transfer contract revision.
     version: u8,
-    /// Download lifetime, seconds.
+    // Download lifetime, seconds.
     ttl_seconds: f64,
-    /// Upload lifetime including approval, seconds.
+    // Upload lifetime including approval, seconds.
     upload_ttl_seconds: f64,
-    /// Combined staged and reserved slots.
+    // Combined staged and reserved slots.
     max_staged: usize,
-    /// Aggregate promised and retained bytes.
+    // Aggregate promised and retained bytes.
     max_staged_bytes: usize,
     max_envelope_bytes: usize,
     max_upload_bytes: usize,
     instance_local: bool,
     lost_on_restart: bool,
-    /// One delivery attempt; receipt is unconfirmed.
+    // One delivery attempt; receipt is unconfirmed.
     redemption: &'static str,
 }
 
@@ -755,6 +756,15 @@ impl SecretFilePlane {
     ///
     /// Panics if the transfer state lock is poisoned.
     pub fn authorize_download(&self, uri: &str) -> Result<AuthorizeDownloadResult, FileError> {
+        self.authorize_download_at(&self.config.public_origin, uri)
+    }
+
+    /// [`Self::authorize_download`] with a descriptor naming `origin`.
+    pub(crate) fn authorize_download_at(
+        &self,
+        origin: &str,
+        uri: &str,
+    ) -> Result<AuthorizeDownloadResult, FileError> {
         let id = uri
             .strip_prefix(STAGED_URI_PREFIX)
             .ok_or(FileError::UnknownReference)?;
@@ -789,12 +799,9 @@ impl SecretFilePlane {
             },
             sensitivity: "secret",
             download: TransferDescriptor {
-                transport: Self::transport(&self.config.public_origin),
+                transport: Self::transport(origin),
                 method: "GET",
-                url: format!(
-                    "{}{DOWNLOAD_ROUTE_PREFIX}{download_id}",
-                    self.config.public_origin
-                ),
+                url: format!("{origin}{DOWNLOAD_ROUTE_PREFIX}{download_id}"),
                 headers,
             },
         })
@@ -866,7 +873,7 @@ impl SecretFilePlane {
         self.authorize_upload_at(&self.config.public_origin, params)
     }
 
-    /// The origin clients upload to directly, when the operator configured one.
+    /// The origin clients transfer files with directly, when the operator configured one.
     pub(crate) fn client_upload_origin(&self) -> Option<&str> {
         self.config.client_upload_origin.as_deref()
     }
