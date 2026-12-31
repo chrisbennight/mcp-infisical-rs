@@ -256,7 +256,7 @@ impl GroupChanges {
             })
         {
             return Err(
-                "provide a group name of 1 to 255 characters without surrounding whitespace or controls",
+                "provide a group name of 1 to 255 UTF-16 code units without surrounding whitespace or controls",
             );
         }
         if self.slug.as_ref().is_some_and(|slug| {
