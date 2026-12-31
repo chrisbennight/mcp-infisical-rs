@@ -206,7 +206,7 @@ async fn prepare_upload_carries_a_secret_file_from_a_client_to_an_approved_write
     f.decide(id, json!({"decision":"once"})).await;
     call["approvalToken"] = json!(token);
     let result = f.rpc("infisical_write", call).await;
-    assert_ne!(result["result"]["isError"], true);
+    assert_eq!(result["result"]["isError"], false);
     assert!(!result.to_string().contains("client-upload-canary"));
 }
 
