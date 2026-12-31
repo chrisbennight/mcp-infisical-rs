@@ -233,6 +233,7 @@ opaque_resource_id!(FolderId, InvalidFolderId, "folder");
 opaque_resource_id!(TagId, InvalidTagId, "tag");
 opaque_resource_id!(OrganizationId, InvalidOrganizationId, "organization");
 opaque_resource_id!(IdentityId, InvalidIdentityId, "machine identity");
+opaque_resource_id!(RoleId, InvalidRoleId, "custom role");
 opaque_resource_id!(GroupId, InvalidGroupId, "group");
 opaque_resource_id!(
     AdditionalPrivilegeId,
@@ -821,6 +822,8 @@ pub enum ResourceInputError {
     InvalidIdentityId,
     #[error("group ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores")]
     InvalidGroupId,
+    #[error("role ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores")]
+    InvalidRoleId,
     #[error(
         "additional privilege ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores"
     )]
@@ -966,6 +969,10 @@ pub enum ResourceError {
     MissingMutationResource,
     #[error("Infisical role response omitted or mismatched its owning scope")]
     InvalidRoleScope,
+    #[error(
+        "Infisical returned a different role or permissions. Check the current role before another change"
+    )]
+    InvalidRoleResponse,
     #[error("Infisical exact-role response omitted permission rules")]
     MissingRolePermissions,
     #[error("Infisical project group membership omitted or mismatched its owning scope")]

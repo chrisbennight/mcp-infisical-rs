@@ -6,9 +6,9 @@ catalog validation checks this file for drift.
 
 Schema revision: `2026-12-31.2`. Pinned upstream: `0.160.12`.
 
-This build serves **234 operations**. The separate capability ledger has
-**169 implemented** and
-**70 unavailable** entries. Ledger entries
+This build serves **240 operations**. The separate capability ledger has
+**171 implemented** and
+**68 unavailable** entries. Ledger entries
 describe capabilities and are not a count of callable operations.
 
 These are build facts. Check the instance's `server_capabilities` and
@@ -24,7 +24,7 @@ permissions and edition entitlement are not probed by these exports. See
 | `infisical_read` | 38 |
 | `infisical_readAudited` | 66 |
 | `infisical_write` | 67 |
-| `infisical_destroy` | 63 |
+| `infisical_destroy` | 69 |
 
 Audited reads, mutation classes, destructive effects, credential disclosure,
 and confirmation fields are separate policy facts. A class is not caller
@@ -37,7 +37,7 @@ authorization and does not prove every action changes durable configuration.
 | `metadata` | 96 |
 | `secrets` | 55 |
 | `pkiSsh` | 101 |
-| `full` | 234 |
+| `full` | 240 |
 
 ## Domain and delivery facts
 
@@ -85,7 +85,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `integrations` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `kms` | 15 | 3 | 3 | 0 | 10 | 1 |
 | `organizationGroupMemberships` | 0 | 0 | 0 | 0 | 0 | 1 |
-| `organizationRoles` | 2 | 0 | 0 | 0 | 1 | 1 |
+| `organizationRoles` | 5 | 0 | 0 | 0 | 2 | 0 |
 | `organizationScim` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `organizationSso` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `organizations` | 0 | 0 | 0 | 0 | 0 | 2 |
@@ -96,7 +96,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `projectGroupMemberships` | 2 | 0 | 0 | 0 | 1 | 1 |
 | `projectIdentityMemberships` | 5 | 0 | 0 | 0 | 4 | 0 |
 | `projectMemberships` | 0 | 0 | 0 | 0 | 0 | 1 |
-| `projectRoles` | 2 | 0 | 0 | 0 | 1 | 1 |
+| `projectRoles` | 5 | 0 | 0 | 0 | 2 | 0 |
 | `projectTemplates` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `projectUserMemberships` | 5 | 0 | 0 | 0 | 4 | 0 |
 | `projects` | 5 | 0 | 0 | 0 | 4 | 0 |
@@ -166,7 +166,6 @@ establish licensing, caller permission, or deployment readiness.
 | `integrations.admin` | the pinned snapshot has no non-deprecated Machine-Identity-compatible integration administration contract |
 | `kms.postQuantum.entitlementDetection` | post-quantum algorithms remain accepted as pinned typed variants, but Infisical enforces the kmsPqc plan entitlement and exposes no identity-token entitlement probe |
 | `organizationGroupMemberships.admin` | organization group-membership administration is plan-gated and not exposed as a partial lifecycle |
-| `organizationRoles.admin` | custom organization-role creation and update require Infisical&#x27;s RBAC plan feature; partial destructive administration is not exposed |
 | `organizationScim.admin` | organization SCIM administration requires a user JWT and is not exposed through the Machine Identity |
 | `organizationSso.admin` | organization SSO administration requires a user JWT and is not exposed through the Machine Identity |
 | `organizations.admin` | the pinned organization administration routes require a user JWT and do not accept Universal Auth identity tokens |
@@ -177,7 +176,6 @@ establish licensing, caller permission, or deployment readiness.
 | `pkiInstallations.admin` | certificate installation targets are not implemented in this server |
 | `projectGroupMemberships.admin` | project group-membership administration depends on the plan-gated group lifecycle and temporary role scheduling is not implemented |
 | `projectMemberships.temporaryRoles.update` | temporary role creation and scheduling are not implemented; confirmed complete replacement may remove omitted temporary assignments |
-| `projectRoles.admin` | custom project-role creation and update require Infisical&#x27;s RBAC plan feature; partial destructive administration is not exposed |
 | `projectTemplates.admin` | project-template administration is not implemented in this server |
 | `secretImports.replicationResync` | the pinned replication-resync route does not accept Universal Auth identity tokens |
 | `secretImports.values.read` | bulk imported-secret values are intentionally omitted; reveal one exact secret with secrets.reveal |

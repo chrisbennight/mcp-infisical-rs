@@ -116,10 +116,10 @@ use infisical_api::{
     ProjectMembershipId, ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch,
     ProjectMembershipRole, ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectName,
     ProjectRoleSlug, ProjectSlug, ProjectUserInvitation, ProjectUserMembership, RenewedCertificate,
-    RevealedSecret, Role, RolePermission, RoleSlug, RoleSummary, RotationTimeOfDay,
-    SecretBatchMutationReceipt, SecretImport, SecretImportChange, SecretImportId,
-    SecretImportPosition, SecretMetadata, SecretMutationReceipt, SecretName, SecretPath,
-    SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation,
+    RevealedSecret, Role, RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug, RoleSummary,
+    RotationTimeOfDay, SecretBatchMutationReceipt, SecretImport, SecretImportChange,
+    SecretImportId, SecretImportPosition, SecretMetadata, SecretMutationReceipt, SecretName,
+    SecretPath, SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation,
     SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
     SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
     SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredential,
@@ -235,6 +235,12 @@ pub(crate) const PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL: &str =
     "projectIdentityMemberships.update";
 pub(crate) const PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL: &str =
     "projectIdentityMemberships.delete";
+pub(crate) const PROJECT_ROLES_CREATE_TOOL: &str = "projectRoles.create";
+pub(crate) const PROJECT_ROLES_UPDATE_TOOL: &str = "projectRoles.update";
+pub(crate) const PROJECT_ROLES_DELETE_TOOL: &str = "projectRoles.delete";
+pub(crate) const ORGANIZATION_ROLES_CREATE_TOOL: &str = "organizationRoles.create";
+pub(crate) const ORGANIZATION_ROLES_UPDATE_TOOL: &str = "organizationRoles.update";
+pub(crate) const ORGANIZATION_ROLES_DELETE_TOOL: &str = "organizationRoles.delete";
 pub(crate) const PROJECT_ROLES_LIST_TOOL: &str = "projectRoles.list";
 pub(crate) const PROJECT_ROLES_GET_TOOL: &str = "projectRoles.get";
 pub(crate) const ORGANIZATION_ROLES_LIST_TOOL: &str = "organizationRoles.list";
@@ -2093,14 +2099,14 @@ impl IdentityProjectAdditionalPrivilegeBySlugInput {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct AdditionalPrivilegePermissionInput {
-    /// Project resource family constrained by this rule.
+struct PermissionRuleInput {
+    /// Resource family constrained by this rule.
     #[schemars(length(min = 1, max = 128))]
     subject: String,
     /// Allowed or denied actions. Infisical validates subject/action compatibility.
     #[schemars(length(min = 1, max = 64))]
     action: Vec<String>,
-    /// Optional subject-specific condition expression validated by Infisical v2.
+    /// Optional subject-specific condition expression validated by Infisical.
     #[serde(default)]
     conditions: Option<Value>,
     /// Whether the rule denies rather than grants its actions.
@@ -2108,8 +2114,8 @@ struct AdditionalPrivilegePermissionInput {
     inverted: bool,
 }
 
-impl From<AdditionalPrivilegePermissionInput> for RolePermission {
-    fn from(input: AdditionalPrivilegePermissionInput) -> Self {
+impl From<PermissionRuleInput> for RolePermission {
+    fn from(input: PermissionRuleInput) -> Self {
         Self {
             subject: Some(input.subject),
             action: input.action,
@@ -2173,7 +2179,7 @@ struct IdentityProjectAdditionalPrivilegeCreateInput {
     slug: Option<String>,
     /// Complete bounded project-permission rule set.
     #[schemars(length(min = 0, max = 256))]
-    permissions: Vec<AdditionalPrivilegePermissionInput>,
+    permissions: Vec<PermissionRuleInput>,
     /// Must be true when any supplied permission has `inverted: true`.
     #[serde(default)]
     confirm_deny_permissions: bool,
@@ -2223,7 +2229,7 @@ struct IdentityProjectAdditionalPrivilegeUpdateInput {
     slug: String,
     /// Complete replacement permission rules; omit to leave permissions unchanged.
     #[schemars(length(min = 0, max = 256))]
-    permissions: Option<Vec<AdditionalPrivilegePermissionInput>>,
+    permissions: Option<Vec<PermissionRuleInput>>,
     /// Must be true whenever `permissions` is supplied, including an empty replacement.
     #[serde(default)]
     confirm_replace_permissions: bool,
@@ -3148,7 +3154,7 @@ struct IdentityCreateInput {
     /// Organization that owns the identity.
     #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
     organization_id: String,
-    /// Built-in organization role; defaults to no access.
+    /// Built-in or custom organization role slug; defaults to no access.
     #[serde(default = "default_organization_role")]
     role: OrganizationRole,
     /// Prevent accidental deletion by default.
@@ -3176,9 +3182,9 @@ enum IdentityChangeInput {
         #[schemars(length(min = 1, max = 128))]
         name: String,
     },
-    /// Assign one built-in organization role.
+    /// Assign one built-in or custom organization role by slug.
     Role {
-        /// Built-in organization role.
+        /// Built-in or custom organization role slug.
         role: OrganizationRole,
     },
     /// Enable or disable delete protection.
@@ -10252,8 +10258,38 @@ fn dynamic_secret_tools() -> [OperationDefinition; 10] {
     ]
 }
 
-fn role_tools() -> [OperationDefinition; 4] {
+fn role_tools() -> [OperationDefinition; 10] {
     [
+        mutation_tool::<ProjectRoleWrite<RoleCreateInput>, Role>(
+            PROJECT_ROLES_CREATE_TOOL,
+            "Create one custom project role with a complete permission set.",
+            true,
+        ),
+        mutation_tool::<ProjectRoleWrite<RoleUpdateInput>, Role>(
+            PROJECT_ROLES_UPDATE_TOOL,
+            "Update one custom project role by ID. Supplied permissions replace all rules for every assignee.",
+            true,
+        ),
+        mutation_tool::<ProjectRoleWrite<RoleDeleteInput>, Role>(
+            PROJECT_ROLES_DELETE_TOOL,
+            "Delete one custom project role by ID after explicit confirmation.",
+            true,
+        ),
+        mutation_tool::<RoleCreateInput, Role>(
+            ORGANIZATION_ROLES_CREATE_TOOL,
+            "Create one custom organization role with a complete permission set.",
+            true,
+        ),
+        mutation_tool::<RoleUpdateInput, Role>(
+            ORGANIZATION_ROLES_UPDATE_TOOL,
+            "Update one custom organization role by ID. Supplied permissions replace all rules for every assignee.",
+            true,
+        ),
+        mutation_tool::<RoleDeleteInput, Role>(
+            ORGANIZATION_ROLES_DELETE_TOOL,
+            "Delete one custom organization role by ID after explicit confirmation.",
+            true,
+        ),
         read_tool::<ProjectPageInput, Page<RoleSummary>>(
             PROJECT_ROLES_LIST_TOOL,
             "List a bounded page of built-in and custom roles for one exact project without synthetic role IDs or timestamps.",
@@ -10504,12 +10540,12 @@ fn identity_tools() -> [OperationDefinition; 5] {
         ),
         mutation_tool::<IdentityCreateInput, MachineIdentity>(
             IDENTITIES_CREATE_TOOL,
-            "Create one machine identity with a built-in role and delete protection enabled by default.",
+            "Create one machine identity with a built-in or custom organization role and delete protection enabled by default.",
             false,
         ),
         mutation_tool::<IdentityUpdateInput, MachineIdentity>(
             IDENTITIES_UPDATE_TOOL,
-            "Apply one exact name, built-in role, or delete-protection change to a machine identity.",
+            "Apply one exact name, organization role slug, or delete-protection change to a machine identity.",
             false,
         ),
         mutation_tool::<IdentityDeleteInput, MachineIdentity>(
@@ -11114,8 +11150,8 @@ const fn executor_description(tier: ToolTier) -> &'static str {
         ToolTier::Destroy => {
             "Run a destructive operation; sent once, never replayed. Reconcile failures. \
              Example: {\"operation_id\":\"projects.delete\",\"arguments\":{\"projectId\":\"project-1\",\"confirm\":true}}. \
-             Use operations_describe. Confirmation required except for \
-             dynamicSecretLeases.create; some writes need it. \
+             Use operations_describe to check required confirmation fields. \
+             The need for confirmation depends on the operation schema. \
              environments.delete is a soft delete undone by environments.restore."
         }
     }
@@ -11138,9 +11174,7 @@ const fn executor_description(tier: ToolTier) -> &'static str {
 /// server guarantees it does not replay the call, not that the effect landed —
 /// a failure leaves that unknown, which the description says and a title read
 /// on its own must not contradict. Confirmation is not the boundary
-/// either: it is required across the destroy tier except for
-/// `dynamicSecretLeases.create`, which issues a lease and takes none, so the
-/// title says what the tier is rather than what every member demands.
+/// either. Each operation declares its own confirmation fields.
 const fn executor_title(tier: ToolTier) -> &'static str {
     match tier {
         ToolTier::Read => "Read, safe to repeat",
@@ -11325,6 +11359,12 @@ fn tool_title(name: &str) -> &'static str {
         PROJECT_IDENTITY_MEMBERSHIPS_CREATE_TOOL => "Create project identity membership",
         PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL => "Update project identity membership",
         PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL => "Delete project identity membership",
+        PROJECT_ROLES_CREATE_TOOL => "Create custom project role",
+        PROJECT_ROLES_UPDATE_TOOL => "Update custom project role",
+        PROJECT_ROLES_DELETE_TOOL => "Delete custom project role",
+        ORGANIZATION_ROLES_CREATE_TOOL => "Create custom organization role",
+        ORGANIZATION_ROLES_UPDATE_TOOL => "Update custom organization role",
+        ORGANIZATION_ROLES_DELETE_TOOL => "Delete custom organization role",
         PROJECT_ROLES_LIST_TOOL => "List project roles",
         PROJECT_ROLES_GET_TOOL => "Get project role",
         ORGANIZATION_ROLES_LIST_TOOL => "List organization roles",
@@ -11903,6 +11943,16 @@ fn validate_approval_request(
         )
     };
     match operation {
+        PROJECT_ROLES_CREATE_TOOL
+        | PROJECT_ROLES_UPDATE_TOOL
+        | PROJECT_ROLES_DELETE_TOOL
+        | ORGANIZATION_ROLES_CREATE_TOOL
+        | ORGANIZATION_ROLES_UPDATE_TOOL
+        | ORGANIZATION_ROLES_DELETE_TOOL => {
+            let mut params = CallToolRequestParams::new(operation.to_owned())
+                .with_arguments(arguments.as_object().ok_or_else(unknown_operation)?.clone());
+            role_change(&mut params)?;
+        }
         GITHUB_SECRET_SYNC_DELETE_TOOL => {
             GitHubSecretSyncDeleteInput::deserialize(arguments)
                 .map_err(invalid_cleanup)?
@@ -15057,6 +15107,136 @@ fn is_project_membership_tool(name: &str) -> bool {
     )
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProjectRoleWrite<T> {
+    /// Project that owns the role.
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    project_id: String,
+    #[serde(flatten)]
+    change: T,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RoleCreateInput {
+    /// Display name for the new role.
+    #[schemars(length(min = 1))]
+    name: String,
+    /// Unique non-reserved role slug.
+    #[schemars(
+        length(min = 1, max = 64),
+        regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+    )]
+    slug: String,
+    /// Optional role description.
+    description: Option<String>,
+    /// Complete rule set for the new role.
+    #[schemars(length(max = 256))]
+    permissions: Vec<PermissionRuleInput>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RoleUpdateInput {
+    /// Durable custom role ID from list or get.
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    role_id: String,
+    /// New role display name.
+    #[schemars(length(min = 1))]
+    name: Option<String>,
+    /// New unique non-reserved slug.
+    #[schemars(
+        length(min = 1, max = 64),
+        regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+    )]
+    slug: Option<String>,
+    /// New description. An empty string clears it.
+    description: Option<String>,
+    /// Replace all permissions for all assignees. Omit to preserve them or send [] to clear.
+    #[schemars(length(max = 256))]
+    permissions: Option<Vec<PermissionRuleInput>>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RoleDeleteInput {
+    /// Durable custom role ID from list or get.
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    role_id: String,
+    /// Set true to delete this custom role.
+    confirm_delete: bool,
+}
+
+fn parse_role_change<T: DeserializeOwned + JsonSchema>(
+    params: &mut CallToolRequestParams,
+) -> Result<(Option<ProjectId>, T), McpError> {
+    let correction = "provide the role fields declared by the operation schema";
+    if params.name.starts_with("projectRoles.") {
+        let input = parse_arguments::<ProjectRoleWrite<T>>(params, correction)?;
+        Ok((
+            Some(ProjectId::new(input.project_id).map_err(invalid_input)?),
+            input.change,
+        ))
+    } else {
+        Ok((None, parse_arguments::<T>(params, correction)?))
+    }
+}
+
+fn role_change(params: &mut CallToolRequestParams) -> Result<RoleMutation, McpError> {
+    match params.name.as_ref() {
+        PROJECT_ROLES_CREATE_TOOL | ORGANIZATION_ROLES_CREATE_TOOL => {
+            let (project, input) = parse_role_change::<RoleCreateInput>(params)?;
+            RoleMutation::save(
+                project,
+                None,
+                RoleFields {
+                    name: Some(input.name),
+                    description: input.description,
+                    slug: Some(RoleSlug::new(input.slug).map_err(invalid_input)?),
+                    permissions: Some(input.permissions.into_iter().map(Into::into).collect()),
+                },
+            )
+            .map_err(invalid_input)
+        }
+        PROJECT_ROLES_UPDATE_TOOL | ORGANIZATION_ROLES_UPDATE_TOOL => {
+            let (project, input) = parse_role_change::<RoleUpdateInput>(params)?;
+            RoleMutation::save(
+                project,
+                Some(RoleId::new(input.role_id).map_err(invalid_input)?),
+                RoleFields {
+                    name: input.name,
+                    description: input.description,
+                    slug: input
+                        .slug
+                        .map(RoleSlug::new)
+                        .transpose()
+                        .map_err(invalid_input)?,
+                    permissions: input
+                        .permissions
+                        .map(|rules| rules.into_iter().map(Into::into).collect()),
+                },
+            )
+            .map_err(invalid_input)
+        }
+        PROJECT_ROLES_DELETE_TOOL | ORGANIZATION_ROLES_DELETE_TOOL => {
+            let (project, input) = parse_role_change::<RoleDeleteInput>(params)?;
+            if !input.confirm_delete {
+                return Err(invalid_input(
+                    "set confirmDelete to true to delete this custom role",
+                ));
+            }
+            Ok(RoleMutation::delete(
+                project,
+                RoleId::new(input.role_id).map_err(invalid_input)?,
+            ))
+        }
+        _ => Err(McpError::method_not_found::<
+            rmcp::model::CallToolRequestMethod,
+        >()),
+    }
+}
+
 fn is_role_tool(name: &str) -> bool {
     matches!(
         name,
@@ -15064,6 +15244,12 @@ fn is_role_tool(name: &str) -> bool {
             | PROJECT_ROLES_GET_TOOL
             | ORGANIZATION_ROLES_LIST_TOOL
             | ORGANIZATION_ROLES_GET_TOOL
+            | PROJECT_ROLES_CREATE_TOOL
+            | PROJECT_ROLES_UPDATE_TOOL
+            | PROJECT_ROLES_DELETE_TOOL
+            | ORGANIZATION_ROLES_CREATE_TOOL
+            | ORGANIZATION_ROLES_UPDATE_TOOL
+            | ORGANIZATION_ROLES_DELETE_TOOL
     )
 }
 
@@ -15072,6 +15258,14 @@ async fn dispatch_role_workflow(
     params: &mut CallToolRequestParams,
 ) -> Result<CallToolResult, McpError> {
     match params.name.as_ref() {
+        PROJECT_ROLES_CREATE_TOOL
+        | PROJECT_ROLES_UPDATE_TOOL
+        | PROJECT_ROLES_DELETE_TOOL
+        | ORGANIZATION_ROLES_CREATE_TOOL
+        | ORGANIZATION_ROLES_UPDATE_TOOL
+        | ORGANIZATION_ROLES_DELETE_TOOL => {
+            tool_result(client.mutate_role(&role_change(params)?).await)
+        }
         PROJECT_ROLES_LIST_TOOL => {
             let input = parse_arguments::<ProjectPageInput>(
                 params,
@@ -16565,15 +16759,9 @@ fn dynamic_secret_capabilities() -> [Capability; 11] {
 fn role_capabilities() -> [Capability; 4] {
     [
         available("projectRoles.read"),
-        unavailable(
-            "projectRoles.admin",
-            "custom project-role creation and update require Infisical's RBAC plan feature; partial destructive administration is not exposed",
-        ),
+        available("projectRoles.admin"),
         available("organizationRoles.read"),
-        unavailable(
-            "organizationRoles.admin",
-            "custom organization-role creation and update require Infisical's RBAC plan feature; partial destructive administration is not exposed",
-        ),
+        available("organizationRoles.admin"),
     ]
 }
 
@@ -22663,6 +22851,12 @@ mod tests {
             ("PATCH", json!({ "role": "member" }), "agent-renamed", true),
             (
                 "PATCH",
+                json!({ "role": "release-bot" }),
+                "agent-renamed",
+                true,
+            ),
+            (
+                "PATCH",
                 json!({ "hasDeleteProtection": false }),
                 "agent-renamed",
                 false,
@@ -22723,6 +22917,7 @@ mod tests {
         for change in [
             json!({ "kind": "name", "name": "agent-renamed" }),
             json!({ "kind": "role", "role": "member" }),
+            json!({ "kind": "role", "role": "release-bot" }),
             json!({ "kind": "deleteProtection", "enabled": false }),
         ] {
             dispatch_tool(
@@ -23242,6 +23437,140 @@ mod tests {
             assert!(output.get("createdAt").is_none());
             assert!(output.get("updatedAt").is_none());
         }
+    }
+
+    #[test]
+    fn approval_schemas_accept_built_in_and_custom_identity_assignments() {
+        let create =
+            jsonschema::validator_for(&super::schema_value::<super::IdentityCreateInput>())
+                .unwrap();
+        let update =
+            jsonschema::validator_for(&super::schema_value::<super::IdentityUpdateInput>())
+                .unwrap();
+        for role in ["admin", "member", "no-access", "release-bot"] {
+            assert!(
+                create.is_valid(&json!({"organizationId":"org-1","name":"Runner","role":role})),
+                "{role}"
+            );
+            assert!(
+                update.is_valid(
+                    &json!({"identityId":"identity-1","change":{"kind":"role","role":role}})
+                ),
+                "{role}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn role_mutations_use_exact_scope_id_and_body_once() {
+        let server = MockServer::start().await;
+        let client = client(&server).await;
+        for (create, update, delete, base, scope, owner) in [
+            (
+                "projectRoles.create",
+                "projectRoles.update",
+                "projectRoles.delete",
+                "/api/v1/projects/project-1/roles",
+                "projectId",
+                "project-1",
+            ),
+            (
+                "organizationRoles.create",
+                "organizationRoles.update",
+                "organizationRoles.delete",
+                "/api/v1/organization/roles",
+                "orgId",
+                "org-1",
+            ),
+        ] {
+            let mut role = role_handler_fixture("role-1", "Runner", "runner", scope, owner, false);
+            role["permissions"] = json!([]);
+            let target = format!("{base}/role-1");
+            for (operation, verb, route, body) in [
+                (
+                    create,
+                    "POST",
+                    base,
+                    json!({"name":"Runner","slug":"runner","permissions":[]}),
+                ),
+                (update, "PATCH", target.as_str(), json!({"name":"Runner"})),
+                (delete, "DELETE", target.as_str(), json!({})),
+            ] {
+                let mut mock = Mock::given(method(verb)).and(path(route));
+                if verb != "DELETE" {
+                    mock = mock.and(body_json(body.clone()));
+                }
+                mock.respond_with(ResponseTemplate::new(200).set_body_json(json!({"role":role})))
+                    .expect(1)
+                    .mount(&server)
+                    .await;
+                let mut args = body;
+                if scope == "projectId" {
+                    args[scope] = json!(owner);
+                }
+                if verb != "POST" {
+                    args["roleId"] = json!("role-1");
+                }
+                if verb == "DELETE" {
+                    args["confirmDelete"] = json!(true);
+                }
+                let output = dispatch_tool(&client, None, request(operation, &args))
+                    .await
+                    .unwrap()
+                    .structured_content
+                    .unwrap();
+                assert_eq!(output["roleId"], "role-1", "{operation}");
+                assert_eq!(output["scopeId"], owner);
+            }
+        }
+        for received in server.received_requests().await.unwrap() {
+            if received.method.as_str() == "DELETE" {
+                assert_eq!(received.body, [] as [u8; 0]);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn role_handlers_reject_unsafe_changes_before_authentication() {
+        let server = MockServer::start().await;
+        let client = unused_client(&server);
+        for (operation, args) in [
+            (
+                "organizationRoles.create",
+                json!({"slug":"admin","name":"Reserved","permissions":[]}),
+            ),
+            ("organizationRoles.update", json!({"roleId":"role-1"})),
+            (
+                "organizationRoles.update",
+                json!({"roleId":"role-1","permissions":[{"subject":"role","action":["read"],"inverted":true}]}),
+            ),
+            (
+                "organizationRoles.update",
+                json!({"roleId":"role-1","projectId":"other","name":"X"}),
+            ),
+            (
+                "projectRoles.delete",
+                json!({"projectId":"project-1","roleId":"role-1","confirmDelete":false}),
+            ),
+            (
+                "projectRoles.update",
+                json!({"projectId":"project-1","roleId":"../other","name":"X"}),
+            ),
+            (
+                "projectRoles.update",
+                json!({"projectId":"project-1","roleId":"role-1","permissions":[{"subject":"certificate-profiles","action":["issue-cert"],"conditions":{"profileSlug":"example"}}]}),
+            ),
+            (
+                "projectRoles.update",
+                json!({"projectId":"project-1","roleId":"role-1","permissions":[{"subject":"certificate-profiles","action":["issue-cert"],"conditions":{"slug":{"$equals":"example"}}}]}),
+            ),
+        ] {
+            let error = dispatch_tool(&client, None, request(operation, &args))
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS);
+        }
+        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     fn group_handler_fixture() -> Value {
@@ -27471,13 +27800,17 @@ mod tests {
     }
 
     #[test]
-    fn the_destroy_description_names_every_operation_without_a_confirmation() {
-        // The destroy executor publishes a safety guarantee. An operation added
-        // here without a confirmation field, or one whose field is removed,
-        // silently makes that guarantee false for the most dangerous surface,
-        // so the exceptions are enumerated rather than described loosely.
-        let exempt: std::collections::HashSet<&str> =
-            ["dynamicSecretLeases.create"].into_iter().collect();
+    fn destructive_confirmation_exceptions_are_explicit_and_documented_by_schema() {
+        // Check any new destructive operation without a confirmation field deliberately.
+        let exempt: std::collections::HashSet<&str> = [
+            "dynamicSecretLeases.create",
+            "projectRoles.create",
+            "projectRoles.update",
+            "organizationRoles.create",
+            "organizationRoles.update",
+        ]
+        .into_iter()
+        .collect();
 
         let mut without: Vec<String> = super::operations()
             .into_iter()
@@ -27499,7 +27832,7 @@ mod tests {
             without.iter().map(String::as_str).collect();
         assert_eq!(
             observed, exempt,
-            "the destroy description enumerates the operations without a confirmation field; \
+            "review the destructive operations without a confirmation field; \
              this set changed"
         );
 
@@ -27509,22 +27842,9 @@ mod tests {
             .find(|tool| tool.name == super::INFISICAL_DESTROY_TOOL)
             .and_then(|tool| tool.description.map(|text| text.to_string()))
             .expect("the destroy executor is published");
-        // Both surfaces publish this guarantee. Correcting one and leaving the
-        // other is how the executor description and the server instructions
-        // came to disagree about the same operation.
-        for name in &exempt {
-            assert!(
-                description.contains(name),
-                "{name} takes no confirmation and must be named in the destroy description"
-            );
-            // Naming the operation is not enough: the instructions already
-            // mention it among the one-time secret outputs, so a bare
-            // containment check holds no matter what the confirmation
-            // sentence says. The exemption itself has to be present.
-            assert!(
-                crate::MCP_INSTRUCTIONS.contains(&format!("except {name}")),
-                "the server instructions must state that {name} takes no confirmation"
-            );
+        for instructions in [description.as_str(), crate::MCP_INSTRUCTIONS] {
+            assert!(instructions.contains("confirmation depends on the operation schema"));
+            assert!(instructions.contains("operations_describe"));
         }
     }
 

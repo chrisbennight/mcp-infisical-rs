@@ -433,6 +433,7 @@ impl ExecutionError {
             | ResourceError::InvalidSecretTagResponse
             | ResourceError::MissingMutationResource
             | ResourceError::InvalidRoleScope
+            | ResourceError::InvalidRoleResponse
             | ResourceError::MissingRolePermissions
             | ResourceError::InvalidGroupMembershipScope
             | ResourceError::InvalidGroupResponse

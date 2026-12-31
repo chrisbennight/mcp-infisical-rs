@@ -1788,20 +1788,20 @@
    "endpoints": {
     "organization-roles/create.mdx": "POST /api/v1/organization/roles"
    },
-   "id": "organization-roles-create-edition-gated",
+   "id": "organization-roles-create-implemented",
    "mcpFamily": "organizationRoles",
-   "reason": "Custom organization-role administration requires the RBAC plan feature.",
-   "status": "edition_gated"
+   "reason": "Typed custom role mutations use the project or authenticated organization scope and return the affected role.",
+   "status": "implemented"
   },
   {
    "capability": "organizationRoles.admin",
    "endpoints": {
     "organization-roles/delete.mdx": "DELETE /api/v1/organization/roles/{roleId}"
    },
-   "id": "organization-roles-delete-edition-gated",
+   "id": "organization-roles-delete-implemented",
    "mcpFamily": "organizationRoles",
-   "reason": "Custom organization-role administration requires the RBAC plan feature.",
-   "status": "edition_gated"
+   "reason": "Typed custom role mutations use the project or authenticated organization scope and return the affected role.",
+   "status": "implemented"
   },
   {
    "capability": "organizationRoles.read",
@@ -1819,10 +1819,10 @@
    "endpoints": {
     "organization-roles/update.mdx": "PATCH /api/v1/organization/roles/{roleId}"
    },
-   "id": "organization-roles-update-edition-gated",
+   "id": "organization-roles-update-implemented",
    "mcpFamily": "organizationRoles",
-   "reason": "Custom organization-role administration requires the RBAC plan feature.",
-   "status": "edition_gated"
+   "reason": "Typed custom role mutations use the project or authenticated organization scope and return the affected role.",
+   "status": "implemented"
   },
   {
    "capability": "organizationSso.admin",
@@ -2092,20 +2092,20 @@
    "endpoints": {
     "project-roles/create.mdx": "POST /api/v1/projects/{projectId}/roles"
    },
-   "id": "project-roles-create-edition-gated",
+   "id": "project-roles-create-implemented",
    "mcpFamily": "projectRoles",
-   "reason": "Custom project-role administration requires the RBAC plan feature.",
-   "status": "edition_gated"
+   "reason": "Typed custom role mutations use the project or authenticated organization scope and return the affected role.",
+   "status": "implemented"
   },
   {
    "capability": "projectRoles.admin",
    "endpoints": {
     "project-roles/delete.mdx": "DELETE /api/v1/projects/{projectId}/roles/{roleId}"
    },
-   "id": "project-roles-delete-edition-gated",
+   "id": "project-roles-delete-implemented",
    "mcpFamily": "projectRoles",
-   "reason": "Custom project-role administration requires the RBAC plan feature.",
-   "status": "edition_gated"
+   "reason": "Typed custom role mutations use the project or authenticated organization scope and return the affected role.",
+   "status": "implemented"
   },
   {
    "capability": "projectRoles.read",
@@ -2123,10 +2123,10 @@
    "endpoints": {
     "project-roles/update.mdx": "PATCH /api/v1/projects/{projectId}/roles/{roleId}"
    },
-   "id": "project-roles-update-edition-gated",
+   "id": "project-roles-update-implemented",
    "mcpFamily": "projectRoles",
-   "reason": "Custom project-role administration requires the RBAC plan feature.",
-   "status": "edition_gated"
+   "reason": "Typed custom role mutations use the project or authenticated organization scope and return the affected role.",
+   "status": "implemented"
   },
   {
    "capability": "secretVersions.read",

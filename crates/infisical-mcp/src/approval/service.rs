@@ -81,7 +81,7 @@ impl ApprovalService {
             .store
             .prepare(operation, arguments, scope)
             .map_err(|error| Self::failure(operation, error, None))?;
-        prepared.target = target_summary(&arguments["arguments"]);
+        prepared.target = target_summary(operation, &arguments["arguments"]);
         if let Some(token) = token {
             return self
                 .store
@@ -187,9 +187,12 @@ fn reason(error: ApprovalError) -> &'static str {
     }
 }
 
-fn target_summary(arguments: &Value) -> std::collections::BTreeMap<String, String> {
-    // Only typed resource identifiers and namespace coordinates are shown. Provider
-    // configuration, free-form objects, secret inputs and file credentials are excluded.
+fn target_summary(
+    operation: &str,
+    arguments: &Value,
+) -> std::collections::BTreeMap<String, String> {
+    // Resource identifiers, coordinates and validated assignments only. Provider
+    // configuration, secret inputs and file credentials are excluded.
     let fields = [
         "projectId",
         "projectSlug",
@@ -201,6 +204,9 @@ fn target_summary(arguments: &Value) -> std::collections::BTreeMap<String, Strin
         "folderId",
         "certificateId",
         "identityId",
+        "groupId",
+        "roleId",
+        "roleSlug",
         "organizationId",
         "signerId",
         "secretName",
@@ -232,18 +238,107 @@ fn target_summary(arguments: &Value) -> std::collections::BTreeMap<String, Strin
                 } else {
                     format!("{prefix}.{field}")
                 };
-                summary.insert(
-                    label,
-                    if value.len() <= 512 {
-                        value.to_owned()
-                    } else {
-                        "[long coordinate omitted]".to_owned()
-                    },
-                );
+                summary.insert(label, bounded_preview(value));
             }
         }
     }
+    if matches!(
+        operation,
+        "identities.create" | "identities.update" | "groups.create" | "groups.update"
+    ) && let Some(role) = arguments["role"]
+        .as_str()
+        .or_else(|| arguments["change"]["role"].as_str())
+    {
+        summary.insert("role".into(), bounded_preview(role));
+    }
+    if matches!(
+        operation,
+        "groups.create" | "groups.update" | "groups.users.add" | "groups.users.remove"
+    ) {
+        for key in ["slug", "username"] {
+            if let Some(value) = arguments[key].as_str() {
+                summary.insert(key.into(), bounded_preview(value));
+            }
+        }
+    }
+    if matches!(
+        operation,
+        "projectIdentityMemberships.create"
+            | "projectIdentityMemberships.update"
+            | "projectGroupMemberships.create"
+            | "projectGroupMemberships.update"
+    ) && arguments["roles"].is_array()
+    {
+        summary.insert(
+            "roles".into(),
+            bounded_preview(&arguments["roles"].to_string()),
+        );
+    }
+    role_summary(&mut summary, operation, arguments);
     summary
+}
+
+fn bounded_preview(value: &str) -> String {
+    if value.len() <= 512 {
+        value.to_owned()
+    } else {
+        "[long coordinate omitted]".to_owned()
+    }
+}
+
+fn role_summary(
+    summary: &mut std::collections::BTreeMap<String, String>,
+    operation: &str,
+    arguments: &Value,
+) {
+    if matches!(
+        operation,
+        "projectRoles.create"
+            | "projectRoles.update"
+            | "organizationRoles.create"
+            | "organizationRoles.update"
+    ) {
+        if let Some(slug) = arguments["slug"].as_str() {
+            summary.insert("slug".into(), slug.to_owned());
+        }
+        let rules = arguments["permissions"].as_array();
+        let label = match rules {
+            None => "Keep existing permissions".to_owned(),
+            Some(rules) if operation.ends_with(".create") => {
+                format!("{} initial rules", rules.len())
+            }
+            Some(rules) if rules.is_empty() => "Clear all permissions for all assignees".to_owned(),
+            Some(rules) => format!(
+                "Replace all permissions for all assignees with {} rules",
+                rules.len()
+            ),
+        };
+        summary.insert("permissions".into(), label);
+        if let Some(rules) = rules {
+            for (index, rule) in rules.iter().take(10).enumerate() {
+                let effect = if rule["inverted"] == true {
+                    "Deny"
+                } else {
+                    "Allow"
+                };
+                let mut description = format!("{effect} {} on {}", rule["action"], rule["subject"]);
+                if !rule["conditions"].is_null() {
+                    use std::fmt::Write;
+                    write!(description, " where {}", rule["conditions"])
+                        .expect("writing to a string");
+                }
+                let description = if description.len() > 512 {
+                    "[Long rule omitted. Review the complete request before approval.]".to_owned()
+                } else {
+                    description
+                };
+                summary.insert(format!("rule {:02}", index + 1), description);
+            }
+            if rules.len() > 10 {
+                summary.insert("warning".into(),"Only the first 10 rules are shown. Review the complete request before approval.".to_owned());
+            }
+        }
+    }
 }
 
 #[derive(Serialize, JsonSchema)]

@@ -181,7 +181,9 @@ The operations below are served through the executors above.
 `projectIdentityMemberships.list`, `projectIdentityMemberships.get`,
 `projectIdentityMemberships.create`, `projectIdentityMemberships.update`,
 `projectIdentityMemberships.delete`, `projectRoles.list`,
-`projectRoles.get`, `organizationRoles.list`, `organizationRoles.get`,
+`projectRoles.get`, `projectRoles.create`, `projectRoles.update`, `projectRoles.delete`,
+`organizationRoles.list`, `organizationRoles.get`, `organizationRoles.create`,
+`organizationRoles.update`, `organizationRoles.delete`,
 `groups.list`, `groups.get`, `groups.members.list`, `groups.projects.list`,
 `projectGroupMemberships.list`, `projectGroupMemberships.get`,
 `identityProjectAdditionalPrivileges.list`,
@@ -283,8 +285,8 @@ The operations below are served through the executors above.
 
 Ordinary read operations are annotated read-only, non-destructive, and
 idempotent. Audited reads and writes are non-idempotent and sent exactly once.
-Destructive operations additionally carry the destructive annotation and take
-their own explicit confirmation field. Every operation has Rust-derived input
+Destructive operations carry the destructive annotation. Each operation’s
+schema specifies whether it requires a confirmation field. Every operation has Rust-derived input
 and output schemas plus structured JSON and compatibility text results.
 
 ## App-automation inventory and GitHub administration
@@ -1176,9 +1178,9 @@ metadata key/value records, login history, credentials, and authentication
 configuration. Existing custom-role slugs remain readable.
 
 Create defaults to the built-in `no-access` role and enables delete protection.
-Only the built-in `admin`, `member`, and `no-access` roles are assignable; custom
-RBAC is not emulated on the community deployment. Update applies exactly one
-name, built-in role, or delete-protection change, avoiding a racy
+Supply a built-in or custom organization role slug in `role` on create or in
+`change` as `{"kind":"role","role":"release-bot"}` on update. Update applies
+exactly one name, role, or delete-protection change, avoiding a racy
 read-before-write. Delete requires `confirm: true`, honors upstream delete
 protection, and is marked destructive because Infisical also revokes the
 identity's authentication tokens.
@@ -1225,24 +1227,42 @@ workflow.
 
 ## Role discovery
 
-The four role tools use the pinned v1 project and organization role routes,
-which accept Universal Auth identity tokens for list and exact-slug reads.
+Project and organization role operations use the pinned v1 role routes.
+Organization operations use the authenticated identity’s organization.
 `projectRoles.list` and `organizationRoles.list` apply bounded local pagination
 to the upstream complete collections. Exact reads include normalized
 permission rules and optional condition expressions.
 
 Infisical generates fresh IDs and timestamps for built-in project roles on
 each request and uses documented dummy IDs for built-in organization roles.
-Those synthetic fields are not stable resource identities, so the MCP outputs
-omit all role IDs and timestamps and expose the stable slug, owning scope,
-description, and a derived `builtIn` marker instead. Custom role definitions
-remain discoverable without exposing a generic permission or route passthrough.
+Only custom roles return a durable `roleId`. Every role includes its owning scope,
+slug and `builtIn` marker.
 
-Custom project- and organization-role creation and update require Infisical's
-RBAC plan feature. `server_capabilities` reports `projectRoles.admin` and
-`organizationRoles.admin` unavailable. The server does not offer deletion as
-an isolated partial administration path when it cannot safely provide the
-complete role lifecycle.
+## Custom role changes
+
+Use `infisical_destroy` for create, update and delete in both role families.
+Infisical checks the machine identity’s authority and applicable plan features.
+Project operations require `projectId`. Create requires a name, slug and
+permissions. Use the custom `roleId` from list or get for updates and deletion.
+Deletion requires `confirmDelete: true` and Infisical checks for existing assignments.
+
+A patch can change the name, slug, description or permissions. Omit permissions
+to preserve them. Supplying an array replaces every rule for all assignees,
+including deny rules. An empty array removes every permission. Read the role
+again before submitting a replacement to avoid discarding concurrent changes.
+Infisical offers no conditional update on these routes.
+
+For example, to allow issuance from one certificate profile, include the
+following rule in the complete permission set.
+
+```json
+{"subject":"certificate-profiles","action":["issue-cert"],"conditions":{"slug":"runner-mtls"}}
+```
+
+The server checks the condition fields, operators and deny flags that Infisical
+could otherwise discard. Infisical validates subject and action combinations.
+If the returned role differs from the requested permissions, check the current
+role before submitting another change.
 
 ## Group and project group-membership discovery
 
