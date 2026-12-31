@@ -1136,7 +1136,7 @@ mod tests {
                 (
                     "projectRoles.update",
                     "Update custom project role",
-                    "Update one custom project role by ID. Supplied permissions replace all rules for every assignee.",
+                    "Update one custom project role by ID. Use replacePermissions to replace all rules for every assignee.",
                 ),
                 (
                     "projectRoles.delete",
@@ -1151,7 +1151,7 @@ mod tests {
                 (
                     "organizationRoles.update",
                     "Update custom organization role",
-                    "Update one custom organization role by ID. Supplied permissions replace all rules for every assignee.",
+                    "Update one custom organization role by ID. Use replacePermissions to replace all rules for every assignee.",
                 ),
                 (
                     "organizationRoles.delete",
@@ -2318,8 +2318,8 @@ mod tests {
                 &[
                     "description",
                     "name",
-                    "permissions",
                     "projectId",
+                    "replacePermissions",
                     "roleId",
                     "slug",
                 ][..],
@@ -2337,7 +2337,13 @@ mod tests {
             ),
             (
                 "organizationRoles.update",
-                &["description", "name", "permissions", "roleId", "slug"][..],
+                &[
+                    "description",
+                    "name",
+                    "replacePermissions",
+                    "roleId",
+                    "slug",
+                ][..],
                 role_fields,
             ),
             (

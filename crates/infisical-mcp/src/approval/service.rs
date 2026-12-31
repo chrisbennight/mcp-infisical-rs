@@ -301,7 +301,12 @@ fn role_summary(
         if let Some(slug) = arguments["slug"].as_str() {
             summary.insert("slug".into(), slug.to_owned());
         }
-        let rules = arguments["permissions"].as_array();
+        let field = if operation.ends_with(".create") {
+            "permissions"
+        } else {
+            "replacePermissions"
+        };
+        let rules = arguments[field].as_array();
         let label = match rules {
             None => "Keep existing permissions".to_owned(),
             Some(rules) if operation.ends_with(".create") => {

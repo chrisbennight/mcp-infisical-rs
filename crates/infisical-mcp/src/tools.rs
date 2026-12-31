@@ -10267,7 +10267,7 @@ fn role_tools() -> [OperationDefinition; 10] {
         ),
         mutation_tool::<ProjectRoleWrite<RoleUpdateInput>, Role>(
             PROJECT_ROLES_UPDATE_TOOL,
-            "Update one custom project role by ID. Supplied permissions replace all rules for every assignee.",
+            "Update one custom project role by ID. Use replacePermissions to replace all rules for every assignee.",
             true,
         ),
         mutation_tool::<ProjectRoleWrite<RoleDeleteInput>, Role>(
@@ -10282,7 +10282,7 @@ fn role_tools() -> [OperationDefinition; 10] {
         ),
         mutation_tool::<RoleUpdateInput, Role>(
             ORGANIZATION_ROLES_UPDATE_TOOL,
-            "Update one custom organization role by ID. Supplied permissions replace all rules for every assignee.",
+            "Update one custom organization role by ID. Use replacePermissions to replace all rules for every assignee.",
             true,
         ),
         mutation_tool::<RoleDeleteInput, Role>(
@@ -15155,7 +15155,7 @@ struct RoleUpdateInput {
     description: Option<String>,
     /// Replace all permissions for all assignees. Omit to preserve them or send [] to clear.
     #[schemars(length(max = 256))]
-    permissions: Option<Vec<PermissionRuleInput>>,
+    replace_permissions: Option<Vec<PermissionRuleInput>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -15213,7 +15213,7 @@ fn role_change(params: &mut CallToolRequestParams) -> Result<RoleMutation, McpEr
                         .transpose()
                         .map_err(invalid_input)?,
                     permissions: input
-                        .permissions
+                        .replace_permissions
                         .map(|rules| rules.into_iter().map(Into::into).collect()),
                 },
             )
@@ -23542,7 +23542,15 @@ mod tests {
             ("organizationRoles.update", json!({"roleId":"role-1"})),
             (
                 "organizationRoles.update",
-                json!({"roleId":"role-1","permissions":[{"subject":"role","action":["read"],"inverted":true}]}),
+                json!({"roleId":"role-1","name":"Runner","permissions":[]}),
+            ),
+            (
+                "projectRoles.update",
+                json!({"projectId":"project-1","roleId":"role-1","name":"Runner","permissions":[]}),
+            ),
+            (
+                "organizationRoles.update",
+                json!({"roleId":"role-1","replacePermissions":[{"subject":"role","action":["read"],"inverted":true}]}),
             ),
             (
                 "organizationRoles.update",
@@ -23558,11 +23566,11 @@ mod tests {
             ),
             (
                 "projectRoles.update",
-                json!({"projectId":"project-1","roleId":"role-1","permissions":[{"subject":"certificate-profiles","action":["issue-cert"],"conditions":{"profileSlug":"example"}}]}),
+                json!({"projectId":"project-1","roleId":"role-1","replacePermissions":[{"subject":"certificate-profiles","action":["issue-cert"],"conditions":{"profileSlug":"example"}}]}),
             ),
             (
                 "projectRoles.update",
-                json!({"projectId":"project-1","roleId":"role-1","permissions":[{"subject":"certificate-profiles","action":["issue-cert"],"conditions":{"slug":{"$equals":"example"}}}]}),
+                json!({"projectId":"project-1","roleId":"role-1","replacePermissions":[{"subject":"certificate-profiles","action":["issue-cert"],"conditions":{"slug":{"$equals":"example"}}}]}),
             ),
         ] {
             let error = dispatch_tool(&client, None, request(operation, &args))

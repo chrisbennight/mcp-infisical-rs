@@ -691,7 +691,7 @@ fn role_approval_shows_assignment_impact_without_a_lookup() {
     ] {
         let mut args = json!({"projectId":"project-1","roleId":"role-1","name":"Runner","description":"excluded"});
         if !permissions.is_null() {
-            args["permissions"] = permissions;
+            args["replacePermissions"] = permissions;
         }
         let result = service.authorize(
             &owner(),

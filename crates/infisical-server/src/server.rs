@@ -4455,7 +4455,7 @@ mod tests {
                 .expect(1)
                 .mount(&upstream)
                 .await;
-            let mut args = json!({"roleId":"role-1","permissions":permissions});
+            let mut args = json!({"roleId":"role-1","replacePermissions":permissions});
             if scope == "projectId" {
                 args[scope] = json!(owner);
             }

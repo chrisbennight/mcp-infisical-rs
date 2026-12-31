@@ -1246,9 +1246,10 @@ Project operations require `projectId`. Create requires a name, slug and
 permissions. Use the custom `roleId` from list or get for updates and deletion.
 Deletion requires `confirmDelete: true` and Infisical checks for existing assignments.
 
-A patch can change the name, slug, description or permissions. Omit permissions
-to preserve them. Supplying an array replaces every rule for all assignees,
-including deny rules. An empty array removes every permission. Read the role
+A patch can change the name, slug, description or permissions. Updates reject
+the creation field `permissions`. Omit `replacePermissions` to preserve access.
+An array in `replacePermissions` replaces every rule for all assignees, including
+deny rules. Send `replacePermissions: []` to clear all permissions. Read the role
 again before submitting a replacement to avoid discarding concurrent changes.
 Infisical offers no conditional update on these routes.
 
