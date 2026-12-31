@@ -11848,9 +11848,11 @@ fn validate_approval_request(
     operation: &str,
     arguments: &Value,
 ) -> Result<Option<crate::approval::ProjectEnvironment>, McpError> {
-    // The schema requires the primary deletion confirmation. Secondary cleanup
-    // choices depend on the provider and may legitimately be false.
-    if operation.ends_with(".delete") {
+    // The primary confirmation is required even when no secondary cleanup is requested.
+    if operation.ends_with(".delete")
+        || operation.ends_with(".remove")
+        || operation == GITHUB_SECRET_SYNC_REMOVE_SECRETS_TOOL
+    {
         for field in ["confirm", "confirmDelete"] {
             if arguments[field] == false {
                 return Err(McpError::invalid_params(
@@ -11859,6 +11861,27 @@ fn validate_approval_request(
                 ));
             }
         }
+    }
+    // Only these two deletion inputs have conditional cleanup. Their typed
+    // validators consume identifiers and options without reading any secrets.
+    let invalid_cleanup = |_| {
+        McpError::invalid_params(
+            "Check the deletion options against the operation schema",
+            None,
+        )
+    };
+    match operation {
+        GITHUB_SECRET_SYNC_DELETE_TOOL => {
+            GitHubSecretSyncDeleteInput::deserialize(arguments)
+                .map_err(invalid_cleanup)?
+                .into_parts()?;
+        }
+        SQL_SECRET_ROTATION_DELETE_TOOL => {
+            SqlSecretRotationDeleteInput::deserialize(arguments)
+                .map_err(invalid_cleanup)?
+                .into_parts()?;
+        }
+        _ => {}
     }
     // Imports and mixed-environment batches cannot grant a single namespace scope.
     let coordinates = match operation {

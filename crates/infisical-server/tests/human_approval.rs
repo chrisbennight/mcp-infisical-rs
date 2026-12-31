@@ -834,6 +834,7 @@ async fn human_group_access_and_same_origin_decisions_are_enforced_by_the_server
 async fn invalid_secret_mutations_do_not_request_approval() {
     let f = Fixture::new().await;
     let target = json!({"projectId":"project-1","environment":"prod","path":"/","name":"APP_KEY"});
+    let id = "11111111-1111-4111-8111-111111111111";
     for (operation, arguments) in [
         ("secrets.create", json!({"target":target})),
         (
@@ -848,7 +849,20 @@ async fn invalid_secret_mutations_do_not_request_approval() {
         ),
         (
             "appConnections.github.delete",
-            json!({"connectionId":"11111111-1111-4111-8111-111111111111","confirmDelete":false}),
+            json!({"connectionId":id,"confirmDelete":false}),
+        ),
+        (
+            "secretSyncs.github.delete",
+            json!({"projectId":"project-1","syncId":id,"confirmDelete":true,"removeSecrets":true}),
+        ),
+        (
+            "secretSyncs.github.removeSecrets",
+            json!({"projectId":"project-1","syncId":id,"confirm":false}),
+        ),
+        (
+            "secretRotations.sql.delete",
+            json!({"projectId":"project-1","rotationId":id,"provider":"postgres-credentials",
+                "confirmDelete":true,"mappedSecrets":{"action":"delete","confirm":false}}),
         ),
         (
             "secrets.batch.delete",
@@ -866,6 +880,17 @@ async fn invalid_secret_mutations_do_not_request_approval() {
         assert_eq!(result["error"]["code"], -32602);
     }
     assert_eq!(f.context().await["sessions"], json!([]));
+    // Preserving destination secrets does not require remote removal consent.
+    let pending = f
+        .rpc(
+            "infisical_destroy",
+            json!({
+                "operation_id":"secretSyncs.github.delete",
+                "arguments":{"projectId":"project-1","syncId":id,"confirmDelete":true}
+            }),
+        )
+        .await;
+    offer(&pending);
     assert_eq!(f.requests().await, 0);
 }
 
