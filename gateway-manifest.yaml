@@ -47,3 +47,7 @@ tools:
     risk: low
     side_effects: true
     pii: true
+  - name: prepare_upload
+    risk: high
+    side_effects: true
+    pii: false

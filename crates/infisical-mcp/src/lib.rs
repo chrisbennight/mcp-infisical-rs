@@ -6695,7 +6695,8 @@ mod tests {
 
     #[test]
     fn gateway_manifest_exactly_classifies_the_published_catalog() {
-        let catalog = InfisicalMcp::list_tools_payload();
+        let mut catalog = InfisicalMcp::list_tools_payload();
+        catalog.tools.push(tools::prepare_upload_tool());
         let classifications =
             parse_gateway_manifest(include_str!("../../../gateway-manifest.yaml"));
 
@@ -6838,9 +6839,10 @@ mod tests {
     /// Whether a reviewer expects this published tool to carry personal data.
     ///
     /// Every executor can reach identity, membership, or audit records, so all
-    /// four are marked. Local discovery returns build metadata and schemas.
+    /// four are marked. Local discovery returns build metadata and schemas, and
+    /// `prepare_upload` returns only a transfer descriptor.
     fn expected_gateway_pii(name: &str) -> bool {
-        !is_local_discovery(name)
+        !is_local_discovery(name) && name != "prepare_upload"
     }
 
     fn is_local_discovery(name: &str) -> bool {
@@ -6857,6 +6859,7 @@ mod tests {
     fn is_reviewed_gateway_family(name: &str) -> bool {
         is_local_discovery(name)
             || name == "approval_session"
+            || name == "prepare_upload"
             || matches!(
                 name,
                 INFISICAL_READ_TOOL
