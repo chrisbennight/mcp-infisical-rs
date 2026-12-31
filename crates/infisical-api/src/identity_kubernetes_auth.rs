@@ -8,7 +8,7 @@ use url::Url;
 
 use crate::{
     IdentityId, InfisicalClient, MutationOperation, ReadOperation, ResourceError, SecretValue,
-    TrustedIp,
+    TrustedIp, TrustedIpRanges,
     certificate::is_valid_ca_certificate_bundle,
     client::{ApiVersion, Endpoint, sealed},
 };
@@ -31,6 +31,11 @@ pub const MAX_KUBERNETES_AUTH_AUDIENCE_BYTES: usize = 2_048;
 /// Validation failures for Kubernetes Auth configuration.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum KubernetesAuthInputError {
+    /// The review method lacks a required coordinate.
+    #[error(
+        "provide kubernetesHost and verifyTlsCertificate for api review, or a gatewayId or gatewayPoolId for gateway review"
+    )]
+    IncompleteReviewer,
     /// A token lifetime exceeded the pinned API limit.
     #[error("access-token lifetimes must not exceed 315360000 seconds")]
     InvalidTokenLifetime,
@@ -64,9 +69,9 @@ pub enum KubernetesAuthInputError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum KubernetesAuthTokenReviewMode {
-    /// Infisical contacts the Kubernetes `TokenReview` API directly.
+    /// Infisical calls the Kubernetes `TokenReview` API directly or through a gateway.
     Api,
-    /// Infisical contacts Kubernetes through a paid Infisical Gateway.
+    /// The gateway performs token review with its own service account.
     Gateway,
 }
 
@@ -86,7 +91,7 @@ pub struct KubernetesAuthConfig {
     pub access_token_max_ttl: u32,
     /// Maximum token uses; zero means unlimited.
     pub access_token_num_uses_limit: u32,
-    /// Access-token source ranges, readable but not mutable in the community surface.
+    /// Access-token source ranges.
     pub access_token_trusted_ips: Vec<TrustedIp>,
     /// Token-review implementation currently configured upstream.
     pub token_review_mode: KubernetesAuthTokenReviewMode,
@@ -104,9 +109,9 @@ pub struct KubernetesAuthConfig {
     pub token_reviewer_jwt_configured: bool,
     /// Whether Infisical verifies the Kubernetes API TLS certificate.
     pub verify_tls_certificate: bool,
-    /// Paid Infisical Gateway identifier, when an existing configuration uses one.
+    /// Infisical Gateway identifier, when an existing configuration uses one.
     pub gateway_id: Option<String>,
-    /// Paid Infisical Gateway Pool identifier, when configured.
+    /// Infisical Gateway Pool identifier, when configured.
     pub gateway_pool_id: Option<String>,
     /// Infisical creation timestamp.
     pub created_at: String,
@@ -114,13 +119,59 @@ pub struct KubernetesAuthConfig {
     pub updated_at: String,
 }
 
-/// Complete community-compatible Kubernetes Auth settings used during attachment.
+/// A mutually exclusive gateway or gateway pool selection.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KubernetesGateway {
+    gateway_id: Option<String>,
+    gateway_pool_id: Option<String>,
+}
+
+impl KubernetesGateway {
+    /// Validate an optional routing choice. A missing route means direct API access.
+    ///
+    /// # Errors
+    /// Returns a fixed message if both fields are supplied or an ID is malformed.
+    pub fn from_ids(
+        gateway_id: Option<String>,
+        gateway_pool_id: Option<String>,
+    ) -> Result<Option<Self>, &'static str> {
+        match (&gateway_id, &gateway_pool_id) {
+            (None, None) => Ok(None),
+            (Some(id), None) | (None, Some(id)) if crate::resources::is_uuid(id) => {
+                Ok(Some(Self {
+                    gateway_id,
+                    gateway_pool_id,
+                }))
+            }
+            _ => Err("specify only one of gatewayId and gatewayPoolId using a UUID"),
+        }
+    }
+}
+
+/// Token review mode, routing, and any API credentials to store on attachment.
+#[derive(Debug)]
+pub struct KubernetesReviewer {
+    /// Whether Infisical calls the API or delegates review to a gateway service account.
+    pub mode: KubernetesAuthTokenReviewMode,
+    /// Required for gateway review and optional for API proxying.
+    pub gateway: Option<KubernetesGateway>,
+    /// API endpoint required for API review.
+    pub kubernetes_host: Option<String>,
+    /// PEM certificate authorities for the API connection.
+    pub ca_cert: Option<String>,
+    /// Explicit TLS setting for API review.
+    pub verify_tls_certificate: Option<bool>,
+    /// Optional API reviewer credential.
+    pub token_reviewer_jwt: Option<SecretValue>,
+}
+
+/// Complete Kubernetes Auth settings used during attachment.
 #[derive(Debug)]
 pub struct KubernetesAuthSettings {
-    kubernetes_host: String,
-    ca_cert: Option<String>,
-    verify_tls_certificate: bool,
-    token_reviewer_jwt: Option<SecretValue>,
+    /// Optional source ranges for access tokens.
+    pub access_token_trusted_ips: Option<TrustedIpRanges>,
+    reviewer: KubernetesReviewer,
     allowed_namespaces: String,
     allowed_names: String,
     allowed_audience: String,
@@ -148,21 +199,64 @@ impl KubernetesAuthSettings {
         access_token_max_ttl: u32,
         access_token_num_uses_limit: u32,
     ) -> Result<Self, KubernetesAuthInputError> {
-        let kubernetes_host = validate_host(kubernetes_host.into())?;
-        let ca_cert = validate_ca_certificate(ca_cert, verify_tls_certificate)?;
-        validate_reviewer_jwt(token_reviewer_jwt.as_ref())?;
-        let allowed_namespaces = validate_patterns(allowed_namespaces)?;
-        let allowed_names = validate_patterns(allowed_names)?;
-        let allowed_audience = validate_audience(allowed_audience.into())?;
-        validate_lifetime(access_token_ttl, access_token_max_ttl)?;
-        Ok(Self {
-            kubernetes_host,
-            ca_cert,
-            verify_tls_certificate,
-            token_reviewer_jwt,
+        Self::with_reviewer(
+            KubernetesReviewer {
+                mode: KubernetesAuthTokenReviewMode::Api,
+                gateway: None,
+                kubernetes_host: Some(kubernetes_host.into()),
+                ca_cert,
+                verify_tls_certificate: Some(verify_tls_certificate),
+                token_reviewer_jwt,
+            },
             allowed_namespaces,
             allowed_names,
-            allowed_audience,
+            allowed_audience.into(),
+            access_token_ttl,
+            access_token_max_ttl,
+            access_token_num_uses_limit,
+        )
+    }
+
+    /// Validate the reviewer and workload policy before sending an attachment.
+    ///
+    /// # Errors
+    /// Rejects invalid reviewer, workload, audience or lifetime settings.
+    pub fn with_reviewer(
+        mut reviewer: KubernetesReviewer,
+        allowed_namespaces: &[String],
+        allowed_names: &[String],
+        allowed_audience: String,
+        access_token_ttl: u32,
+        access_token_max_ttl: u32,
+        access_token_num_uses_limit: u32,
+    ) -> Result<Self, KubernetesAuthInputError> {
+        reviewer.kubernetes_host = reviewer.kubernetes_host.map(validate_host).transpose()?;
+        let require_ca = match reviewer.mode {
+            KubernetesAuthTokenReviewMode::Api => {
+                if reviewer.kubernetes_host.is_none() {
+                    return Err(KubernetesAuthInputError::IncompleteReviewer);
+                }
+                reviewer
+                    .verify_tls_certificate
+                    .ok_or(KubernetesAuthInputError::IncompleteReviewer)?
+            }
+            KubernetesAuthTokenReviewMode::Gateway => {
+                if reviewer.gateway.is_none() {
+                    return Err(KubernetesAuthInputError::IncompleteReviewer);
+                }
+                // Gateway review uses its own identity. Infisical can store API settings for later.
+                reviewer.ca_cert.is_some()
+            }
+        };
+        reviewer.ca_cert = validate_ca_certificate(reviewer.ca_cert, require_ca)?;
+        validate_reviewer_jwt(reviewer.token_reviewer_jwt.as_ref())?;
+        validate_lifetime(access_token_ttl, access_token_max_ttl)?;
+        Ok(Self {
+            access_token_trusted_ips: None,
+            reviewer,
+            allowed_namespaces: validate_patterns(allowed_namespaces)?,
+            allowed_names: validate_patterns(allowed_names)?,
+            allowed_audience: validate_audience(allowed_audience)?,
             access_token_ttl,
             access_token_max_ttl,
             access_token_num_uses_limit,
@@ -184,6 +278,8 @@ pub enum KubernetesTokenReviewerJwtChange {
 /// One coherent Kubernetes Auth configuration change.
 #[derive(Debug)]
 pub enum KubernetesAuthChange {
+    /// Replace the source ranges for access tokens.
+    AccessTokenTrustedIps(TrustedIpRanges),
     /// Replace both mutually constrained token lifetime fields together.
     TokenLifetime {
         /// Ordinary access-token lifetime in seconds.
@@ -202,8 +298,12 @@ pub enum KubernetesAuthChange {
         /// Exact required audience.
         allowed_audience: String,
     },
-    /// Replace the complete direct Kubernetes API reviewer configuration.
+    /// Switch to a gateway service account without touching stored API credentials.
+    GatewayReviewer(KubernetesGateway),
+    /// Replace the Kubernetes API reviewer configuration and select its route.
     DirectReviewer {
+        /// Route through a gateway or pool. None returns to direct API access.
+        gateway: Option<KubernetesGateway>,
         /// Kubernetes API endpoint.
         kubernetes_host: String,
         /// Optional PEM CA bundle.
@@ -260,12 +360,33 @@ impl KubernetesAuthChange {
         verify_tls_certificate: bool,
         token_reviewer_jwt: KubernetesTokenReviewerJwtChange,
     ) -> Result<Self, KubernetesAuthInputError> {
+        Self::api_reviewer(
+            kubernetes_host,
+            ca_cert,
+            verify_tls_certificate,
+            token_reviewer_jwt,
+            None,
+        )
+    }
+
+    /// Configure Kubernetes API token review and routing together.
+    ///
+    /// # Errors
+    /// Returns a validation error for an invalid host, CA or reviewer credential.
+    pub fn api_reviewer(
+        kubernetes_host: impl Into<String>,
+        ca_cert: Option<String>,
+        verify_tls_certificate: bool,
+        token_reviewer_jwt: KubernetesTokenReviewerJwtChange,
+        gateway: Option<KubernetesGateway>,
+    ) -> Result<Self, KubernetesAuthInputError> {
         let kubernetes_host = validate_host(kubernetes_host.into())?;
         let ca_cert = validate_ca_certificate(ca_cert, verify_tls_certificate)?;
         if let KubernetesTokenReviewerJwtChange::Replace(value) = &token_reviewer_jwt {
             validate_reviewer_jwt(Some(value))?;
         }
         Ok(Self::DirectReviewer {
+            gateway,
             kubernetes_host,
             ca_cert,
             verify_tls_certificate,
@@ -461,12 +582,18 @@ struct KubernetesAuthResponse {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AttachKubernetesAuthRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access_token_trusted_ips: Option<TrustedIpRanges>,
     #[serde(skip_serializing)]
     identity_id: IdentityId,
-    kubernetes_host: String,
+    #[serde(flatten)]
+    gateway: Option<KubernetesGateway>,
+    // The attach route requires this key even when the gateway performs the review.
+    kubernetes_host: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ca_cert: Option<String>,
-    verify_tls_certificate: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    verify_tls_certificate: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     token_reviewer_jwt: Option<SecretRequestValue>,
     token_review_mode: KubernetesAuthTokenReviewMode,
@@ -484,11 +611,13 @@ impl AttachKubernetesAuthRequest {
     fn new(identity_id: &IdentityId, settings: KubernetesAuthSettings) -> Self {
         Self {
             identity_id: identity_id.clone(),
-            kubernetes_host: settings.kubernetes_host,
-            ca_cert: settings.ca_cert,
-            verify_tls_certificate: settings.verify_tls_certificate,
-            token_reviewer_jwt: settings.token_reviewer_jwt.map(SecretRequestValue),
-            token_review_mode: KubernetesAuthTokenReviewMode::Api,
+            access_token_trusted_ips: settings.access_token_trusted_ips,
+            gateway: settings.reviewer.gateway,
+            token_review_mode: settings.reviewer.mode,
+            kubernetes_host: settings.reviewer.kubernetes_host,
+            ca_cert: settings.reviewer.ca_cert,
+            verify_tls_certificate: settings.reviewer.verify_tls_certificate,
+            token_reviewer_jwt: settings.reviewer.token_reviewer_jwt.map(SecretRequestValue),
             allowed_namespaces: settings.allowed_namespaces,
             allowed_names: settings.allowed_names,
             allowed_audience: settings.allowed_audience,
@@ -507,23 +636,6 @@ impl Serialize for SecretRequestValue {
         S: Serializer,
     {
         serializer.serialize_str(self.0.expose_secret())
-    }
-}
-
-enum NullableStringField {
-    Value(String),
-    Null,
-}
-
-impl Serialize for NullableStringField {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        match self {
-            Self::Value(value) => serializer.serialize_str(value),
-            Self::Null => serializer.serialize_none(),
-        }
     }
 }
 
@@ -547,6 +659,8 @@ impl Serialize for NullableSecretField {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct UpdateKubernetesAuthRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access_token_trusted_ips: Option<TrustedIpRanges>,
     #[serde(skip_serializing)]
     identity_id: IdentityId,
     #[serde(rename = "accessTokenTTL", skip_serializing_if = "Option::is_none")]
@@ -564,23 +678,22 @@ struct UpdateKubernetesAuthRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     kubernetes_host: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    ca_cert: Option<NullableStringField>,
+    ca_cert: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     verify_tls_certificate: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     token_reviewer_jwt: Option<NullableSecretField>,
     #[serde(skip_serializing_if = "Option::is_none")]
     token_review_mode: Option<KubernetesAuthTokenReviewMode>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    gateway_id: Option<()>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    gateway_pool_id: Option<()>,
+    #[serde(flatten)]
+    gateway: Option<KubernetesGateway>,
 }
 
 impl UpdateKubernetesAuthRequest {
     fn change(identity_id: &IdentityId, change: KubernetesAuthChange) -> Self {
         let mut request = Self {
             identity_id: identity_id.clone(),
+            access_token_trusted_ips: None,
             access_token_ttl: None,
             access_token_max_ttl: None,
             access_token_num_uses_limit: None,
@@ -592,10 +705,12 @@ impl UpdateKubernetesAuthRequest {
             verify_tls_certificate: None,
             token_reviewer_jwt: None,
             token_review_mode: None,
-            gateway_id: None,
-            gateway_pool_id: None,
+            gateway: None,
         };
         match change {
+            KubernetesAuthChange::AccessTokenTrustedIps(ips) => {
+                request.access_token_trusted_ips = Some(ips);
+            }
             KubernetesAuthChange::TokenLifetime {
                 access_token_ttl,
                 access_token_max_ttl,
@@ -615,17 +730,20 @@ impl UpdateKubernetesAuthRequest {
                 request.allowed_names = Some(allowed_names);
                 request.allowed_audience = Some(allowed_audience);
             }
+            KubernetesAuthChange::GatewayReviewer(gateway) => {
+                request.token_review_mode = Some(KubernetesAuthTokenReviewMode::Gateway);
+                request.gateway = Some(gateway);
+            }
             KubernetesAuthChange::DirectReviewer {
+                gateway,
                 kubernetes_host,
                 ca_cert,
                 verify_tls_certificate,
                 token_reviewer_jwt,
             } => {
                 request.kubernetes_host = Some(kubernetes_host);
-                request.ca_cert = Some(match ca_cert {
-                    Some(value) => NullableStringField::Value(value),
-                    None => NullableStringField::Null,
-                });
+                // The pinned route accepts an empty string to clear a CA, but rejects JSON null.
+                request.ca_cert = Some(ca_cert.unwrap_or_default());
                 request.verify_tls_certificate = Some(verify_tls_certificate);
                 request.token_reviewer_jwt = match token_reviewer_jwt {
                     KubernetesTokenReviewerJwtChange::Preserve => None,
@@ -635,8 +753,11 @@ impl UpdateKubernetesAuthRequest {
                     KubernetesTokenReviewerJwtChange::Clear => Some(NullableSecretField::Null),
                 };
                 request.token_review_mode = Some(KubernetesAuthTokenReviewMode::Api);
-                request.gateway_id = Some(());
-                request.gateway_pool_id = Some(());
+                // Both selectors must be sent, including explicit nulls, to clear the previous route.
+                request.gateway = Some(gateway.unwrap_or(KubernetesGateway {
+                    gateway_id: None,
+                    gateway_pool_id: None,
+                }));
             }
         }
         request
@@ -739,10 +860,7 @@ impl InfisicalClient {
         Ok(response.identity_kubernetes_auth.into())
     }
 
-    /// Attach one complete community-compatible direct Kubernetes API configuration.
-    ///
-    /// Paid gateway routing and custom trusted-IP fields are omitted. Infisical
-    /// applies its unrestricted trusted-IP defaults until that capability is available.
+    /// Attach Kubernetes Auth. Omitted trusted IP ranges use Infisical's defaults.
     ///
     /// # Errors
     ///
@@ -1225,7 +1343,7 @@ mod tests {
             }),
             json!({
                 "kubernetesHost": "https://api.cluster.internal",
-                "caCert": null,
+                "caCert": "",
                 "verifyTlsCertificate": false,
                 "tokenReviewMode": "api",
                 "gatewayId": null,
@@ -1233,7 +1351,7 @@ mod tests {
             }),
             json!({
                 "kubernetesHost": "https://api.cluster.internal",
-                "caCert": null,
+                "caCert": "",
                 "verifyTlsCertificate": false,
                 "tokenReviewerJwt": null,
                 "tokenReviewMode": "api",

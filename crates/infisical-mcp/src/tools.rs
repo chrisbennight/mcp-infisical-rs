@@ -108,21 +108,22 @@ use infisical_api::{
     KmsDecryptedData, KmsKey, KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId,
     KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage, KmsPrivateKey, KmsPublicKey,
     KmsSignature, KmsSigningAlgorithm, KmsSigningAlgorithms, KmsVerification, KubernetesAuthChange,
-    KubernetesAuthConfig, KubernetesAuthSettings, KubernetesTokenReviewerJwtChange,
-    MAX_FOLDER_BATCH_SIZE, MAX_KMS_BULK_KEYS, MachineIdentity, MachineIdentityPage, NewProjectSlug,
-    OrganizationGroupMembership, OrganizationId, OrganizationRole, Page, PageRequest,
-    PointInTimeVersionLimit, Project, ProjectChange, ProjectCreation, ProjectDescription,
-    ProjectGroupMembership, ProjectGroupRemoval, ProjectId, ProjectIdentityMembership, ProjectKind,
-    ProjectMemberIdentity, ProjectMemberUser, ProjectMembershipId,
-    ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch, ProjectMembershipRole,
-    ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectName, ProjectRoleSlug, ProjectSlug,
-    ProjectUserInvitation, ProjectUserMembership, RenewedCertificate, RevealedSecret, Role,
-    RolePermission, RoleSlug, RoleSummary, RotationTimeOfDay, SecretBatchMutationReceipt,
-    SecretImport, SecretImportChange, SecretImportId, SecretImportPosition, SecretMetadata,
-    SecretMutationReceipt, SecretName, SecretPath, SecretRotation, SecretScope, SecretSync,
-    SecretValue, SecretValueMutation, SqlDynamicSecretClient, SqlDynamicSecretConnection,
-    SqlDynamicSecretCreation, SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements,
-    SqlDynamicSecretRoute, SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredential,
+    KubernetesAuthConfig, KubernetesAuthSettings, KubernetesAuthTokenReviewMode, KubernetesGateway,
+    KubernetesReviewer, KubernetesTokenReviewerJwtChange, MAX_FOLDER_BATCH_SIZE, MAX_KMS_BULK_KEYS,
+    MachineIdentity, MachineIdentityPage, NewProjectSlug, OrganizationGroupMembership,
+    OrganizationId, OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, Project,
+    ProjectChange, ProjectCreation, ProjectDescription, ProjectGroupMembership,
+    ProjectGroupRemoval, ProjectId, ProjectIdentityMembership, ProjectKind, ProjectMemberIdentity,
+    ProjectMemberUser, ProjectMembershipId, ProjectMembershipMutationReceipt,
+    ProjectMembershipMutationReceiptBatch, ProjectMembershipRole, ProjectMembershipRoleSet,
+    ProjectMembershipRoles, ProjectName, ProjectRoleSlug, ProjectSlug, ProjectUserInvitation,
+    ProjectUserMembership, RenewedCertificate, RevealedSecret, Role, RolePermission, RoleSlug,
+    RoleSummary, RotationTimeOfDay, SecretBatchMutationReceipt, SecretImport, SecretImportChange,
+    SecretImportId, SecretImportPosition, SecretMetadata, SecretMutationReceipt, SecretName,
+    SecretPath, SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation,
+    SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
+    SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
+    SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredential,
     SqlGeneratedCredentialCleanup, SqlGeneratedCredentials, SqlMappedSecretCleanup,
     SqlSecretRotationChange, SqlSecretRotationCreation, SqlSecretRotationName,
     SqlSecretRotationNameTarget, SqlSecretRotationParameters, SqlSecretRotationProvider,
@@ -137,10 +138,10 @@ use infisical_api::{
     SshHostLinkedCaPublicKey, SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId,
     SshPublicKey, TARGET_INFISICAL_VERSION, Tag, TagColor, TagCreation, TagId, TagSelector,
     TagSlug, TagUpdate, TokenAuthChange, TokenAuthConfig, TokenAuthSettings, TokenAuthToken,
-    TokenAuthTokenCreation, TokenAuthTokenId, TokenAuthTokenRevocation, UniversalAuthChange,
-    UniversalAuthClientSecret, UniversalAuthClientSecretCreation, UniversalAuthClientSecretId,
-    UniversalAuthConfig, UniversalAuthLockoutClear, UniversalAuthLockoutPolicy,
-    UniversalAuthSettings,
+    TokenAuthTokenCreation, TokenAuthTokenId, TokenAuthTokenRevocation, TrustedIpRanges,
+    UniversalAuthChange, UniversalAuthClientSecret, UniversalAuthClientSecretCreation,
+    UniversalAuthClientSecretId, UniversalAuthConfig, UniversalAuthLockoutClear,
+    UniversalAuthLockoutPolicy, UniversalAuthSettings,
 };
 use rmcp::{
     ErrorData as McpError,
@@ -3570,6 +3571,12 @@ fn default_lockout_counter_reset() -> u32 {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UniversalAuthAttachInput {
+    /// IPv4 or IPv6 addresses or CIDR networks for client secrets. Omit to use Infisical's defaults.
+    #[schemars(length(min = 1))]
+    client_secret_trusted_ips: Option<Vec<String>>,
+    /// IPv4 or IPv6 addresses or CIDR networks for access tokens. Omit to use Infisical's defaults.
+    #[schemars(length(min = 1))]
+    access_token_trusted_ips: Option<Vec<String>>,
     /// Opaque machine-identity identifier.
     #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
     identity_id: String,
@@ -3607,26 +3614,47 @@ struct UniversalAuthAttachInput {
 
 impl UniversalAuthAttachInput {
     fn into_parts(self) -> Result<(IdentityId, UniversalAuthSettings), McpError> {
-        Ok((
-            IdentityId::new(self.identity_id).map_err(invalid_input)?,
-            UniversalAuthSettings::new(
-                self.access_token_ttl,
-                self.access_token_max_ttl,
-                self.access_token_num_uses_limit,
-                self.access_token_period,
-                self.lockout_enabled,
-                self.lockout_threshold,
-                self.lockout_duration_seconds,
-                self.lockout_counter_reset_seconds,
-            )
-            .map_err(invalid_input)?,
-        ))
+        let identity = IdentityId::new(self.identity_id).map_err(invalid_input)?;
+        let mut settings = UniversalAuthSettings::new(
+            self.access_token_ttl,
+            self.access_token_max_ttl,
+            self.access_token_num_uses_limit,
+            self.access_token_period,
+            self.lockout_enabled,
+            self.lockout_threshold,
+            self.lockout_duration_seconds,
+            self.lockout_counter_reset_seconds,
+        )
+        .map_err(invalid_input)?;
+        settings.access_token_trusted_ips = self
+            .access_token_trusted_ips
+            .map(TrustedIpRanges::new)
+            .transpose()
+            .map_err(invalid_input)?;
+        settings.client_secret_trusted_ips = self
+            .client_secret_trusted_ips
+            .map(TrustedIpRanges::new)
+            .transpose()
+            .map_err(invalid_input)?;
+        Ok((identity, settings))
     }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum UniversalAuthChangeInput {
+    /// Replace the complete trusted address list for client secrets.
+    ClientSecretTrustedIps {
+        /// IPv4 or IPv6 addresses or CIDR networks.
+        #[schemars(length(min = 1))]
+        ranges: Vec<String>,
+    },
+    /// Replace the complete trusted address list for access tokens.
+    AccessTokenTrustedIps {
+        /// IPv4 or IPv6 addresses or CIDR networks.
+        #[schemars(length(min = 1))]
+        ranges: Vec<String>,
+    },
     /// Replace all mutually constrained token lifetime fields together.
     TokenLifetime {
         /// Ordinary access-token lifetime in seconds.
@@ -3668,6 +3696,16 @@ enum UniversalAuthChangeInput {
 impl UniversalAuthChangeInput {
     fn into_change(self) -> Result<UniversalAuthChange, McpError> {
         match self {
+            Self::ClientSecretTrustedIps { ranges } => {
+                Ok(UniversalAuthChange::ClientSecretTrustedIps(
+                    TrustedIpRanges::new(ranges).map_err(invalid_input)?,
+                ))
+            }
+            Self::AccessTokenTrustedIps { ranges } => {
+                Ok(UniversalAuthChange::AccessTokenTrustedIps(
+                    TrustedIpRanges::new(ranges).map_err(invalid_input)?,
+                ))
+            }
             Self::TokenLifetime {
                 access_token_ttl,
                 access_token_max_ttl,
@@ -3822,6 +3860,9 @@ struct UniversalAuthLockoutsClearInput {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TokenAuthAttachInput {
+    /// IPv4 or IPv6 addresses or CIDR networks for access tokens. Omit to use Infisical's defaults.
+    #[schemars(length(min = 1))]
+    access_token_trusted_ips: Option<Vec<String>>,
     /// Opaque machine-identity identifier.
     #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
     identity_id: String,
@@ -3839,21 +3880,31 @@ struct TokenAuthAttachInput {
 
 impl TokenAuthAttachInput {
     fn into_parts(self) -> Result<(IdentityId, TokenAuthSettings), McpError> {
-        Ok((
-            IdentityId::new(self.identity_id).map_err(invalid_input)?,
-            TokenAuthSettings::new(
-                self.access_token_ttl,
-                self.access_token_max_ttl,
-                self.access_token_num_uses_limit,
-            )
-            .map_err(invalid_input)?,
-        ))
+        let identity = IdentityId::new(self.identity_id).map_err(invalid_input)?;
+        let mut settings = TokenAuthSettings::new(
+            self.access_token_ttl,
+            self.access_token_max_ttl,
+            self.access_token_num_uses_limit,
+        )
+        .map_err(invalid_input)?;
+        settings.access_token_trusted_ips = self
+            .access_token_trusted_ips
+            .map(TrustedIpRanges::new)
+            .transpose()
+            .map_err(invalid_input)?;
+        Ok((identity, settings))
     }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum TokenAuthChangeInput {
+    /// Replace the complete trusted address list for access tokens.
+    AccessTokenTrustedIps {
+        /// IPv4 or IPv6 addresses or CIDR networks.
+        #[schemars(length(min = 1))]
+        ranges: Vec<String>,
+    },
     /// Replace both mutually constrained token lifetime fields together.
     TokenLifetime {
         /// Ordinary access-token lifetime in seconds; zero disables expiry.
@@ -3875,6 +3926,9 @@ enum TokenAuthChangeInput {
 impl TokenAuthChangeInput {
     fn into_change(self) -> Result<TokenAuthChange, McpError> {
         match self {
+            Self::AccessTokenTrustedIps { ranges } => Ok(TokenAuthChange::AccessTokenTrustedIps(
+                TrustedIpRanges::new(ranges).map_err(invalid_input)?,
+            )),
             Self::TokenLifetime {
                 access_token_ttl,
                 access_token_max_ttl,
@@ -3908,17 +3962,29 @@ struct TokenAuthRemoveInput {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct KubernetesAuthAttachInput {
+    /// Defaults to api. Use gateway to review tokens with a gateway service account.
+    token_review_mode: Option<KubernetesAuthTokenReviewMode>,
+    /// UUID of the selected gateway. Mutually exclusive with gatewayPoolId.
+    #[schemars(length(min = 36, max = 36))]
+    gateway_id: Option<String>,
+    /// UUID of the selected gateway pool. Mutually exclusive with gatewayId.
+    #[schemars(length(min = 36, max = 36))]
+    gateway_pool_id: Option<String>,
+
+    /// IPv4 or IPv6 addresses or CIDR networks for access tokens. Omit to use Infisical's defaults.
+    #[schemars(length(min = 1))]
+    access_token_trusted_ips: Option<Vec<String>>,
     /// Opaque machine-identity identifier.
     #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
     identity_id: String,
-    /// HTTPS Kubernetes API endpoint used for `TokenReview` calls.
+    /// HTTPS Kubernetes API endpoint required in api mode.
     #[schemars(regex(pattern = r"^https://[A-Za-z0-9:./-]+$"), length(max = 2_048))]
-    kubernetes_host: String,
+    kubernetes_host: Option<String>,
     /// PEM CA bundle required exactly when TLS verification is enabled.
     #[schemars(length(max = 131_072))]
     ca_cert: Option<String>,
-    /// Verify the Kubernetes API certificate using the supplied CA bundle.
-    verify_tls_certificate: bool,
+    /// Required in api mode. Verify the Kubernetes API certificate using the supplied CA bundle.
+    verify_tls_certificate: Option<bool>,
     /// Optional Kubernetes token-reviewer service-account JWT; never returned by tools.
     #[serde(default, deserialize_with = "deserialize_optional_secret_input")]
     #[schemars(with = "Option<String>", length(max = 16_384))]
@@ -3946,22 +4012,34 @@ struct KubernetesAuthAttachInput {
 
 impl KubernetesAuthAttachInput {
     fn into_parts(self) -> Result<(IdentityId, KubernetesAuthSettings), McpError> {
-        Ok((
-            IdentityId::new(self.identity_id).map_err(invalid_input)?,
-            KubernetesAuthSettings::new(
-                self.kubernetes_host,
-                self.ca_cert,
-                self.verify_tls_certificate,
-                self.token_reviewer_jwt,
-                &self.allowed_namespaces,
-                &self.allowed_names,
-                self.allowed_audience,
-                self.access_token_ttl,
-                self.access_token_max_ttl,
-                self.access_token_num_uses_limit,
-            )
-            .map_err(invalid_input)?,
-        ))
+        let identity = IdentityId::new(self.identity_id).map_err(invalid_input)?;
+        let gateway = KubernetesGateway::from_ids(self.gateway_id, self.gateway_pool_id)
+            .map_err(invalid_input)?;
+        let mut settings = KubernetesAuthSettings::with_reviewer(
+            KubernetesReviewer {
+                gateway,
+                mode: self
+                    .token_review_mode
+                    .unwrap_or(KubernetesAuthTokenReviewMode::Api),
+                kubernetes_host: self.kubernetes_host,
+                ca_cert: self.ca_cert,
+                verify_tls_certificate: self.verify_tls_certificate,
+                token_reviewer_jwt: self.token_reviewer_jwt,
+            },
+            &self.allowed_namespaces,
+            &self.allowed_names,
+            self.allowed_audience,
+            self.access_token_ttl,
+            self.access_token_max_ttl,
+            self.access_token_num_uses_limit,
+        )
+        .map_err(invalid_input)?;
+        settings.access_token_trusted_ips = self
+            .access_token_trusted_ips
+            .map(TrustedIpRanges::new)
+            .transpose()
+            .map_err(invalid_input)?;
+        Ok((identity, settings))
     }
 }
 
@@ -3994,6 +4072,12 @@ impl From<KubernetesTokenReviewerJwtChangeInput> for KubernetesTokenReviewerJwtC
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum KubernetesAuthChangeInput {
+    /// Replace the complete trusted address list for access tokens.
+    AccessTokenTrustedIps {
+        /// IPv4 or IPv6 addresses or CIDR networks.
+        #[schemars(length(min = 1))]
+        ranges: Vec<String>,
+    },
     /// Replace both mutually constrained access-token lifetime fields together.
     TokenLifetime {
         /// Ordinary access-token lifetime in seconds.
@@ -4025,8 +4109,28 @@ enum KubernetesAuthChangeInput {
         #[schemars(length(min = 1, max = 2_048))]
         allowed_audience: String,
     },
-    /// Replace the direct Kubernetes API reviewer configuration and leave paid gateway routing.
+    /// Use the selected gateway or pool's own service account. Existing API credentials are preserved.
+    GatewayReviewer {
+        /// UUID of the selected gateway. Mutually exclusive with gatewayPoolId.
+        #[schemars(length(min = 36, max = 36))]
+        #[serde(rename = "gatewayId")]
+        gateway_id: Option<String>,
+        /// UUID of the selected gateway pool. Mutually exclusive with gatewayId.
+        #[schemars(length(min = 36, max = 36))]
+        #[serde(rename = "gatewayPoolId")]
+        gateway_pool_id: Option<String>,
+    },
+    /// Configure API review. Omit both gateway fields for a direct connection.
     DirectReviewer {
+        /// UUID of the selected gateway. Mutually exclusive with gatewayPoolId.
+        #[schemars(length(min = 36, max = 36))]
+        #[serde(rename = "gatewayId")]
+        gateway_id: Option<String>,
+        /// UUID of the selected gateway pool. Mutually exclusive with gatewayId.
+        #[schemars(length(min = 36, max = 36))]
+        #[serde(rename = "gatewayPoolId")]
+        gateway_pool_id: Option<String>,
+
         /// HTTPS Kubernetes API endpoint used for `TokenReview` calls.
         #[serde(rename = "kubernetesHost")]
         #[schemars(regex(pattern = r"^https://[A-Za-z0-9:./-]+$"), length(max = 2_048))]
@@ -4047,6 +4151,11 @@ enum KubernetesAuthChangeInput {
 impl KubernetesAuthChangeInput {
     fn into_change(self) -> Result<KubernetesAuthChange, McpError> {
         match self {
+            Self::AccessTokenTrustedIps { ranges } => {
+                Ok(KubernetesAuthChange::AccessTokenTrustedIps(
+                    TrustedIpRanges::new(ranges).map_err(invalid_input)?,
+                ))
+            }
             Self::TokenLifetime {
                 access_token_ttl,
                 access_token_max_ttl,
@@ -4065,16 +4174,29 @@ impl KubernetesAuthChangeInput {
                 allowed_audience,
             )
             .map_err(invalid_input),
+            Self::GatewayReviewer {
+                gateway_id,
+                gateway_pool_id,
+            } => Ok(KubernetesAuthChange::GatewayReviewer(
+                KubernetesGateway::from_ids(gateway_id, gateway_pool_id)
+                    .map_err(invalid_input)?
+                    .ok_or_else(|| {
+                        invalid_input("provide gatewayId or gatewayPoolId for gateway token review")
+                    })?,
+            )),
             Self::DirectReviewer {
+                gateway_id,
+                gateway_pool_id,
                 kubernetes_host,
                 ca_cert,
                 verify_tls_certificate,
                 token_reviewer_jwt,
-            } => KubernetesAuthChange::direct_reviewer(
+            } => KubernetesAuthChange::api_reviewer(
                 kubernetes_host,
                 ca_cert,
                 verify_tls_certificate,
                 token_reviewer_jwt.into(),
+                KubernetesGateway::from_ids(gateway_id, gateway_pool_id).map_err(invalid_input)?,
             )
             .map_err(invalid_input),
         }
@@ -10788,12 +10910,12 @@ fn universal_auth_tools() -> [OperationDefinition; 9] {
         ),
         mutation_tool::<UniversalAuthAttachInput, UniversalAuthConfig>(
             UNIVERSAL_AUTH_ATTACH_TOOL,
-            "Attach one complete community-compatible Universal Auth configuration; enterprise trusted-IP mutation remains capability-gated.",
+            "Attach Universal Auth with token settings, lockout policy and optional client-secret and access-token IP ranges.",
             false,
         ),
         mutation_tool::<UniversalAuthUpdateInput, UniversalAuthConfig>(
             UNIVERSAL_AUTH_UPDATE_TOOL,
-            "Apply one coherent token-lifetime, use-limit, or complete lockout-policy change without a read-before-write window.",
+            "Change Universal Auth token lifetimes, use limit, lockout policy or trusted IP ranges.",
             false,
         ),
         mutation_tool::<UniversalAuthRemoveInput, UniversalAuthConfig>(
@@ -10838,12 +10960,12 @@ fn token_auth_tools() -> [OperationDefinition; 9] {
         ),
         mutation_tool::<TokenAuthAttachInput, TokenAuthConfig>(
             TOKEN_AUTH_ATTACH_TOOL,
-            "Attach one explicit community-compatible Token Auth configuration; enterprise trusted-IP mutation remains capability-gated.",
+            "Attach Token Auth with explicit token settings and optional trusted IP ranges.",
             false,
         ),
         mutation_tool::<TokenAuthUpdateInput, TokenAuthConfig>(
             TOKEN_AUTH_UPDATE_TOOL,
-            "Apply one coherent token-lifetime or use-limit change without a read-before-write window.",
+            "Change Token Auth token lifetimes, use limit or trusted IP ranges.",
             false,
         ),
         mutation_tool::<TokenAuthRemoveInput, TokenAuthConfig>(
@@ -10883,17 +11005,17 @@ fn kubernetes_auth_tools() -> [OperationDefinition; 4] {
     [
         read_tool::<IdentityTargetInput, KubernetesAuthConfig>(
             KUBERNETES_AUTH_GET_TOOL,
-            "Get value-free Kubernetes Auth configuration, reviewer-credential presence, and current paid-feature metadata for one machine identity.",
+            "Get Kubernetes Auth configuration, gateway routing and reviewer credential presence for one machine identity.",
             true,
         ),
         mutation_tool::<KubernetesAuthAttachInput, KubernetesAuthConfig>(
             KUBERNETES_AUTH_ATTACH_TOOL,
-            "Attach a complete direct Kubernetes API review configuration with explicit workload and audience restrictions.",
+            "Attach Kubernetes Auth with API or gateway token review, explicit workload and audience restrictions and optional trusted IP ranges.",
             false,
         ),
         mutation_tool::<KubernetesAuthUpdateInput, KubernetesAuthConfig>(
             KUBERNETES_AUTH_UPDATE_TOOL,
-            "Apply one coherent token, workload-policy, or direct-reviewer change without a read-before-write window.",
+            "Change Kubernetes Auth token settings, trusted IP ranges, workload policy or token review routing.",
             false,
         ),
         mutation_tool::<KubernetesAuthRemoveInput, KubernetesAuthConfig>(
@@ -16672,10 +16794,7 @@ fn capabilities() -> ServerCapabilitiesOutput {
         available("identityUniversalAuth.clientSecrets.create"),
         available("identityUniversalAuth.clientSecrets.revoke"),
         available("identityUniversalAuth.lockouts.clear"),
-        unavailable(
-            "identityUniversalAuth.trustedIps.update",
-            "trusted-IP mutation is an enterprise feature; current ranges remain visible as read-only metadata",
-        ),
+        available("identityUniversalAuth.trustedIps.update"),
         available("identityTokenAuth.read"),
         available("identityTokenAuth.attach"),
         available("identityTokenAuth.update"),
@@ -16684,10 +16803,7 @@ fn capabilities() -> ServerCapabilitiesOutput {
         available("identityTokenAuth.tokens.create"),
         available("identityTokenAuth.tokens.update"),
         available("identityTokenAuth.tokens.revoke"),
-        unavailable(
-            "identityTokenAuth.trustedIps.update",
-            "trusted-IP mutation is an enterprise feature; current ranges remain visible as read-only metadata",
-        ),
+        available("identityTokenAuth.trustedIps.update"),
     ];
     capabilities.extend(project_membership_capabilities());
     capabilities.extend(role_capabilities());
@@ -17049,18 +17165,9 @@ fn kubernetes_auth_capabilities() -> [Capability; 7] {
         available("identityKubernetesAuth.attach"),
         available("identityKubernetesAuth.update"),
         available("identityKubernetesAuth.remove"),
-        unavailable(
-            "identityKubernetesAuth.trustedIps.update",
-            "trusted-IP mutation is an enterprise feature; current ranges remain visible as read-only metadata",
-        ),
-        unavailable(
-            "identityKubernetesAuth.gateway.update",
-            "Kubernetes token review through an Infisical Gateway requires a paid plan; existing gateway IDs remain visible as read-only metadata",
-        ),
-        unavailable(
-            "identityKubernetesAuth.gatewayPool.update",
-            "Kubernetes token review through a Gateway Pool requires an Enterprise plan; existing pool IDs remain visible as read-only metadata",
-        ),
+        available("identityKubernetesAuth.trustedIps.update"),
+        available("identityKubernetesAuth.gateway.update"),
+        available("identityKubernetesAuth.gatewayPool.update"),
     ]
 }
 
@@ -24963,6 +25070,138 @@ mod tests {
         assert!(server.received_requests().await.unwrap().is_empty());
     }
 
+    #[tokio::test]
+    async fn trusted_ip_updates_only_write_the_selected_ranges() {
+        let server = MockServer::start().await;
+        let client = client(&server).await;
+        for (family, route, config, key) in [
+            (
+                "identityUniversalAuth.update",
+                "universal-auth",
+                json!({"identityUniversalAuth":universal_auth_fixture()}),
+                "clientSecretTrustedIps",
+            ),
+            (
+                "identityUniversalAuth.update",
+                "universal-auth",
+                json!({"identityUniversalAuth":universal_auth_fixture()}),
+                "accessTokenTrustedIps",
+            ),
+            (
+                "identityTokenAuth.update",
+                "token-auth",
+                json!({"identityTokenAuth":token_auth_fixture()}),
+                "accessTokenTrustedIps",
+            ),
+            (
+                "identityKubernetesAuth.update",
+                "kubernetes-auth",
+                json!({"identityKubernetesAuth":kubernetes_auth_fixture()}),
+                "accessTokenTrustedIps",
+            ),
+        ] {
+            Mock::given(method("PATCH"))
+                .and(path(format!("/api/v1/auth/{route}/identities/identity-1")))
+                .and(body_json(
+                    json!({(key):[{"ipAddress":"192.0.2.1"},{"ipAddress":"2001:db8::/32"}]}),
+                ))
+                .respond_with(ResponseTemplate::new(200).set_body_json(config))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let result = dispatch_tool(&client,None,request(family,&json!({
+                "identityId":"identity-1","change":{"kind": key,"ranges":["192.0.2.1","2001:db8::/32"]}
+            }))).await.unwrap();
+            assert_ne!(result.is_error, Some(true));
+        }
+    }
+
+    #[tokio::test]
+    async fn gateway_review_accepts_a_pool_and_switches_to_a_single_gateway() {
+        let server = MockServer::start().await;
+        let client = client(&server).await;
+        let pool = "00000000-1111-4222-8333-444444444444";
+        let gateway = "00000000-1111-4222-8333-555555555555";
+        let route = "/api/v1/auth/kubernetes-auth/identities/identity-1";
+        for (verb, body, operation, args) in [
+            (
+                "POST",
+                json!({
+                    "tokenReviewMode":"gateway","kubernetesHost":null,"gatewayId":null,"gatewayPoolId":pool,
+                    "accessTokenTrustedIps":[{"ipAddress":"192.0.2.0/24"}],
+                    "allowedNamespaces":"payments","allowedNames":"worker","allowedAudience":"app",
+                    "accessTokenTTL":60,"accessTokenMaxTTL":3600,"accessTokenNumUsesLimit":0
+                }),
+                "identityKubernetesAuth.attach",
+                json!({
+                    "identityId":"identity-1","tokenReviewMode":"gateway","gatewayPoolId":pool,
+                    "accessTokenTrustedIps":["192.0.2.0/24"],
+                    "allowedNamespaces":["payments"],"allowedNames":["worker"],"allowedAudience":"app",
+                    "accessTokenTTL":60,"accessTokenMaxTTL":3600,"accessTokenNumUsesLimit":0
+                }),
+            ),
+            (
+                "PATCH",
+                json!({"tokenReviewMode":"gateway","gatewayId":gateway,"gatewayPoolId":null}),
+                "identityKubernetesAuth.update",
+                json!({"identityId":"identity-1","change":{"kind":"gatewayReviewer","gatewayId":gateway}}),
+            ),
+        ] {
+            let mut result = kubernetes_auth_fixture();
+            result["tokenReviewMode"] = json!("gateway");
+            result["gatewayPoolId"] = body["gatewayPoolId"].clone();
+            result["gatewayId"] = body["gatewayId"].clone();
+            result["kubernetesHost"] = Value::Null;
+            Mock::given(method(verb))
+                .and(path(route))
+                .and(body_json(body))
+                .respond_with(
+                    ResponseTemplate::new(200)
+                        .set_body_json(json!({"identityKubernetesAuth":result})),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+            let output = dispatch_tool(&client, None, request(operation, &args))
+                .await
+                .unwrap()
+                .structured_content
+                .unwrap();
+            assert_eq!(output["tokenReviewMode"], "gateway");
+            assert_eq!(output["gatewayId"], result["gatewayId"]);
+            assert_eq!(output["gatewayPoolId"], result["gatewayPoolId"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_ip_ranges_and_gateway_routes_fail_before_login() {
+        let server = MockServer::start().await;
+        let client = unused_client(&server);
+        for change in [
+            json!({"kind":"accessTokenTrustedIps","ranges":[]}),
+            json!({"kind":"accessTokenTrustedIps","ranges":["192.0.2.1/33"]}),
+            json!({"kind":"accessTokenTrustedIps","ranges":["::/129"]}),
+            json!({"kind":"accessTokenTrustedIps","ranges":["example.test"]}),
+            json!({"kind":"gatewayReviewer"}),
+            json!({"kind":"gatewayReviewer","gatewayId":"bad-id"}),
+            json!({"kind":"gatewayReviewer","gatewayId":"00000000-1111-4222-8333-444444444444","gatewayPoolId":"00000000-1111-4222-8333-555555555555"}),
+        ] {
+            assert!(
+                dispatch_tool(
+                    &client,
+                    None,
+                    request(
+                        "identityKubernetesAuth.update",
+                        &json!({"identityId":"identity-1","change":change})
+                    )
+                )
+                .await
+                .is_err()
+            );
+        }
+        assert!(server.received_requests().await.unwrap().is_empty());
+    }
+
     fn kubernetes_auth_fixture() -> Value {
         json!({
             "id": "kubernetes-auth-1",
@@ -25028,7 +25267,7 @@ mod tests {
             }),
             json!({
                 "kubernetesHost": "https://api.cluster.internal",
-                "caCert": null,
+                "caCert": "",
                 "verifyTlsCertificate": false,
                 "tokenReviewerJwt": "replacement-reviewer-jwt",
                 "tokenReviewMode": "api",

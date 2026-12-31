@@ -1244,12 +1244,12 @@ mod tests {
                 (
                     "identityUniversalAuth.attach",
                     "Attach Universal Auth",
-                    "Attach one complete community-compatible Universal Auth configuration; enterprise trusted-IP mutation remains capability-gated.",
+                    "Attach Universal Auth with token settings, lockout policy and optional client-secret and access-token IP ranges.",
                 ),
                 (
                     "identityUniversalAuth.update",
                     "Update Universal Auth",
-                    "Apply one coherent token-lifetime, use-limit, or complete lockout-policy change without a read-before-write window.",
+                    "Change Universal Auth token lifetimes, use limit, lockout policy or trusted IP ranges.",
                 ),
                 (
                     "identityUniversalAuth.remove",
@@ -1297,12 +1297,12 @@ mod tests {
                 (
                     "identityTokenAuth.attach",
                     "Attach Token Auth",
-                    "Attach one explicit community-compatible Token Auth configuration; enterprise trusted-IP mutation remains capability-gated.",
+                    "Attach Token Auth with explicit token settings and optional trusted IP ranges.",
                 ),
                 (
                     "identityTokenAuth.update",
                     "Update Token Auth",
-                    "Apply one coherent token-lifetime or use-limit change without a read-before-write window.",
+                    "Change Token Auth token lifetimes, use limit or trusted IP ranges.",
                 ),
                 (
                     "identityTokenAuth.remove",
@@ -1345,17 +1345,17 @@ mod tests {
                 (
                     "identityKubernetesAuth.get",
                     "Get Kubernetes Auth configuration",
-                    "Get value-free Kubernetes Auth configuration, reviewer-credential presence, and current paid-feature metadata for one machine identity.",
+                    "Get Kubernetes Auth configuration, gateway routing and reviewer credential presence for one machine identity.",
                 ),
                 (
                     "identityKubernetesAuth.attach",
                     "Attach Kubernetes Auth",
-                    "Attach a complete direct Kubernetes API review configuration with explicit workload and audience restrictions.",
+                    "Attach Kubernetes Auth with API or gateway token review, explicit workload and audience restrictions and optional trusted IP ranges.",
                 ),
                 (
                     "identityKubernetesAuth.update",
                     "Update Kubernetes Auth",
-                    "Apply one coherent token, workload-policy, or direct-reviewer change without a read-before-write window.",
+                    "Change Kubernetes Auth token settings, trusted IP ranges, workload policy or token review routing.",
                 ),
                 (
                     "identityKubernetesAuth.remove",
@@ -2455,6 +2455,8 @@ mod tests {
                     "accessTokenNumUsesLimit",
                     "accessTokenPeriod",
                     "accessTokenTTL",
+                    "accessTokenTrustedIps",
+                    "clientSecretTrustedIps",
                     "identityId",
                     "lockoutCounterResetSeconds",
                     "lockoutDurationSeconds",
@@ -2545,6 +2547,7 @@ mod tests {
                     "accessTokenMaxTTL",
                     "accessTokenNumUsesLimit",
                     "accessTokenTTL",
+                    "accessTokenTrustedIps",
                     "identityId",
                 ][..],
                 config_fields,
@@ -2627,12 +2630,16 @@ mod tests {
                     "accessTokenMaxTTL",
                     "accessTokenNumUsesLimit",
                     "accessTokenTTL",
+                    "accessTokenTrustedIps",
                     "allowedAudience",
                     "allowedNames",
                     "allowedNamespaces",
                     "caCert",
+                    "gatewayId",
+                    "gatewayPoolId",
                     "identityId",
                     "kubernetesHost",
+                    "tokenReviewMode",
                     "tokenReviewerJwt",
                     "verifyTlsCertificate",
                 ][..],
@@ -6225,8 +6232,8 @@ mod tests {
         assert_eq!(properties["lockoutThreshold"]["default"], 3);
         assert_eq!(properties["lockoutDurationSeconds"]["default"], 300);
         assert_eq!(properties["lockoutCounterResetSeconds"]["default"], 30);
-        assert!(properties.get("clientSecretTrustedIps").is_none());
-        assert!(properties.get("accessTokenTrustedIps").is_none());
+        assert_eq!(properties["clientSecretTrustedIps"]["minItems"], 1);
+        assert_eq!(properties["accessTokenTrustedIps"]["minItems"], 1);
 
         let update = tools
             .iter()
@@ -6235,7 +6242,7 @@ mod tests {
         let variants = update.input_schema["$defs"]["UniversalAuthChangeInput"]["oneOf"]
             .as_array()
             .expect("tagged Universal Auth change variants");
-        assert_eq!(variants.len(), 3);
+        assert_eq!(variants.len(), 5);
         assert!(variants.iter().all(|variant| {
             variant["additionalProperties"] == false
                 && variant["required"]
@@ -6293,8 +6300,7 @@ mod tests {
             attach.input_schema["properties"]
                 .as_object()
                 .unwrap()
-                .get("accessTokenTrustedIps")
-                .is_none()
+                .contains_key("accessTokenTrustedIps")
         );
 
         let update = tools
@@ -6304,7 +6310,7 @@ mod tests {
         let variants = update.input_schema["$defs"]["TokenAuthChangeInput"]["oneOf"]
             .as_array()
             .expect("tagged Token Auth change variants");
-        assert_eq!(variants.len(), 2);
+        assert_eq!(variants.len(), 3);
         assert!(variants.iter().all(|variant| {
             variant["additionalProperties"] == false
                 && variant["required"]
@@ -6332,8 +6338,6 @@ mod tests {
         let required = attach.input_schema["required"].as_array().unwrap();
         for field in [
             "identityId",
-            "kubernetesHost",
-            "verifyTlsCertificate",
             "allowedNamespaces",
             "allowedNames",
             "allowedAudience",
@@ -6347,9 +6351,9 @@ mod tests {
             );
         }
         let properties = attach.input_schema["properties"].as_object().unwrap();
-        assert!(properties.get("gatewayId").is_none());
-        assert!(properties.get("gatewayPoolId").is_none());
-        assert!(properties.get("accessTokenTrustedIps").is_none());
+        assert!(properties.contains_key("gatewayId"));
+        assert!(properties.contains_key("gatewayPoolId"));
+        assert!(properties.contains_key("accessTokenTrustedIps"));
         assert_eq!(properties["kubernetesHost"]["maxLength"], 2_048);
         assert_eq!(properties["tokenReviewerJwt"]["maxLength"], 16_384);
 
@@ -6360,7 +6364,7 @@ mod tests {
         let variants = update.input_schema["$defs"]["KubernetesAuthChangeInput"]["oneOf"]
             .as_array()
             .expect("tagged Kubernetes Auth change variants");
-        assert_eq!(variants.len(), 4);
+        assert_eq!(variants.len(), 6);
         assert!(variants.iter().all(|variant| {
             variant["additionalProperties"] == false
                 && variant["required"]
@@ -7187,6 +7191,18 @@ mod tests {
             ],
             true,
         );
+        assert_capability_states(
+            capabilities,
+            &mut expected_names,
+            &[
+                "identityUniversalAuth.trustedIps.update",
+                "identityTokenAuth.trustedIps.update",
+                "identityKubernetesAuth.trustedIps.update",
+                "identityKubernetesAuth.gateway.update",
+                "identityKubernetesAuth.gatewayPool.update",
+            ],
+            true,
+        );
         assert_kms_capabilities(capabilities, &mut expected_names);
         assert_unavailable_capabilities(capabilities, &mut expected_names);
         assert_certificate_authority_capabilities(capabilities, &mut expected_names);
@@ -7350,11 +7366,6 @@ mod tests {
                 "secrets.rollback",
                 "organizations.read",
                 "organizations.admin",
-                "identityUniversalAuth.trustedIps.update",
-                "identityTokenAuth.trustedIps.update",
-                "identityKubernetesAuth.trustedIps.update",
-                "identityKubernetesAuth.gateway.update",
-                "identityKubernetesAuth.gatewayPool.update",
                 "identityAwsAuth.admin",
                 "identityGcpAuth.admin",
                 "identityAzureAuth.admin",

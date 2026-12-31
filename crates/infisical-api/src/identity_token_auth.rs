@@ -7,7 +7,7 @@ use thiserror::Error;
 
 use crate::{
     IdentityId, InfisicalClient, MutationOperation, Page, PageRequest, ReadOperation,
-    ResourceError, SecretValue, TokenAuthTokenId, TrustedIp,
+    ResourceError, SecretValue, TokenAuthTokenId, TrustedIp, TrustedIpRanges,
     client::{ApiVersion, Endpoint, sealed},
 };
 
@@ -55,7 +55,7 @@ pub struct TokenAuthConfig {
     pub access_token_num_uses_limit: u32,
     /// Periodic-token interval returned by Infisical; the pinned mutation routes do not expose it.
     pub access_token_period: u32,
-    /// Access-token source ranges, readable but not mutable in the community surface.
+    /// Access-token source ranges.
     pub access_token_trusted_ips: Vec<TrustedIp>,
     /// Infisical creation timestamp.
     pub created_at: String,
@@ -63,9 +63,11 @@ pub struct TokenAuthConfig {
     pub updated_at: String,
 }
 
-/// Complete community-compatible Token Auth settings used during attachment.
+/// Complete Token Auth settings used during attachment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenAuthSettings {
+    /// Optional source ranges for access tokens.
+    pub access_token_trusted_ips: Option<TrustedIpRanges>,
     ttl: u32,
     max_ttl: u32,
     num_uses_limit: u32,
@@ -84,6 +86,7 @@ impl TokenAuthSettings {
     ) -> Result<Self, TokenAuthInputError> {
         validate_lifetime(access_token_ttl, access_token_max_ttl)?;
         Ok(Self {
+            access_token_trusted_ips: None,
             ttl: access_token_ttl,
             max_ttl: access_token_max_ttl,
             num_uses_limit: access_token_num_uses_limit,
@@ -94,6 +97,8 @@ impl TokenAuthSettings {
 /// One atomic Token Auth configuration change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenAuthChange {
+    /// Replace the source ranges for access tokens.
+    AccessTokenTrustedIps(TrustedIpRanges),
     /// Replace both mutually constrained lifetime fields together.
     TokenLifetime {
         /// Ordinary token lifetime in seconds.
@@ -279,6 +284,8 @@ struct TokenAuthResponse {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AttachTokenAuthRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access_token_trusted_ips: Option<TrustedIpRanges>,
     #[serde(skip_serializing)]
     identity_id: IdentityId,
     #[serde(rename = "accessTokenTTL")]
@@ -292,6 +299,7 @@ impl AttachTokenAuthRequest {
     fn new(identity_id: &IdentityId, settings: &TokenAuthSettings) -> Self {
         Self {
             identity_id: identity_id.clone(),
+            access_token_trusted_ips: settings.access_token_trusted_ips.clone(),
             access_token_ttl: settings.ttl,
             access_token_max_ttl: settings.max_ttl,
             access_token_num_uses_limit: settings.num_uses_limit,
@@ -302,6 +310,8 @@ impl AttachTokenAuthRequest {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct UpdateTokenAuthRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access_token_trusted_ips: Option<TrustedIpRanges>,
     #[serde(skip_serializing)]
     identity_id: IdentityId,
     #[serde(rename = "accessTokenTTL", skip_serializing_if = "Option::is_none")]
@@ -315,17 +325,26 @@ struct UpdateTokenAuthRequest {
 impl UpdateTokenAuthRequest {
     fn change(identity_id: &IdentityId, change: &TokenAuthChange) -> Self {
         match change {
+            TokenAuthChange::AccessTokenTrustedIps(ips) => Self {
+                identity_id: identity_id.clone(),
+                access_token_trusted_ips: Some(ips.clone()),
+                access_token_ttl: None,
+                access_token_max_ttl: None,
+                access_token_num_uses_limit: None,
+            },
             TokenAuthChange::TokenLifetime {
                 access_token_ttl,
                 access_token_max_ttl,
             } => Self {
                 identity_id: identity_id.clone(),
+                access_token_trusted_ips: None,
                 access_token_ttl: Some(*access_token_ttl),
                 access_token_max_ttl: Some(*access_token_max_ttl),
                 access_token_num_uses_limit: None,
             },
             TokenAuthChange::AccessTokenUseLimit(limit) => Self {
                 identity_id: identity_id.clone(),
+                access_token_trusted_ips: None,
                 access_token_ttl: None,
                 access_token_max_ttl: None,
                 access_token_num_uses_limit: Some(*limit),
@@ -563,10 +582,7 @@ impl InfisicalClient {
         Ok(response.identity_token_auth)
     }
 
-    /// Attach one complete community-compatible Token Auth configuration.
-    ///
-    /// Trusted-IP fields are omitted so Infisical applies its defaults without
-    /// implying that enterprise-only mutation is available.
+    /// Attach Token Auth. Omitted trusted IP ranges use Infisical's defaults.
     ///
     /// # Errors
     ///

@@ -315,10 +315,8 @@ configuration get, attach, update, and removal; client-secret list, get, create,
 and revoke; and lockout clearing. Creation returns the generated client secret
 once, while later credential reads return only sanitized metadata. Removing the
 authentication method or revoking a client secret invalidates associated
-credentials and derived access tokens. Infisical's documentation identifies
-trusted-IP restrictions as a paid feature, so the community MCP surface exposes
-existing ranges read-only and capability-gates mutation. The implementation is
-grounded in the exact
+credentials and derived access tokens. The client sends only `ipAddress` for
+trusted IP entries, matching the
 [v0.160.12 route source](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/identity-universal-auth-router.ts)
 as well as the official Universal Auth guidance.
 
@@ -327,17 +325,15 @@ for configuration get, attach, update, and removal plus access-token list, get,
 create, rename, and revoke. The older identity-scoped token-get route is hidden
 and deprecated, so the MCP client uses the canonical token-ID route. Creation
 returns the bearer once; every later operation returns metadata or an
-acknowledgement only. The pinned list route narrows offsets to 100, and trusted
-IP mutation is the same paid feature described by Infisical. The implementation
-is grounded in the exact
+acknowledgement only. The pinned list route narrows offsets to 100. See the
 [v0.160.12 route source](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/identity-token-auth-router.ts)
 and the official [Token Auth guidance](https://infisical.com/docs/documentation/platform/identities/token-auth).
 
 The pinned Kubernetes Auth router accepts Universal Auth identity tokens for
-configuration get, attach, update, and removal. Direct API review is the
-community-compatible path. Custom access-token IP ranges require IP allowlisting,
-gateway routing requires the gateway plan feature, and gateway pools require an
-Enterprise plan. The route returns the decrypted CA bundle and token-reviewer
+configuration get, attach, update, and removal. API review supports direct and
+proxied connections. Gateway review uses the gateway's service account.
+The update route accepts an empty string to clear the CA certificate and
+requires a UUID for each non-null gateway selection. The route returns the decrypted CA bundle and token-reviewer
 JWT on reads, so the MCP boundary deliberately emits only configured booleans
 for those fields. The server additionally narrows the permissive upstream
 strings to HTTPS endpoints, bounded PEM/JWT inputs, explicit workload patterns,

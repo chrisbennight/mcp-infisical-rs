@@ -9,6 +9,8 @@ Infisical MCP server. Deployment configuration belongs in the operator’s own d
 - `infisical-mcp` owns MCP schemas, tool dispatch, and tool metadata.
 - `infisical-server` owns configuration, authentication middleware, HTTP
   transport, health checks, and process lifecycle.
+- Infisical enforces its own license and plan limits. Do not probe licenses or
+  restrict operations or fields based on the edition of a deployment.
 - Do not expose an arbitrary HTTP request tool. Every operation must have a
   typed input, typed output, explicit validation, and a gateway risk class.
 - Secret-bearing values must use a type whose `Debug` and `Display`

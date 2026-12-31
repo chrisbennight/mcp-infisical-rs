@@ -6112,7 +6112,9 @@ mod tests {
                     "lockoutEnabled": true,
                     "lockoutThreshold": 3,
                     "lockoutDurationSeconds": 300,
-                    "lockoutCounterResetSeconds": 30
+                    "lockoutCounterResetSeconds": 30,
+                    "accessTokenTrustedIps": [{"ipAddress":"192.0.2.1"}],
+                    "clientSecretTrustedIps": [{"ipAddress":"2001:db8::/32"}]
                 }),
             ),
             (
@@ -6234,7 +6236,10 @@ mod tests {
             (
                 42,
                 "identityUniversalAuth.attach",
-                json!({ "identityId": "identity-1" }),
+                json!({ "identityId": "identity-1",
+                    "accessTokenTrustedIps":["192.0.2.1"],
+                    "clientSecretTrustedIps":["2001:db8::/32"]
+                }),
             ),
             (
                 43,
@@ -6398,6 +6403,7 @@ mod tests {
             (
                 "POST",
                 json!({
+                    "accessTokenTrustedIps": [{"ipAddress":"192.0.2.0/24"}],
                     "accessTokenTTL": 3600,
                     "accessTokenMaxTTL": 86400,
                     "accessTokenNumUsesLimit": 10
@@ -6494,6 +6500,7 @@ mod tests {
                 "identityTokenAuth.attach",
                 json!({
                     "identityId": "identity-1",
+                    "accessTokenTrustedIps": ["192.0.2.0/24"],
                     "accessTokenTTL": 3600,
                     "accessTokenMaxTTL": 86400,
                     "accessTokenNumUsesLimit": 10
@@ -6657,6 +6664,8 @@ mod tests {
                 "verifyTlsCertificate": false,
                 "tokenReviewerJwt": "reviewer-wire-input",
                 "tokenReviewMode": "api",
+                "gatewayId":"00000000-1111-4222-8333-444444444444",
+                "gatewayPoolId":null,
                 "allowedNamespaces": "payments,platform-*",
                 "allowedNames": "api,worker-*",
                 "allowedAudience": "infisical",
@@ -6678,7 +6687,7 @@ mod tests {
             ))
             .and(body_json(json!({
                 "kubernetesHost": "https://api.cluster.internal",
-                "caCert": null,
+                "caCert": "",
                 "verifyTlsCertificate": false,
                 "tokenReviewerJwt": "reviewer-wire-replacement",
                 "tokenReviewMode": "api",
@@ -6722,6 +6731,7 @@ mod tests {
                     "caCert": null,
                     "verifyTlsCertificate": false,
                     "tokenReviewerJwt": "reviewer-wire-input",
+                    "gatewayId":"00000000-1111-4222-8333-444444444444",
                     "allowedNamespaces": ["payments", "platform-*"],
                     "allowedNames": ["api", "worker-*"],
                     "allowedAudience": "infisical",
