@@ -1243,7 +1243,8 @@ slug and `builtIn` marker.
 Use `infisical_destroy` for create, update and delete in both role families.
 Infisical checks the machine identity’s authority and applicable plan features.
 Project operations require `projectId`. Create requires a name, slug and
-permissions. Use the custom `roleId` from list or get for updates and deletion.
+permissions. Names and descriptions each accept up to 255 characters.
+Use the custom `roleId` from list or get for updates and deletion.
 Deletion requires `confirmDelete: true` and Infisical checks for existing assignments.
 
 A patch can change the name, slug, description or permissions. Updates reject

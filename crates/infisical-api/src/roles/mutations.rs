@@ -61,6 +61,14 @@ impl RoleMutation {
         {
             return Err(RoleInputError::MissingFields);
         }
+        // The role table stores both fields in varchar(255) columns.
+        if [name, description]
+            .into_iter()
+            .flatten()
+            .any(|value| value.chars().count() > 255)
+        {
+            return Err(RoleInputError::MetadataTooLong);
+        }
         if let Some(slug) = slug {
             let slug = slug.as_str();
             if slug.len() > 64

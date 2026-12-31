@@ -204,7 +204,6 @@ fn target_summary(
         "folderId",
         "certificateId",
         "identityId",
-        "groupId",
         "roleId",
         "roleSlug",
         "organizationId",
@@ -242,31 +241,16 @@ fn target_summary(
             }
         }
     }
-    if matches!(
-        operation,
-        "identities.create" | "identities.update" | "groups.create" | "groups.update"
-    ) && let Some(role) = arguments["role"]
-        .as_str()
-        .or_else(|| arguments["change"]["role"].as_str())
+    if matches!(operation, "identities.create" | "identities.update")
+        && let Some(role) = arguments["role"]
+            .as_str()
+            .or_else(|| arguments["change"]["role"].as_str())
     {
         summary.insert("role".into(), bounded_preview(role));
     }
     if matches!(
         operation,
-        "groups.create" | "groups.update" | "groups.users.add" | "groups.users.remove"
-    ) {
-        for key in ["slug", "username"] {
-            if let Some(value) = arguments[key].as_str() {
-                summary.insert(key.into(), bounded_preview(value));
-            }
-        }
-    }
-    if matches!(
-        operation,
-        "projectIdentityMemberships.create"
-            | "projectIdentityMemberships.update"
-            | "projectGroupMemberships.create"
-            | "projectGroupMemberships.update"
+        "projectIdentityMemberships.create" | "projectIdentityMemberships.update"
     ) && arguments["roles"].is_array()
     {
         summary.insert(

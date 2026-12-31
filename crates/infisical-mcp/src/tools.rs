@@ -15121,7 +15121,7 @@ struct ProjectRoleWrite<T> {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RoleCreateInput {
     /// Display name for the new role.
-    #[schemars(length(min = 1))]
+    #[schemars(length(min = 1, max = 255))]
     name: String,
     /// Unique non-reserved role slug.
     #[schemars(
@@ -15130,6 +15130,7 @@ struct RoleCreateInput {
     )]
     slug: String,
     /// Optional role description.
+    #[schemars(length(max = 255))]
     description: Option<String>,
     /// Complete rule set for the new role.
     #[schemars(length(max = 256))]
@@ -15143,7 +15144,7 @@ struct RoleUpdateInput {
     #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
     role_id: String,
     /// New role display name.
-    #[schemars(length(min = 1))]
+    #[schemars(length(min = 1, max = 255))]
     name: Option<String>,
     /// New unique non-reserved slug.
     #[schemars(
@@ -15152,6 +15153,7 @@ struct RoleUpdateInput {
     )]
     slug: Option<String>,
     /// New description. An empty string clears it.
+    #[schemars(length(max = 255))]
     description: Option<String>,
     /// Replace all permissions for all assignees. Omit to preserve them or send [] to clear.
     #[schemars(length(max = 256))]
@@ -23458,6 +23460,37 @@ mod tests {
                 ),
                 "{role}"
             );
+        }
+    }
+
+    #[test]
+    fn role_metadata_limits_count_characters_in_the_schema_and_before_dispatch() {
+        for (operation, mut args) in [
+            (
+                "projectRoles.create",
+                json!({"projectId":"project-1","name":"Runner","slug":"runner","permissions":[]}),
+            ),
+            (
+                "organizationRoles.update",
+                json!({"roleId":"role-1","name":"Runner"}),
+            ),
+        ] {
+            let definition = super::operation_definition(operation).unwrap();
+            let validator = jsonschema::validator_for(&Value::Object(
+                definition.input_schema().as_ref().clone(),
+            ))
+            .unwrap();
+            for field in ["name", "description"] {
+                for length in [255, 256] {
+                    args[field] = json!("é".repeat(length));
+                    assert_eq!(validator.is_valid(&args), length == 255);
+                    assert_eq!(
+                        super::role_change(&mut request(operation, &args)).is_ok(),
+                        length == 255
+                    );
+                }
+                args[field] = json!("Runner");
+            }
         }
     }
 

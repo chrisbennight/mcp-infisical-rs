@@ -141,6 +141,9 @@ pub enum RoleInputError {
         "supply a nonempty role name, slug and permissions on create, and at least one change on update"
     )]
     MissingFields,
+    /// The database bounds each role metadata column separately.
+    #[error("role name and description each accept up to 255 characters")]
+    MetadataTooLong,
     /// The pinned permission parser would discard part of this rule.
     #[error(
         "check whether this subject supports deny rules and the supplied condition fields and operators"
