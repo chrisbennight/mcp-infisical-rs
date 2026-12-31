@@ -238,7 +238,7 @@ fn target_summary(
                 } else {
                     format!("{prefix}.{field}")
                 };
-                summary.insert(label, bounded_preview(value, 512));
+                summary.insert(label, bounded_preview(field, value));
             }
         }
     }
@@ -249,7 +249,7 @@ fn target_summary(
         .as_str()
         .or_else(|| arguments["change"]["role"].as_str())
     {
-        summary.insert("role".into(), bounded_preview(role, 512));
+        summary.insert("role".into(), bounded_preview("role", role));
     }
     let group_field = match operation {
         "groups.create" | "groups.update" => Some("slug"),
@@ -259,7 +259,7 @@ fn target_summary(
     if let Some(key) = group_field
         && let Some(value) = arguments[key].as_str()
     {
-        summary.insert(key.into(), bounded_preview(value, 255 * 4));
+        summary.insert(key.into(), bounded_preview(key, value));
     }
     if matches!(
         operation,
@@ -271,15 +271,19 @@ fn target_summary(
     {
         summary.insert(
             "roles".into(),
-            // Ten 128-byte role slugs plus JSON separators fit within 2 KiB.
-            bounded_preview(&arguments["roles"].to_string(), 2048),
+            bounded_preview("roles", &arguments["roles"].to_string()),
         );
     }
     role_summary(&mut summary, operation, arguments);
     summary
 }
 
-fn bounded_preview(value: &str, max_bytes: usize) -> String {
+fn bounded_preview(field: &str, value: &str) -> String {
+    // A 255-character name or ten serialized 128-byte role slugs can exceed 512 bytes.
+    let max_bytes = match field {
+        "name" | "username" | "roles" => 2048,
+        _ => 512,
+    };
     if value.len() <= max_bytes {
         value.to_owned()
     } else {

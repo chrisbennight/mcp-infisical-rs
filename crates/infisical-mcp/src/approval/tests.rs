@@ -717,46 +717,43 @@ fn role_approval_shows_assignment_impact_without_a_lookup() {
 }
 
 #[test]
-fn group_approval_displays_complete_usernames_and_role_lists() {
+fn group_approval_displays_complete_names_and_role_lists() {
     let (store, _, _) = setup(ApprovalLimits::default());
     let service = ApprovalService::new(
         store.clone(),
         &"https://approval.example.test".parse().unwrap(),
     )
     .unwrap();
-    let username = "界".repeat(255);
-    let args = json!({"groupId":"team-1","username":username,"confirm":true});
-    assert!(
-        service
-            .authorize(
-                &owner(),
-                "groups.users.remove",
-                &json!({"arguments":args}),
-                None,
-                None,
-            )
-            .is_err()
-    );
-    let (_, session) = store.sessions().pop().unwrap();
-    assert_eq!(session.target["groupId"], "team-1");
-    assert_eq!(session.target["username"], username);
+    let name = "界".repeat(255);
     let roles: Vec<_> = (0..10).map(|i| format!("{}{i}", "r".repeat(127))).collect();
-    let args = json!({"groupId":"team-1","projectId":"project-1","roles":roles,"confirmReplaceAllRoles":true});
-    assert!(
-        service
-            .authorize(
-                &owner(),
-                "projectGroupMemberships.update",
-                &json!({"arguments":args}),
-                None,
-                None,
-            )
-            .is_err()
-    );
-    let (_, session) = store
-        .sessions()
-        .into_iter()
-        .find(|(_, s)| s.target.contains_key("roles"))
-        .unwrap();
-    assert_eq!(session.target["roles"], json!(roles).to_string());
+    for (operation, args, field, expected) in [
+        ("groups.create", json!({"name":name}), "name", name.clone()),
+        (
+            "groups.users.remove",
+            json!({"groupId":"team-1","username":name,"confirm":true}),
+            "username",
+            name,
+        ),
+        (
+            "projectGroupMemberships.update",
+            json!({"groupId":"team-1","projectId":"project-1","roles":roles,"confirmReplaceAllRoles":true}),
+            "roles",
+            json!(roles).to_string(),
+        ),
+    ] {
+        assert!(
+            service
+                .authorize(&owner(), operation, &json!({"arguments":args}), None, None)
+                .is_err()
+        );
+        let (_, session) = store
+            .sessions()
+            .into_iter()
+            .find(|(_, s)| s.target.contains_key(field))
+            .unwrap();
+        assert_eq!(session.target[field], expected);
+        if args.get("groupId").is_some() {
+            assert_eq!(session.target["groupId"], "team-1");
+        }
+    }
 }
