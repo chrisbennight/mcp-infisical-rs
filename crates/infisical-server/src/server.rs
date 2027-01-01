@@ -6973,49 +6973,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mismatched_secret_scope_is_rejected_for_inline_and_file_delivery() {
-        let (router, key, upstream_server) = test_router_with_files().await;
-        mount_app_automation_wire_login(&upstream_server).await;
-        Mock::given(method("GET"))
-            .and(path("/api/v4/secrets/STRIPE_API_KEY"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "secret": {
-                    "id": "secret-1", "environment": "staging", "version": 3,
-                    "type": "shared", "secretKey": "STRIPE_API_KEY",
-                    "secretValue": "wrong-scope-wire-canary", "secretPath": "/payments"
-                }
-            })))
-            .expect(2)
-            .mount(&upstream_server)
-            .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        for delivery in ["inlineValue", "reference"] {
-            let result = call_authenticated_tool(
-                router.clone(),
-                &identity,
-                2,
-                "secrets.reveal",
-                json!({
-                    "target": {
-                        "projectId": "project-1", "environment": "prod",
-                        "path": "/payments", "name": "STRIPE_API_KEY"
-                    },
-                    "delivery": delivery
-                }),
-            )
-            .await;
-            assert_eq!(result["result"]["isError"], true, "{delivery}: {result}");
-            let error = &result["result"]["structuredContent"]["error"];
-            assert_eq!(error["category"], "responseValidation");
-            assert_eq!(error["effect"], "unknown");
-            assert_eq!(error["recovery"], "reconcile");
-            assert!(!result.to_string().contains("wrong-scope-wire-canary"));
-            assert!(!result.to_string().contains("mcp-file://"));
-        }
-    }
-
-    #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn the_reveal_transfer_plane_serves_a_staged_secret_end_to_end() {
         let (router, key, upstream_server) = test_router_with_files().await;

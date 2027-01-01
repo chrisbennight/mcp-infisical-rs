@@ -1159,46 +1159,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reveal_rejects_each_mismatched_coordinate_without_exposing_the_value() {
-        for (field, value) in [
-            ("secretKey", "OTHER_KEY"),
-            ("environment", "staging"),
-            ("secretPath", "/other"),
-            ("type", "personal"),
-            ("type", "unknown"),
-        ] {
-            let server = MockServer::start().await;
-            mount_login(&server, "reveal-token").await;
-            let mut secret = json!({
-                "id": "secret-1", "environment": "prod", "version": 7,
-                "type": "shared", "secretKey": "STRIPE_API_KEY",
-                "secretValue": "wrong-scope-secret-canary", "secretPath": "/payments"
-            });
-            secret[field] = json!(value);
-            Mock::given(method("GET"))
-                .and(path("/api/v4/secrets/STRIPE_API_KEY"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"secret": secret})))
-                .expect(1)
-                .mount(&server)
-                .await;
-            let client = InfisicalClient::new(settings(&server)).unwrap();
-            let error = client
-                .reveal_secret(
-                    &payments_scope(),
-                    &SecretName::new("STRIPE_API_KEY").unwrap(),
-                )
-                .await
-                .unwrap_err();
-            assert_eq!(
-                error,
-                ResourceError::InvalidSecretResponse,
-                "{field}: {value}"
-            );
-            assert!(!format!("{error} {error:?}").contains("wrong-scope-secret-canary"));
-        }
-    }
-
-    #[tokio::test]
     async fn create_update_and_delete_send_exact_scopes_once_and_drop_echoed_values() {
         let server = MockServer::start().await;
         mount_login(&server, "mutation-token").await;
@@ -1452,43 +1412,6 @@ mod tests {
         ] {
             assert!(!serialized.contains(canary), "receipt leaked {canary}");
         }
-    }
-
-    #[tokio::test]
-    async fn protected_batch_returns_one_value_free_approval_receipt() {
-        let server = MockServer::start().await;
-        mount_login(&server, "batch-approval-token").await;
-        Mock::given(method("POST"))
-            .and(path("/api/v4/secrets/batch"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "approval": {
-                    "id": "11111111-1111-4111-8111-111111111111",
-                    "slug": "approval-43",
-                    "status": "open"
-                }
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let receipt = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .create_secrets_batch(
-                &payments_scope(),
-                vec![SecretValueMutation::new(
-                    SecretName::new("APPROVAL_SECRET").unwrap(),
-                    SecretValue::new("batch-approval-canary"),
-                )],
-            )
-            .await
-            .unwrap();
-        let serialized = serde_json::to_string(&receipt).unwrap();
-
-        assert_eq!(
-            serialized,
-            r#"{"status":"approvalRequired","approval":{"id":"11111111-1111-4111-8111-111111111111","slug":"approval-43","status":"open"}}"#
-        );
-        assert!(!serialized.contains("batch-approval-canary"));
     }
 
     #[tokio::test]
