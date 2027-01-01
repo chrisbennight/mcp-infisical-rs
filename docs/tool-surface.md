@@ -87,10 +87,9 @@ inventory and `show secret value` finds the audited reveal operation.
 
 Use a positive `limit` and the returned `nextOffset` to continue, retaining the
 same filters. `matched` is the filtered count and `total` is the catalog count.
-An absent `nextOffset` means the final page. Set `fullDescriptions: true` for
-complete descriptions. Set `includeInputSchema: true` to receive each selected
-operation's exact input schema in the discovery reply. The default omits
-schemas for compact discovery. Use `operations_describe` with
+An absent `nextOffset` means the final page. Set `includeInputSchema: true` to
+receive each selected operation's exact input schema in the discovery reply. The
+default omits schemas. Use `operations_describe` with
 `includeOutputSchema: false` for an input-only schema or to inspect execution
 and deployment details.
 

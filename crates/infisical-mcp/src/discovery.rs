@@ -90,17 +90,6 @@ impl SearchText {
     }
 }
 
-pub(crate) fn brief(description: &str) -> String {
-    let sentence = description
-        .split_once(". ")
-        .map_or(description, |(first, _)| first);
-    if sentence.chars().count() <= 160 {
-        sentence.to_owned()
-    } else {
-        sentence.chars().take(159).chain(['…']).collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,9 +110,7 @@ mod tests {
     }
 
     #[test]
-    fn a_query_needs_a_word_and_summaries_do_not_split_characters() {
+    fn a_query_needs_a_word() {
         assert!(query_terms("!? ").is_err());
-        assert_eq!(brief(&"é".repeat(161)).chars().count(), 160);
-        assert_eq!(brief("First sentence. More detail."), "First sentence");
     }
 }

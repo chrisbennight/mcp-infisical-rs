@@ -45,9 +45,6 @@ pub(super) struct OperationsListInput {
     #[serde(default = "default_discovery_limit")]
     #[schemars(range(min = 1))]
     limit: usize,
-    /// Return full descriptions.
-    #[serde(default)]
-    full_descriptions: bool,
     /// Include each argument schema.
     #[serde(default)]
     include_input_schema: bool,
@@ -67,7 +64,7 @@ struct OperationSummary {
     /// Operation tier.
     tier: &'static str,
     /// Purpose.
-    description: String,
+    description: &'static str,
     /// Optional argument schema.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<SchemaDocument>")]
@@ -161,11 +158,7 @@ fn operation_page(
             name: operation.name,
             executor: operation.tier.executor(),
             tier: operation.tier.slug(),
-            description: if input.full_descriptions {
-                operation.description.to_owned()
-            } else {
-                crate::discovery::brief(operation.description)
-            },
+            description: operation.description,
             input_schema: input
                 .include_input_schema
                 .then(|| operation.input_schema().as_ref()),

@@ -237,15 +237,13 @@ fn input_only_schema_and_brief_pages_reduce_serialized_results() {
 fn explicit_discovery_limits_are_honored_without_a_request_ceiling() {
     let output = list(json!({"limit": 100})).structured_content.unwrap();
     assert_eq!(output["operations"].as_array().unwrap().len(), 100);
-    for full in [false, true] {
-        let result = list(json!({"limit": usize::MAX, "fullDescriptions": full}));
-        let all = result.structured_content.unwrap();
-        assert_eq!(
-            all["operations"].as_array().unwrap().len(),
-            described_operations().len()
-        );
-        assert!(all.get("nextOffset").is_none());
-    }
+    let result = list(json!({"limit": usize::MAX}));
+    let all = result.structured_content.unwrap();
+    assert_eq!(
+        all["operations"].as_array().unwrap().len(),
+        described_operations().len()
+    );
+    assert!(all.get("nextOffset").is_none());
     let schema = schema_value::<OperationsListInput>();
     assert!(schema["properties"]["limit"].get("maximum").is_none());
     assert_eq!(schema["properties"]["limit"]["minimum"], 1);

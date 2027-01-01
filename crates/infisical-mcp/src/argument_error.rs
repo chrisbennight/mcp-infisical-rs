@@ -119,45 +119,23 @@ fn property<'a>(schema: &'a Value, root: &'a Value, name: &str, depth: usize) ->
     })
 }
 
+/// What the schema says about a value, with references and alternatives resolved.
 fn constraints(schema: &Value, root: &Value) -> String {
-    let mut remaining = 16;
-    let mut truncated = false;
-    let selected = constraint_projection(schema, root, 0, &mut remaining, &mut truncated);
+    let selected = constraint_projection(schema, root);
     if selected.as_object().is_none_or(Map::is_empty) {
         return "see the operation's inputSchema".into();
     }
-    let text = selected.to_string();
-    if text.chars().count() > 1024 {
-        format!(
-            "{}… (truncated; see inputSchema)",
-            text.chars().take(1024).collect::<String>()
-        )
-    } else if truncated {
-        format!("{text} (truncated; see inputSchema)")
-    } else {
-        text
-    }
+    selected.to_string()
 }
 
-fn constraint_projection(
-    schema: &Value,
-    root: &Value,
-    depth: usize,
-    remaining: &mut usize,
-    truncated: &mut bool,
-) -> Value {
-    if depth >= 4 || *remaining == 0 {
-        *truncated = true;
-        return json!({});
-    }
-    *remaining -= 1;
+fn constraint_projection(schema: &Value, root: &Value) -> Value {
     let Some(schema) = resolve(schema, root, 0) else {
-        *truncated = true;
-        return json!({});
+        return schema.clone();
     };
     let mut selected = Map::new();
     for key in [
         "type",
+        "const",
         "enum",
         "minimum",
         "maximum",
@@ -173,29 +151,17 @@ fn constraint_projection(
     if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
         selected.insert(
             "acceptedProperties".into(),
-            json!(properties.keys().take(12).collect::<Vec<_>>()),
+            json!(properties.keys().collect::<Vec<_>>()),
         );
-        if properties.len() > 12 {
-            selected.insert("propertiesTruncated".into(), true.into());
-            *truncated = true;
-        }
     }
     for keyword in ["allOf", "anyOf", "oneOf"] {
         if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
-            if branches.len() > 8 {
-                *truncated = true;
-            }
             selected.insert(
                 keyword.into(),
-                Value::Array(
-                    branches
-                        .iter()
-                        .take(8)
-                        .map(|branch| {
-                            constraint_projection(branch, root, depth + 1, remaining, truncated)
-                        })
-                        .collect(),
-                ),
+                branches
+                    .iter()
+                    .map(|branch| constraint_projection(branch, root))
+                    .collect(),
             );
         }
     }
@@ -307,20 +273,14 @@ mod tests {
         for expected in ["string", "null", "shared", "personal"] {
             assert!(hint.contains(expected), "missing {expected}: {hint}");
         }
-        assert!(!hint.contains("truncated"));
     }
 
     #[test]
-    fn bounded_alternatives_point_to_the_full_schema() {
+    fn every_alternative_and_choice_is_named() {
         let schema = json!({"oneOf":vec![json!({"type":"integer","minimum":1}); 20]});
-        let hint = constraints(&schema, &schema);
-        assert!(hint.contains("integer"));
-        assert!(hint.contains("truncated; see inputSchema"));
-        assert_eq!(hint.matches("minimum").count(), 8);
-
-        let schema = json!({"enum":["a".repeat(2048)]});
-        let hint = constraints(&schema, &schema);
-        assert!(hint.contains("truncated; see inputSchema"));
-        assert!(hint.len() < 1100);
+        assert_eq!(constraints(&schema, &schema).matches("minimum").count(), 20);
+        let choice = "a".repeat(2048);
+        let schema = json!({"enum":[choice]});
+        assert!(constraints(&schema, &schema).contains(&choice));
     }
 }
