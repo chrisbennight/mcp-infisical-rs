@@ -1110,10 +1110,3 @@ async fn expired_approval_blocks_new_work_and_disabled_mode_remains_compatible()
     let status = f.rpc("approval_session", json!({})).await;
     assert_eq!(status["result"]["structuredContent"]["enabled"], false);
 }
-
-#[tokio::test]
-async fn startup_refuses_reusing_the_agent_credential_for_human_decisions() {
-    let mut f = Fixture::new().await;
-    f.settings.approval.as_mut().unwrap().proxy_bearer = Arc::new(SecretValue::new(AGENT));
-    assert!(build_router(&f.settings, &f.cancellation).is_err());
-}

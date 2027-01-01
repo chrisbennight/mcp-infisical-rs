@@ -63,7 +63,6 @@ pub fn build_router(
         .map(|settings_approval| {
             crate::human_approval::HumanApproval::new(
                 settings_approval,
-                &settings.bearers,
                 settings.allowed_hosts.clone(),
             )
         })

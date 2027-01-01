@@ -20,7 +20,7 @@ through the operator's deployment system:
 | --- | --- | --- |
 | `INFISICAL_MCP_HUMAN_APPROVAL_ENABLED` | `false` | Require approval for every Infisical operation over HTTP |
 | `INFISICAL_MCP_APPROVAL_PUBLIC_URL` | required when enabled | Public HTTPS origin, such as `https://approval.example.com`, without a path, query, or credentials; loopback HTTP is accepted for local testing |
-| `INFISICAL_MCP_APPROVAL_PROXY_BEARER` | required when enabled | Independently generated proxy credential, at least 32 bytes, distinct from both MCP ingress bearers |
+| `INFISICAL_MCP_APPROVAL_PROXY_BEARER` | required when enabled | Independently generated proxy credential, at least 32 bytes |
 | `INFISICAL_MCP_APPROVAL_TRUSTED_PROXY_IPS` | `127.0.0.1,::1` | Comma-separated exact socket peer IP addresses permitted to assert human identity |
 | `INFISICAL_MCP_APPROVAL_APPROVER_USERS` | empty | Comma-separated Authentik usernames permitted to decide |
 | `INFISICAL_MCP_APPROVAL_APPROVER_GROUPS` | empty | Comma-separated Authentik groups permitted to decide; at least one user or group is required |

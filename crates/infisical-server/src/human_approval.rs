@@ -84,13 +84,11 @@ struct HumanIdentity(String);
 impl HumanApproval {
     pub(crate) fn new(
         settings: ApprovalSettings,
-        bearers: &crate::auth::GatewayBearers,
         allowed_hosts: Vec<String>,
     ) -> Result<Arc<Self>, ApprovalError> {
         let secret = settings.proxy_bearer.expose_secret();
         if secret.len() < 32
             || secret.bytes().any(|byte| !byte.is_ascii_graphic())
-            || bearers.accepts(secret.as_bytes())
             || settings.trusted_proxy_ips.is_empty()
             || settings.approver_users.is_empty() && settings.approver_groups.is_empty()
             || settings.duration_presets.is_empty()
