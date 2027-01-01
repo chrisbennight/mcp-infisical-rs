@@ -50,7 +50,7 @@ process boundary. Neither standalone mode implements user-policy enforcement.
 
 The tool-search gateway owns user and group authorization. The Infisical server
 still requires a separate opaque bearer on every MCP request and verifies the
-gateway-signed caller identity. The bearer proves the caller is the gateway;
+gateway-signed caller identity when one is sent. The bearer proves the caller is the gateway;
 the signed identity supplies verified request context. It does not by itself
 produce a per-user operation audit trail. Neither token is forwarded to Infisical.
 

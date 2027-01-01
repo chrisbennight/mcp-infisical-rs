@@ -11,9 +11,21 @@ never replaces the ingress authentication described here.
 `INFISICAL_MCP_OPERATION_PROFILE` independently selects `metadata`, `secrets`,
 `pkiSsh`, or `full` capabilities in every transport. See [Operation policy](operation-policy.md).
 
-In the gateway profile, all `/mcp` requests require both `Authorization: Bearer …` and
-`X-MCP-Identity: …`, unless the bearer is an Authentik access token as described
-below. The bearer must contain at least 32 bytes and the identity
+In the gateway profile, every `/mcp` request requires `Authorization: Bearer …`
+containing either the shared key or an Authentik access token as described below.
+A gateway may also include a signed `X-MCP-Identity: …` token with the shared key
+to identify the user; if sent, it must be valid. Shared-key requests without it
+are accepted and treated as a single caller, `shared-key`, including for human
+approval.
+
+Configure both `INFISICAL_MCP_IDENTITY_ISSUER` and
+`INFISICAL_MCP_IDENTITY_JWKS_URL`, or neither. Without them, a server that accepts
+Authentik tokens rejects any request that includes `X-MCP-Identity`.
+
+Each accepted request logs `gateway login accepted` with `user` (`sub` or
+`shared-key`) and, when present, `program` (`act.act.sub`).
+
+The shared key must contain at least 32 bytes and the identity
 JWT must use EdDSA with a known `kid`, the configured issuer and audience, and
 valid time claims. A fresh unknown
 `kid` triggers a single-flight JWKS refresh limited to once every five seconds.

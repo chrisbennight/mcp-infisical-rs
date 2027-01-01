@@ -39,7 +39,8 @@ authenticated MCP user
 The gateway profile uses three distinct authorities.
 
 1. The user credential terminates at the gateway.
-2. The service bearer and signed identity authenticate the gateway and caller.
+2. The service bearer authenticates the gateway; an optional signed identity
+   authenticates the caller.
    An exchanged Authentik token can carry both identities in one bearer.
 3. The Universal Auth credential authenticates this server to Infisical.
 
@@ -83,7 +84,7 @@ in Infisical. Comparison uses a vetted constant-time primitive.
 The server accepts `CURRENT` and optionally `PREVIOUS`; rotation adds the new
 server value, switches the gateway, and then removes the old value.
 
-In gateway mode, the service bearer requires an EdDSA identity signed by
+In gateway mode, the service bearer can come with an EdDSA identity signed by
 the gateway. Its audience defaults to `infisical`. When
 [Authentik token exchange](http-configuration.md) is configured, the server
 also accepts an RS256 access token from Authentik. Its `sub` identifies the

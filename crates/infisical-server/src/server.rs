@@ -107,7 +107,7 @@ pub fn build_router(
             upload_ttl,
         )
     });
-    let profile = if settings.identity.is_some() {
+    let profile = if settings.identity.is_some() || settings.authentik.is_some() {
         infisical_mcp::runtime::HttpProfile::Gateway
     } else {
         infisical_mcp::runtime::HttpProfile::Standalone
@@ -389,8 +389,8 @@ mod tests {
 
     use crate::{
         auth::{
-            GatewayBearers, IdentityVerifier, IdentityVerifierSettings, IngressAuth,
-            require_mcp_authentication,
+            GatewayBearers, IdentityPrincipal, IdentityVerifier, IdentityVerifierSettings,
+            IngressAuth, require_mcp_authentication,
         },
         config::Settings,
         server::build_router,
@@ -1292,6 +1292,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn shared_key_alone_is_one_fixed_caller_with_or_without_identity_settings() {
+        let verifier = || {
+            IdentityVerifier::new(IdentityVerifierSettings {
+                jwks_url: Url::parse("http://127.0.0.1:9/jwks").unwrap(),
+                issuer: ISSUER.into(),
+                audience: AUDIENCE.into(),
+                actor: None,
+                allow_private_http: false,
+                request_timeout: Duration::from_secs(2),
+                cache_ttl: Duration::from_mins(1),
+            })
+            .unwrap()
+        };
+        for identity_settings in [Some(verifier()), None] {
+            let router = Router::new()
+                .route(
+                    "/mcp",
+                    post(|Extension(owner): Extension<ApprovalOwner>| async move { Json(owner) }),
+                )
+                .layer(middleware::from_fn_with_state(
+                    IngressAuth::new(
+                        Arc::new(GatewayBearers::new(CURRENT.into(), None).unwrap()),
+                        identity_settings,
+                        Some(verifier()),
+                        vec!["localhost".into()],
+                        vec![],
+                    ),
+                    require_mcp_authentication,
+                ));
+            let send = |identity| {
+                router
+                    .clone()
+                    .oneshot(raw_mcp_request(&json!({}), Some(CURRENT), identity))
+            };
+            let accepted = send(None).await.unwrap();
+            assert_eq!(accepted.status(), StatusCode::OK);
+            assert_eq!(
+                json_body(accepted).await,
+                json!({"issuer": "shared-key", "subject": "shared-key", "actor": "shared-key"})
+            );
+            for invalid in ["", "not-a-jwt"] {
+                let refused = send(Some(invalid)).await.unwrap();
+                assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn authentik_token_identifies_the_caller_and_the_gateway_path_still_works() {
         let rsa = RsaKeyPair::generate(KeySize::Rsa2048).unwrap();
         let der: Pkcs8V1Der = rsa.as_der().unwrap();
@@ -1330,7 +1378,15 @@ mod tests {
         let router = Router::new()
             .route(
                 "/mcp",
-                post(|Extension(owner): Extension<ApprovalOwner>| async move { Json(owner) }),
+                post(
+                    |Extension(owner): Extension<ApprovalOwner>, request: Request<Body>| async move {
+                        let program = request
+                            .extensions()
+                            .get::<IdentityPrincipal>()
+                            .and_then(|principal| principal.program.clone());
+                        Json(json!({"owner": owner, "program": program}))
+                    },
+                ),
             )
             .layer(middleware::from_fn_with_state(
                 IngressAuth::new(
@@ -1364,7 +1420,8 @@ mod tests {
         assert_eq!(accepted.status(), StatusCode::OK);
         assert_eq!(
             json_body(accepted).await,
-            json!({"issuer": "https://auth.test/", "subject": "alice", "actor": "agw"})
+            json!({"owner": {"issuer": "https://auth.test/", "subject": "alice", "actor": "agw"},
+                "program": "harness"})
         );
         for wrong in [
             json!({"iss": "https://other.test/"}),
@@ -1381,12 +1438,8 @@ mod tests {
         let identity = sign_identity(&gateway_key, AUDIENCE, now, now + 60);
         let gateway = send(Some(CURRENT), Some(&identity)).await.unwrap();
         assert_eq!(gateway.status(), StatusCode::OK);
-        assert_eq!(json_body(gateway).await["subject"], "user-123");
-        for (bearer, identity) in [
-            (None, None),
-            (Some(CURRENT), None),
-            (Some(identity.as_str()), None),
-        ] {
+        assert_eq!(json_body(gateway).await["owner"]["subject"], "user-123");
+        for (bearer, identity) in [(None, None), (Some(identity.as_str()), None)] {
             let refused = send(bearer, identity).await.unwrap();
             assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
         }
@@ -7664,7 +7717,6 @@ mod tests {
         let cases = [
             (None, Some(valid.as_str())),
             (Some("not-the-bearer"), Some(valid.as_str())),
-            (Some(CURRENT), None),
             (Some(CURRENT), Some("not-a-jwt")),
             (Some(CURRENT), Some(expired.as_str())),
             (Some(CURRENT), Some(wrong_audience.as_str())),

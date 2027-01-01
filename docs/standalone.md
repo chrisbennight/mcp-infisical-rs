@@ -147,14 +147,14 @@ the HTTP authentication profile and does not add local user roles.
 
 For the existing signed-identity integration, use
 `--http-profile gateway` (also the default HTTP profile) and configure its bearer,
-issuer, and JWKS URL. That profile still verifies both credentials on every
-request. It may be placed behind a gateway providing user policy and attribution.
+issuer, and JWKS URL. That profile verifies the bearer on every request, and the
+identity token when one is sent. It may be placed behind a gateway providing user policy and attribution.
 The upstream service sees the configured machine identity in every profile.
 
 ## Troubleshooting
 
 - A configuration error names a missing variable or invalid setting. Gateway
-  identity settings are required only for the gateway HTTP profile.
+  identity settings are optional and apply only to the gateway HTTP profile.
 - HTTP 401 means the request did not provide an accepted connection bearer.
   HTTP 403 can indicate an unlisted Host or Origin; check exact authorities.
 - A successful healthcheck with a failed resource call means the process is

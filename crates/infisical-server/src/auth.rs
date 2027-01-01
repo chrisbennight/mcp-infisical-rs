@@ -24,6 +24,8 @@ use tokio::sync::{Mutex, RwLock};
 use url::Url;
 
 pub(crate) const IDENTITY_HEADER: &str = "x-mcp-identity";
+/// The one caller name for every request that sends only the shared key.
+const SHARED_KEY_CALLER: &str = "shared-key";
 const MINIMUM_BEARER_BYTES: usize = 32;
 const MAXIMUM_JWKS_BYTES: usize = 64 * 1024;
 const CLOCK_SKEW_SECONDS: i64 = 30;
@@ -172,6 +174,9 @@ enum KeyLookup<'a> {
 #[derive(Debug, Clone, Deserialize)]
 struct ActClaim {
     sub: String,
+    /// Earlier actor. Only logged, so any shape is accepted.
+    #[serde(default)]
+    act: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -189,6 +194,8 @@ struct IdentityClaims {
 pub struct IdentityPrincipal {
     pub subject: String,
     pub actor_subject: String,
+    /// Program that made the call, when the token names one in `act.act.sub`.
+    pub program: Option<String>,
     pub groups: Vec<String>,
 }
 
@@ -323,6 +330,7 @@ impl IdentityVerifier {
 
         Ok(IdentityPrincipal {
             subject: claims.sub,
+            program: claims.act.act["sub"].as_str().map(str::to_owned),
             actor_subject: claims.act.sub,
             groups: claims.groups,
         })
@@ -504,7 +512,7 @@ struct AuthErrorBody {
 }
 
 /// # Panics
-/// Panics only if the built-in standalone identity stops satisfying identity validation.
+/// Panics only if the built-in shared-key identity stops satisfying identity validation.
 pub async fn require_mcp_authentication(
     State(auth): State<IngressAuth>,
     mut request: Request,
@@ -520,8 +528,13 @@ pub async fn require_mcp_authentication(
         return unauthorized();
     };
     let (verifier, identity) = if auth.bearers.accepts(bearer.as_bytes()) {
+        // The shared key alone is enough; an identity sent with it must be valid.
+        let identity_sent = request.headers().contains_key(IDENTITY_HEADER);
+        if identity_sent && auth.verifier.is_none() && auth.authentik.is_some() {
+            return unauthorized();
+        }
         (
-            auth.verifier.as_ref(),
+            auth.verifier.as_ref().filter(|_| identity_sent),
             single_header(request.headers(), IDENTITY_HEADER),
         )
     } else if auth.authentik.is_some() {
@@ -547,6 +560,11 @@ pub async fn require_mcp_authentication(
             }
             Err(_) => return unauthorized(),
         };
+        tracing::info!(
+            user = principal.subject,
+            program = principal.program,
+            "gateway login accepted"
+        );
         if let Ok(owner) = infisical_mcp::approval::ApprovalOwner::new(
             verifier.settings.issuer.clone(),
             principal.subject.clone(),
@@ -556,13 +574,14 @@ pub async fn require_mcp_authentication(
         }
         request.extensions_mut().insert(principal);
     } else {
+        tracing::info!(user = SHARED_KEY_CALLER, "gateway login accepted");
         request.extensions_mut().insert(
             infisical_mcp::approval::ApprovalOwner::new(
-                "standalone".into(),
-                "connection".into(),
-                "connection".into(),
+                SHARED_KEY_CALLER.into(),
+                SHARED_KEY_CALLER.into(),
+                SHARED_KEY_CALLER.into(),
             )
-            .expect("static standalone identity"),
+            .expect("static shared-key identity"),
         );
     }
     next.run(request).await
@@ -1180,6 +1199,7 @@ mod tests {
             groups: vec!["infisical-admin".into()],
             act: ActClaim {
                 sub: "mcp-gateway".into(),
+                act: serde_json::Value::Null,
             },
         }
     }

@@ -148,7 +148,8 @@ it when new human approval is wanted. Ordinary ingress credentials are required
 on every call, even with an active approval token.
 
 Gateway sessions bind the verified JWT issuer, subject, and calling actor.
-Standalone HTTP has one connection identity shared by holders of its bearer;
+Gateway callers sending only the shared key and all standalone HTTP callers share
+one identity named `shared-key`;
 approval tokens distinguish sessions but do not create individual user identities.
 Use the gateway profile when separately authenticated client ownership is needed.
 Gateways must preserve the envelope and structured result without substituting

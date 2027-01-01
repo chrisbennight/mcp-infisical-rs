@@ -117,6 +117,30 @@ fn server_fails_closed_when_infisical_credentials_are_missing() {
 }
 
 #[test]
+fn identity_issuer_and_key_address_are_both_set_or_both_absent() {
+    const ISSUER: &str = "INFISICAL_MCP_IDENTITY_ISSUER";
+    const JWKS_URL: &str = "INFISICAL_MCP_IDENTITY_JWKS_URL";
+    for (absent, missing) in [
+        (&[ISSUER][..], ISSUER),
+        (&[JWKS_URL], JWKS_URL),
+        // Startup gets past the identity settings to the next required one.
+        (&[ISSUER, JWKS_URL], "INFISICAL_API_URL"),
+    ] {
+        let mut command = configured_server_command("http://127.0.0.1:9");
+        command.env_remove("INFISICAL_API_URL");
+        for variable in absent {
+            command.env_remove(variable);
+        }
+        let output = command.output().expect("server command must start");
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(
+            String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
+            format!("configuration error: missing required environment variable {missing}\n")
+        );
+    }
+}
+
+#[test]
 fn server_rejects_a_malformed_identity_private_http_opt_in() {
     for invalid in ["", " ", " true ", "false ", "TRUE", "yes"] {
         let output = configured_server_command("http://127.0.0.1:9")

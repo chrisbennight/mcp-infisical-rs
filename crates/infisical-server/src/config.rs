@@ -166,27 +166,7 @@ impl Settings {
         let previous = optional_secret("INFISICAL_MCP_BEARER_PREVIOUS");
         let bearers = Arc::new(GatewayBearers::new(current, previous)?);
         let identity = if profile == HttpProfile::Gateway {
-            let jwks_url = parse_url(
-                "INFISICAL_MCP_IDENTITY_JWKS_URL",
-                &required("INFISICAL_MCP_IDENTITY_JWKS_URL")?,
-            )?;
-            let issuer = required("INFISICAL_MCP_IDENTITY_ISSUER")?;
-            let audience = parse_identity_audience(identity_audience_from_env()?)?;
-            let identity_allow_private_http =
-                optional_exact("INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP")?;
-            Some(IdentityVerifierSettings {
-                jwks_url,
-                issuer,
-                audience,
-                actor: None,
-                allow_private_http: parse_boolean(
-                    "INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP",
-                    identity_allow_private_http.as_deref(),
-                    false,
-                )?,
-                request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
-                cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
-            })
+            identity_from_env()?
         } else {
             None
         };
@@ -525,6 +505,30 @@ fn parse_file_origin(variable: &'static str, value: &str) -> Result<String, Sett
     // The origin serialization, not a manual rebuild: it preserves IPv6 brackets and
     // normalizes default ports.
     Ok(parsed.origin().ascii_serialization())
+}
+
+/// Read the gateway's separate identity token settings. The issuer and key address
+/// must be both present or both absent.
+fn identity_from_env() -> Result<Option<IdentityVerifierSettings>, SettingsError> {
+    const JWKS_URL: &str = "INFISICAL_MCP_IDENTITY_JWKS_URL";
+    const ISSUER: &str = "INFISICAL_MCP_IDENTITY_ISSUER";
+    const ALLOW_PRIVATE_HTTP: &str = "INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP";
+    if optional(JWKS_URL).is_none() && optional(ISSUER).is_none() {
+        return Ok(None);
+    }
+    Ok(Some(IdentityVerifierSettings {
+        jwks_url: parse_url(JWKS_URL, &required(JWKS_URL)?)?,
+        issuer: required(ISSUER)?,
+        audience: parse_identity_audience(identity_audience_from_env()?)?,
+        actor: None,
+        allow_private_http: parse_boolean(
+            ALLOW_PRIVATE_HTTP,
+            optional_exact(ALLOW_PRIVATE_HTTP)?.as_deref(),
+            false,
+        )?,
+        request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
+        cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
+    }))
 }
 
 fn authentik_from_env() -> Result<Option<IdentityVerifierSettings>, SettingsError> {

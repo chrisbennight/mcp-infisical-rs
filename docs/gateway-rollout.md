@@ -54,7 +54,7 @@ The human follows the link through Authentik; the host retries explicitly with
 the original token after approval. Do not translate this into an automatic
 mutation retry or substitute a gateway-wide approval token.
 
-Each call still requires the service bearer and signed caller identity.
+Each call still requires the service bearer; a signed caller identity is optional.
 Approval belongs to the verified issuer, subject, and calling actor. Preserve
 those identities across retries; another caller cannot borrow permission or
 close the session. Permit authenticated discovery and `approval_session` while
