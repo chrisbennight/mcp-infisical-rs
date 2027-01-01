@@ -1338,15 +1338,23 @@ the absent tools can be reached through another surface.
 The Universal Auth family uses the pinned v1 routes under
 `/api/v1/auth/universal-auth/identities/{identityId}`. Get returns non-secret
 configuration, including the public client ID and current trusted-IP metadata.
-Attach sends a complete community-compatible token and lockout configuration.
-Update changes exactly one coherent group: the mutually constrained token
-lifetime fields together, the use limit, or the complete lockout policy. This
-avoids reading mutable configuration and then writing stale mixed state.
+Attach sends token and lockout settings. Update changes lifetimes, the
+use limit, lockout policy or one list of trusted IP addresses at a time.
 
-Trusted-IP ranges remain readable but are not writable through this deployment
-because Infisical gates that mutation behind an enterprise feature. The
-unavailable `identityUniversalAuth.trustedIps.update` capability makes that
-constraint discoverable. Removing Universal Auth requires `confirm: true` and
+Universal Auth, Token Auth and Kubernetes Auth accept `accessTokenTrustedIps`
+on attachment. Universal Auth also accepts `clientSecretTrustedIps`. Each field
+takes a non-empty list of IPv4 or IPv6 addresses or CIDR networks. Omit a
+field on attachment to use Infisical's defaults. On update, use the list's
+name as the change kind and supply all desired ranges. For example,
+`{"kind":"accessTokenTrustedIps","ranges":["192.0.2.0/24","2001:db8::1"]}`
+replaces the access token list and preserves all other settings.
+
+Infisical returns extra metadata for each address. Very large lists can
+exceed the server's 2 MiB upstream response limit on both writes and reads.
+A write may have succeeded even if its response was too large. Check the
+configuration directly in Infisical before retrying.
+
+Removing Universal Auth requires `confirm: true` and
 is destructive because it revokes the method's credentials and derived tokens.
 Clearing lockouts also requires confirmation because it changes an authentication
 security control.
@@ -1367,11 +1375,8 @@ The Token Auth family uses the pinned v1 routes under
 `/api/v1/auth/token-auth`. Configuration get, attach, update, and removal use
 one exact machine-identity ID. Attach requires callers to state TTL, maximum
 TTL, and use-limit settings explicitly, including intentional zero values.
-Update changes either both lifetime fields together or the complete use limit,
-so it does not create a read-before-write race. A zero maximum TTL represents
-the upstream unlimited bound. Current trusted-IP ranges remain readable;
-mutation is enterprise-gated and advertised unavailable as
-`identityTokenAuth.trustedIps.update`.
+Update changes the two lifetime fields together, the use limit or the
+access token trusted IP list. A zero maximum TTL means unlimited.
 
 Token list and get expose only non-secret identifiers, labels, usage and
 lifetime counters, revocation state, scope, and timestamps. The pinned list
@@ -1392,22 +1397,24 @@ settings, TLS and credential-presence booleans, and current gateway/trusted-IP
 metadata, but never the stored token-reviewer JWT or CA bundle. The reviewer
 JWT is held in the zeroizing redacted secret type until it is discarded.
 
-Attach configures the community-compatible direct Kubernetes API TokenReview
-path. It requires an HTTPS API endpoint, explicit namespace and service-account
-name or glob policies, an exact token audience, and complete token lifetime and
-use-limit settings. Callers must state `*` deliberately to allow every
-namespace or service-account name. TLS verification requires a bounded PEM CA
-bundle; an optional bounded token-reviewer JWT is sent only to Infisical.
+Attach requires namespace and service-account names or patterns, an exact
+token audience, and explicit token lifetimes and use limit. Supply `*` only
+to allow every namespace or service-account name. Choose one review mode.
 
-Update applies exactly one coherent group: both lifetime fields, the use limit,
-the complete workload/audience policy, or the complete direct-reviewer
-configuration. Reviewer credential handling is explicit—preserve, replace, or
-clear—and switching to direct review clears existing paid gateway routing in
-the same request. No update reads mutable configuration before writing. Custom
-trusted IPs, gateway routing, and gateway pools are paid features advertised as
-unavailable capabilities while their existing non-secret identifiers remain
-readable. Removal requires `confirm: true`, revokes derived tokens, and is sent
-exactly once.
+- In `api` mode (the default), provide an HTTPS `kubernetesHost` and
+  `verifyTlsCertificate`. When verification is enabled, provide a PEM CA
+  bundle. A reviewer JWT is optional. Use `gatewayId` or `gatewayPoolId`
+  to route traffic through a gateway, or omit both to connect directly.
+- In `gateway` mode, provide one gateway or pool UUID. The gateway uses its
+  own service account. Infisical stores optional API settings for future use.
+
+Update changes lifetimes, the use limit, trusted IPs, workload policy or
+reviewer configuration. A `directReviewer` change configures API review
+and explicitly preserves, replaces or clears the stored token. Omit both
+gateway fields to return to direct routing. A `gatewayReviewer` change
+selects one gateway or pool and preserves stored API credentials. Other
+changes leave routing untouched. Removal requires `confirm: true` and
+revokes derived tokens.
 
 ## Secret response policy
 
@@ -1552,7 +1559,7 @@ authorization control.
 The checked-in [API coverage matrix](api-coverage.md) maps every documentation
 page in the pinned Infisical API snapshot to its owning MCP family and exact
 capability. Every non-deprecated endpoint is classified as implemented,
-edition-gated, intentionally omitted with a reason, or superseded by a newer
+deferred, intentionally omitted with a reason, or superseded by a newer
 semantic workflow. The generated CSV retains the HTTP method and route for
 endpoint-level audit.
 

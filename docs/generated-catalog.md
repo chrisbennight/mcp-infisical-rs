@@ -4,11 +4,11 @@ Generated from the executable `operation_policy` and `server_capabilities` expor
 Run `python3 scripts/catalog_summary.py --write` to regenerate;
 catalog validation checks this file for drift.
 
-Schema revision: `2026-12-31.3`. Pinned upstream: `0.160.12`.
+Schema revision: `2026-12-31.4`. Pinned upstream: `0.160.12`.
 
 This build serves **252 operations**. The separate capability ledger has
-**174 implemented** and
-**67 unavailable** entries. Ledger entries
+**179 implemented** and
+**62 unavailable** entries. Ledger entries
 describe capabilities and are not a count of callable operations.
 
 These are build facts. Check the instance's `server_capabilities` and
@@ -73,15 +73,15 @@ when the file plane is enabled. Inline errors remain inline.
 | `identityAzureAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityGcpAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityJwtAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
-| `identityKubernetesAuth` | 4 | 0 | 0 | 0 | 4 | 3 |
+| `identityKubernetesAuth` | 4 | 0 | 0 | 0 | 7 | 0 |
 | `identityLdapAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityOciAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityOidcAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityProjectAdditionalPrivileges` | 6 | 0 | 0 | 0 | 4 | 0 |
 | `identitySpiffeAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityTlsCertificateAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
-| `identityTokenAuth` | 9 | 1 | 1 | 0 | 8 | 1 |
-| `identityUniversalAuth` | 9 | 1 | 1 | 0 | 8 | 1 |
+| `identityTokenAuth` | 9 | 1 | 1 | 0 | 9 | 0 |
+| `identityUniversalAuth` | 9 | 1 | 1 | 0 | 9 | 0 |
 | `integrations` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `kms` | 15 | 3 | 3 | 0 | 10 | 1 |
 | `organizationGroupMemberships` | 2 | 0 | 0 | 0 | 1 | 2 |
@@ -122,7 +122,7 @@ when the file plane is enabled. Inline errors remain inline.
 
 ## Unavailable compiled capabilities
 
-This list preserves each exported reason. Edition-gated and deferred API routes
+This list preserves each exported reason. Deferred and omitted API routes
 are classified separately in the coverage matrix; availability here does not
 establish licensing, caller permission, or deployment readiness.
 
@@ -152,16 +152,11 @@ establish licensing, caller permission, or deployment readiness.
 | `identityAzureAuth.admin` | Azure Auth is intentionally not implemented in this server |
 | `identityGcpAuth.admin` | GCP Auth is intentionally not implemented in this server |
 | `identityJwtAuth.admin` | JWT Auth is intentionally not implemented in this server |
-| `identityKubernetesAuth.gateway.update` | Kubernetes token review through an Infisical Gateway requires a paid plan; existing gateway IDs remain visible as read-only metadata |
-| `identityKubernetesAuth.gatewayPool.update` | Kubernetes token review through a Gateway Pool requires an Enterprise plan; existing pool IDs remain visible as read-only metadata |
-| `identityKubernetesAuth.trustedIps.update` | trusted-IP mutation is an enterprise feature; current ranges remain visible as read-only metadata |
 | `identityLdapAuth.admin` | LDAP Auth is intentionally not implemented in this server |
 | `identityOciAuth.admin` | OCI Auth is intentionally not implemented in this server |
 | `identityOidcAuth.admin` | OIDC Auth is intentionally not implemented in this server |
 | `identitySpiffeAuth.admin` | SPIFFE Auth is intentionally not implemented in this server |
 | `identityTlsCertificateAuth.admin` | TLS Certificate Auth is intentionally not implemented in this server |
-| `identityTokenAuth.trustedIps.update` | trusted-IP mutation is an enterprise feature; current ranges remain visible as read-only metadata |
-| `identityUniversalAuth.trustedIps.update` | trusted-IP mutation is an enterprise feature; current ranges remain visible as read-only metadata |
 | `integrations.admin` | the pinned snapshot has no non-deprecated Machine-Identity-compatible integration administration contract |
 | `kms.postQuantum.entitlementDetection` | post-quantum algorithms remain accepted as pinned typed variants, but Infisical enforces the kmsPqc plan entitlement and exposes no identity-token entitlement probe |
 | `organizationGroupMemberships.admin` | the pinned organization group-membership writes require a user JWT and do not accept Universal Auth identity tokens |

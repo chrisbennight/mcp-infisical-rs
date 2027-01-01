@@ -6,72 +6,72 @@ Target: Infisical `0.160.12` at `0a9dd1005f9d088c88b639760da3544fafd11388`.
 
 The compact table summarizes the checked-in endpoint matrix. The [CSV matrix](../api-coverage/matrix.csv) records every pinned documentation page, HTTP operation, owning MCP family, capability, disposition, and exact decision-rule identifier. The rules ledger owns the corresponding rationale. Deprecated pages remain in the snapshot for drift accounting but do not require an active coverage rule. Declared identifier links below are checked workflow evidence, not a claim that every possible multi-step workflow is complete.
 
-| Category | Implemented | Edition-gated | Deferred | Intentionally omitted | Superseded | Deprecated | Total |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `admin` | 0 | 0 | 0 | 1 | 0 | 0 | 1 |
-| `alicloud-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `app-connections` | 5 | 0 | 0 | 171 | 232 | 0 | 408 |
-| `audit-logs` | 1 | 0 | 0 | 0 | 0 | 0 | 1 |
-| `aws-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `azure-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `certificate-authorities` | 12 | 0 | 0 | 27 | 0 | 0 | 39 |
-| `certificate-policies` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
-| `certificate-profiles` | 8 | 0 | 0 | 0 | 0 | 0 | 8 |
-| `certificate-syncs` | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| `certificate-templates` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `certificates` | 13 | 0 | 0 | 0 | 3 | 0 | 16 |
-| `code-signing` | 18 | 0 | 0 | 0 | 0 | 0 | 18 |
-| `deprecated endpoint documents` | 0 | 0 | 0 | 0 | 0 | 71 | 71 |
-| `dynamic-secrets` | 10 | 0 | 0 | 1 | 0 | 0 | 11 |
-| `environments` | 4 | 0 | 0 | 0 | 0 | 0 | 4 |
-| `events` | 0 | 0 | 0 | 1 | 0 | 0 | 1 |
-| `external-migrations` | 0 | 0 | 0 | 3 | 0 | 0 | 3 |
-| `folders` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
-| `gcp-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `groups` | 11 | 0 | 0 | 0 | 2 | 0 | 13 |
-| `identities` | 5 | 0 | 0 | 2 | 0 | 0 | 7 |
-| `identity-specific-privilege` | 6 | 0 | 0 | 0 | 6 | 0 | 12 |
-| `jwt-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `kms` | 14 | 0 | 0 | 0 | 0 | 0 | 14 |
-| `kubernetes-auth` | 4 | 0 | 0 | 1 | 0 | 0 | 5 |
-| `ldap-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `oci-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `oidc-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `organization-available-groups` | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
-| `organization-group-memberships` | 2 | 0 | 0 | 3 | 0 | 0 | 5 |
-| `organization-roles` | 5 | 0 | 0 | 0 | 1 | 0 | 6 |
-| `organizations` | 0 | 0 | 0 | 16 | 0 | 0 | 16 |
-| `pki` | 0 | 0 | 62 | 0 | 0 | 0 | 62 |
-| `pki-alerts` | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
-| `pki-collections` | 0 | 0 | 0 | 7 | 0 | 0 | 7 |
-| `pki-discovery` | 0 | 0 | 8 | 0 | 0 | 0 | 8 |
-| `pki-installations` | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
-| `project-group-memberships` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
-| `project-identities` | 0 | 0 | 0 | 0 | 5 | 0 | 5 |
-| `project-identities-membership` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
-| `project-roles` | 5 | 0 | 0 | 0 | 0 | 0 | 5 |
-| `project-templates` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `project-users` | 4 | 0 | 0 | 0 | 2 | 0 | 6 |
-| `projects` | 5 | 0 | 0 | 2 | 1 | 0 | 8 |
-| `secret-imports` | 4 | 0 | 0 | 0 | 0 | 0 | 4 |
-| `secret-rotations` | 33 | 0 | 0 | 78 | 46 | 0 | 157 |
-| `secret-scanning` | 0 | 0 | 0 | 36 | 0 | 0 | 36 |
-| `secret-syncs` | 7 | 0 | 0 | 212 | 117 | 0 | 336 |
-| `secret-tags` | 6 | 0 | 0 | 0 | 0 | 0 | 6 |
-| `secrets` | 8 | 0 | 0 | 1 | 0 | 0 | 9 |
-| `service-tokens` | 0 | 0 | 0 | 0 | 1 | 0 | 1 |
-| `shared-secrets` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `ssh` | 30 | 0 | 0 | 2 | 0 | 0 | 32 |
-| `sub-organizations` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `tls-cert-auth` | 0 | 0 | 0 | 5 | 0 | 0 | 5 |
-| `token-auth` | 9 | 0 | 0 | 0 | 0 | 0 | 9 |
-| `universal-auth` | 8 | 0 | 0 | 2 | 1 | 0 | 11 |
-| `users` | 0 | 0 | 0 | 2 | 0 | 0 | 2 |
-| **Total** | **257** | **0** | **81** | **633** | **417** | **71** | **1459** |
+| Category | Implemented | Deferred | Intentionally omitted | Superseded | Deprecated | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `admin` | 0 | 0 | 1 | 0 | 0 | 1 |
+| `alicloud-auth` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `app-connections` | 5 | 0 | 171 | 232 | 0 | 408 |
+| `audit-logs` | 1 | 0 | 0 | 0 | 0 | 1 |
+| `aws-auth` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `azure-auth` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `certificate-authorities` | 12 | 0 | 27 | 0 | 0 | 39 |
+| `certificate-policies` | 5 | 0 | 0 | 0 | 0 | 5 |
+| `certificate-profiles` | 8 | 0 | 0 | 0 | 0 | 8 |
+| `certificate-syncs` | 0 | 2 | 0 | 0 | 0 | 2 |
+| `certificate-templates` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `certificates` | 13 | 0 | 0 | 3 | 0 | 16 |
+| `code-signing` | 18 | 0 | 0 | 0 | 0 | 18 |
+| `deprecated endpoint documents` | 0 | 0 | 0 | 0 | 71 | 71 |
+| `dynamic-secrets` | 10 | 0 | 1 | 0 | 0 | 11 |
+| `environments` | 4 | 0 | 0 | 0 | 0 | 4 |
+| `events` | 0 | 0 | 1 | 0 | 0 | 1 |
+| `external-migrations` | 0 | 0 | 3 | 0 | 0 | 3 |
+| `folders` | 5 | 0 | 0 | 0 | 0 | 5 |
+| `gcp-auth` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `groups` | 11 | 0 | 0 | 2 | 0 | 13 |
+| `identities` | 5 | 0 | 2 | 0 | 0 | 7 |
+| `identity-specific-privilege` | 6 | 0 | 0 | 6 | 0 | 12 |
+| `jwt-auth` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `kms` | 14 | 0 | 0 | 0 | 0 | 14 |
+| `kubernetes-auth` | 4 | 0 | 1 | 0 | 0 | 5 |
+| `ldap-auth` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `oci-auth` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `oidc-auth` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `organization-available-groups` | 0 | 1 | 0 | 0 | 0 | 1 |
+| `organization-group-memberships` | 2 | 0 | 3 | 0 | 0 | 5 |
+| `organization-roles` | 5 | 0 | 0 | 1 | 0 | 6 |
+| `organizations` | 0 | 0 | 16 | 0 | 0 | 16 |
+| `pki` | 0 | 62 | 0 | 0 | 0 | 62 |
+| `pki-alerts` | 0 | 4 | 0 | 0 | 0 | 4 |
+| `pki-collections` | 0 | 0 | 7 | 0 | 0 | 7 |
+| `pki-discovery` | 0 | 8 | 0 | 0 | 0 | 8 |
+| `pki-installations` | 0 | 4 | 0 | 0 | 0 | 4 |
+| `project-group-memberships` | 5 | 0 | 0 | 0 | 0 | 5 |
+| `project-identities` | 0 | 0 | 0 | 5 | 0 | 5 |
+| `project-identities-membership` | 5 | 0 | 0 | 0 | 0 | 5 |
+| `project-roles` | 5 | 0 | 0 | 0 | 0 | 5 |
+| `project-templates` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `project-users` | 4 | 0 | 0 | 2 | 0 | 6 |
+| `projects` | 5 | 0 | 2 | 1 | 0 | 8 |
+| `secret-imports` | 4 | 0 | 0 | 0 | 0 | 4 |
+| `secret-rotations` | 33 | 0 | 78 | 46 | 0 | 157 |
+| `secret-scanning` | 0 | 0 | 36 | 0 | 0 | 36 |
+| `secret-syncs` | 7 | 0 | 212 | 117 | 0 | 336 |
+| `secret-tags` | 6 | 0 | 0 | 0 | 0 | 6 |
+| `secrets` | 8 | 0 | 1 | 0 | 0 | 9 |
+| `service-tokens` | 0 | 0 | 0 | 1 | 0 | 1 |
+| `shared-secrets` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `ssh` | 30 | 0 | 2 | 0 | 0 | 32 |
+| `sub-organizations` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `tls-cert-auth` | 0 | 0 | 5 | 0 | 0 | 5 |
+| `token-auth` | 9 | 0 | 0 | 0 | 0 | 9 |
+| `universal-auth` | 8 | 0 | 2 | 1 | 0 | 11 |
+| `users` | 0 | 0 | 2 | 0 | 0 | 2 |
+| **Total** | **257** | **81** | **633** | **417** | **71** | **1459** |
 
 ## Declared workflow identifier dependencies
 
-Each row validates that the named implemented consumer is linked to at least one implemented producer or discovery rule in the same declared scope. The checker fails when a source is absent, deferred, intentionally omitted, edition-gated, superseded, or scope-mismatched.
+Each row validates that the named implemented consumer is linked to at least one implemented producer or discovery rule in the same declared scope. The checker fails when a source is absent, deferred, intentionally omitted, superseded, or scope-mismatched.
 
 | Consumer rule | Identifier | Scope | Sources |
 | --- | --- | --- | --- |

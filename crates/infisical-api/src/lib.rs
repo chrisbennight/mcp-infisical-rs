@@ -111,11 +111,11 @@ pub use identities::{
 };
 pub use identity_kubernetes_auth::{
     KubernetesAuthChange, KubernetesAuthConfig, KubernetesAuthInputError, KubernetesAuthSettings,
-    KubernetesAuthTokenReviewMode, KubernetesTokenReviewerJwtChange,
-    MAX_KUBERNETES_AUTH_AUDIENCE_BYTES, MAX_KUBERNETES_AUTH_CA_CERT_BYTES,
-    MAX_KUBERNETES_AUTH_HOST_BYTES, MAX_KUBERNETES_AUTH_LIFETIME_SECONDS,
-    MAX_KUBERNETES_AUTH_POLICY_PATTERN_BYTES, MAX_KUBERNETES_AUTH_POLICY_PATTERNS,
-    MAX_KUBERNETES_AUTH_REVIEWER_JWT_BYTES,
+    KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
+    KubernetesTokenReviewerJwtChange, MAX_KUBERNETES_AUTH_AUDIENCE_BYTES,
+    MAX_KUBERNETES_AUTH_CA_CERT_BYTES, MAX_KUBERNETES_AUTH_HOST_BYTES,
+    MAX_KUBERNETES_AUTH_LIFETIME_SECONDS, MAX_KUBERNETES_AUTH_POLICY_PATTERN_BYTES,
+    MAX_KUBERNETES_AUTH_POLICY_PATTERNS, MAX_KUBERNETES_AUTH_REVIEWER_JWT_BYTES,
 };
 pub use identity_project_additional_privileges::{
     AdditionalPrivilegeChange, AdditionalPrivilegeCreation, AdditionalPrivilegeInputError,
@@ -131,9 +131,10 @@ pub use identity_token_auth::{
 };
 pub use identity_universal_auth::{
     CreatedUniversalAuthClientSecret, MAX_AUTH_LIFETIME_SECONDS,
-    MAX_CLIENT_SECRET_DESCRIPTION_BYTES, TrustedIp, UniversalAuthChange, UniversalAuthClientSecret,
-    UniversalAuthClientSecretCreation, UniversalAuthConfig, UniversalAuthInputError,
-    UniversalAuthLockoutClear, UniversalAuthLockoutPolicy, UniversalAuthSettings,
+    MAX_CLIENT_SECRET_DESCRIPTION_BYTES, TrustedIp, TrustedIpRanges, UniversalAuthChange,
+    UniversalAuthClientSecret, UniversalAuthClientSecretCreation, UniversalAuthConfig,
+    UniversalAuthInputError, UniversalAuthLockoutClear, UniversalAuthLockoutPolicy,
+    UniversalAuthSettings,
 };
 pub use kms::{
     KmsBulkImportEntry, KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData,

@@ -55,6 +55,49 @@ pub struct TrustedIp {
     pub prefix: u8,
 }
 
+/// Non-empty source address list for an authentication method.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct TrustedIpRanges(Vec<TrustedIpEntry>);
+
+// Infisical computes type and prefix itself. Only the address is writable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrustedIpEntry {
+    ip_address: String,
+}
+
+impl TrustedIpRanges {
+    /// Validate individual IPv4 or IPv6 addresses and network prefixes.
+    ///
+    /// # Errors
+    /// Returns a fixed message for an empty list or an invalid address or prefix.
+    pub fn new(addresses: Vec<String>) -> Result<Self, &'static str> {
+        if addresses.is_empty() {
+            return Err("provide at least one trusted IP address or CIDR network");
+        }
+        let mut entries = Vec::with_capacity(addresses.len());
+        for ip_address in addresses {
+            let (address, prefix) = ip_address
+                .split_once('/')
+                .map_or((ip_address.as_str(), None), |(ip, p)| (ip, Some(p)));
+            let ip = address
+                .parse::<std::net::IpAddr>()
+                .map_err(|_| "use IPv4 or IPv6 addresses with an optional CIDR prefix")?;
+            if let Some(prefix) = prefix {
+                let maximum = if ip.is_ipv4() { 32 } else { 128 };
+                if !prefix.bytes().all(|c| c.is_ascii_digit())
+                    || !prefix.parse::<u8>().is_ok_and(|n| n <= maximum)
+                {
+                    return Err("use a prefix from 0 to 32 for IPv4 or 0 to 128 for IPv6");
+                }
+            }
+            entries.push(TrustedIpEntry { ip_address });
+        }
+        Ok(Self(entries))
+    }
+}
+
 /// Non-secret Universal Auth configuration for one machine identity.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,15 +126,19 @@ pub struct UniversalAuthConfig {
     pub lockout_duration_seconds: u32,
     /// Failure-counter reset interval in seconds.
     pub lockout_counter_reset_seconds: u32,
-    /// Client-secret source ranges, readable but not mutable in the community surface.
+    /// Client-secret source ranges.
     pub client_secret_trusted_ips: Vec<TrustedIp>,
-    /// Access-token source ranges, readable but not mutable in the community surface.
+    /// Access-token source ranges.
     pub access_token_trusted_ips: Vec<TrustedIp>,
 }
 
-/// Complete community-compatible Universal Auth settings used during attachment.
+/// Complete Universal Auth settings used during attachment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UniversalAuthSettings {
+    /// Optional source ranges for client secrets.
+    pub client_secret_trusted_ips: Option<TrustedIpRanges>,
+    /// Optional source ranges for access tokens.
+    pub access_token_trusted_ips: Option<TrustedIpRanges>,
     access_token_ttl: u32,
     access_token_max_ttl: u32,
     access_token_num_uses_limit: u32,
@@ -118,6 +165,8 @@ impl UniversalAuthSettings {
     ) -> Result<Self, UniversalAuthInputError> {
         validate_lifetime(access_token_ttl, access_token_max_ttl, access_token_period)?;
         Ok(Self {
+            client_secret_trusted_ips: None,
+            access_token_trusted_ips: None,
             access_token_ttl,
             access_token_max_ttl,
             access_token_num_uses_limit,
@@ -135,6 +184,8 @@ impl UniversalAuthSettings {
 impl Default for UniversalAuthSettings {
     fn default() -> Self {
         Self {
+            client_secret_trusted_ips: None,
+            access_token_trusted_ips: None,
             access_token_ttl: 2_592_000,
             access_token_max_ttl: 2_592_000,
             access_token_num_uses_limit: 0,
@@ -191,6 +242,10 @@ impl UniversalAuthLockoutPolicy {
 /// One atomic Universal Auth configuration change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UniversalAuthChange {
+    /// Replace the source ranges for client secrets.
+    ClientSecretTrustedIps(TrustedIpRanges),
+    /// Replace the source ranges for access tokens.
+    AccessTokenTrustedIps(TrustedIpRanges),
     /// Replace the mutually constrained token lifetime fields together.
     TokenLifetime {
         /// Ordinary token lifetime in seconds.
@@ -349,6 +404,10 @@ struct UniversalAuthResponse {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AttachUniversalAuthRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_secret_trusted_ips: Option<TrustedIpRanges>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access_token_trusted_ips: Option<TrustedIpRanges>,
     #[serde(skip_serializing)]
     identity_id: IdentityId,
     #[serde(rename = "accessTokenTTL")]
@@ -367,6 +426,8 @@ impl AttachUniversalAuthRequest {
     fn new(identity_id: &IdentityId, settings: &UniversalAuthSettings) -> Self {
         Self {
             identity_id: identity_id.clone(),
+            client_secret_trusted_ips: settings.client_secret_trusted_ips.clone(),
+            access_token_trusted_ips: settings.access_token_trusted_ips.clone(),
             access_token_ttl: settings.access_token_ttl,
             access_token_max_ttl: settings.access_token_max_ttl,
             access_token_num_uses_limit: settings.access_token_num_uses_limit,
@@ -382,6 +443,10 @@ impl AttachUniversalAuthRequest {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct UpdateUniversalAuthRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_secret_trusted_ips: Option<TrustedIpRanges>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access_token_trusted_ips: Option<TrustedIpRanges>,
     #[serde(skip_serializing)]
     identity_id: IdentityId,
     #[serde(rename = "accessTokenTTL", skip_serializing_if = "Option::is_none")]
@@ -406,6 +471,8 @@ impl UpdateUniversalAuthRequest {
     fn change(identity_id: &IdentityId, change: UniversalAuthChange) -> Self {
         let mut request = Self {
             identity_id: identity_id.clone(),
+            client_secret_trusted_ips: None,
+            access_token_trusted_ips: None,
             access_token_ttl: None,
             access_token_max_ttl: None,
             access_token_num_uses_limit: None,
@@ -416,6 +483,12 @@ impl UpdateUniversalAuthRequest {
             lockout_counter_reset_seconds: None,
         };
         match change {
+            UniversalAuthChange::ClientSecretTrustedIps(ips) => {
+                request.client_secret_trusted_ips = Some(ips);
+            }
+            UniversalAuthChange::AccessTokenTrustedIps(ips) => {
+                request.access_token_trusted_ips = Some(ips);
+            }
             UniversalAuthChange::TokenLifetime {
                 access_token_ttl,
                 access_token_max_ttl,
@@ -693,10 +766,7 @@ impl InfisicalClient {
         Ok(response.identity_universal_auth)
     }
 
-    /// Attach one complete community-compatible Universal Auth configuration.
-    ///
-    /// Trusted-IP fields are intentionally omitted so Infisical applies its
-    /// defaults without implying that enterprise-only mutation is available.
+    /// Attach Universal Auth. Omitted trusted IP ranges use Infisical's defaults.
     ///
     /// # Errors
     ///

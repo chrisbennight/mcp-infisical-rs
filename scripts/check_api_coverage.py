@@ -41,7 +41,6 @@ CAPABILITY_COMMAND = (
 ACTIVE_STATUSES = frozenset(
     {
         "deferred",
-        "edition_gated",
         "implemented",
         "intentionally_omitted",
         "superseded",
@@ -49,7 +48,6 @@ ACTIVE_STATUSES = frozenset(
 )
 SUMMARY_STATUSES = (
     "implemented",
-    "edition_gated",
     "deferred",
     "intentionally_omitted",
     "superseded",
@@ -607,7 +605,7 @@ def validate_rules(
             )
         if (
             rule["status"]
-            in {"deferred", "edition_gated", "intentionally_omitted"}
+            in {"deferred", "intentionally_omitted"}
             and capabilities[rule["capability"]]
         ):
             raise CoverageError(
@@ -921,9 +919,9 @@ def render_summary(
         "Declared identifier links below are checked workflow evidence, not a "
         "claim that every possible multi-step workflow is complete.",
         "",
-        "| Category | Implemented | Edition-gated | Deferred | "
+        "| Category | Implemented | Deferred | "
         "Intentionally omitted | Superseded | Deprecated | Total |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     totals: Counter[str] = Counter()
     for category in sorted(by_category):
@@ -932,14 +930,14 @@ def render_summary(
         values = [counts[status] for status in SUMMARY_STATUSES]
         lines.append(
             f"| `{category}` | {values[0]} | {values[1]} | {values[2]} | "
-            f"{values[3]} | {values[4]} | {values[5]} | {sum(values)} |"
+            f"{values[3]} | {values[4]} | {sum(values)} |"
         )
     total_values = [totals[status] for status in SUMMARY_STATUSES]
     lines.extend(
         [
             f"| **Total** | **{total_values[0]}** | **{total_values[1]}** | "
             f"**{total_values[2]}** | **{total_values[3]}** | "
-            f"**{total_values[4]}** | **{total_values[5]}** | "
+            f"**{total_values[4]}** | "
             f"**{sum(total_values)}** |",
             "",
             "## Declared workflow identifier dependencies",
@@ -947,7 +945,7 @@ def render_summary(
             "Each row validates that the named implemented consumer is linked "
             "to at least one implemented producer or discovery rule in the same "
             "declared scope. The checker fails when a source is absent, deferred, "
-            "intentionally omitted, edition-gated, superseded, or scope-mismatched.",
+            "intentionally omitted, superseded, or scope-mismatched.",
             "",
             "| Consumer rule | Identifier | Scope | Sources |",
             "| --- | --- | --- | --- |",

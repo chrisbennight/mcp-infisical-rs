@@ -471,37 +471,34 @@ outcome and tells the caller to reconcile state before retrying. User-specific
 additional privileges are capability-gated because their pinned route requires
 a user JWT.
 
-Universal Auth administration is a separate typed boundary. Configuration
-reads expose public and policy metadata, while enterprise-only trusted-IP writes
-are capability-gated. Attach supplies complete community settings; updates
-replace one coherent lifetime, use-limit, or lockout group and therefore need no
-racy read-before-write. Client-secret reads expose sanitized metadata only.
+All three authentication methods accept access token IP ranges. Universal
+Auth also accepts a separate client secret IP list. The client validates the
+addresses and prefix lengths and sends each range as an `ipAddress` object.
+A change to one list leaves other fields untouched.
+
+Universal Auth updates replace token lifetimes, the use limit, lockout
+settings or a trusted IP list in a single request. Client-secret reads expose sanitized metadata only.
 Creation temporarily owns the one-time secret in a zeroizing, non-cloneable,
 redacted type and serializes it only in that tool's declared sensitive output.
 Removal, credential revocation, and lockout clearing require explicit
 confirmation after target validation and each mutation is attempted once.
 
 Token Auth administration follows the same typed boundary on its pinned v1
-routes. Configuration reads expose policy metadata, while enterprise trusted-IP
-writes remain capability-gated. Attach requires complete explicit lifetime and
-use-limit settings, and updates replace one coherent lifetime pair or use limit.
+routes. Attach requires explicit lifetime and use-limit settings. Updates
+replace one lifetime pair, use limit or trusted IP list.
 Token list and get are value-free. Creation temporarily owns the generated
 bearer in the zeroizing secret type and serializes it only through its declared
 one-time output. Token names are bounded non-secret metadata. Authentication
 method removal and exact-token revocation require confirmation and are never
 replayed.
 
-Kubernetes Auth administration uses the pinned v1 identity route family and
-exposes only direct Kubernetes API TokenReview configuration on the community
-deployment. Attach requires HTTPS, explicit namespace/service-account policies,
-an exact audience, and complete token limits. Updates replace one coherent
-lifetime, use-limit, workload-policy, or direct-reviewer group. A direct-reviewer
-change explicitly preserves, replaces, or clears the redacting reviewer JWT and
-atomically clears any existing paid gateway selection. Configuration reads
-consume Infisical's decrypted reviewer JWT into a non-serializable zeroizing
-type, reduce it to a presence boolean, and discard it; the CA bundle is likewise
-reported only as configured or absent. Paid trusted-IP, gateway, and gateway-pool
-writes are capability-gated. Confirmed removal is attempted once.
+Kubernetes Auth can use a gateway service account for token review or call
+an HTTPS Kubernetes endpoint directly or through a gateway. API review
+requires explicit TLS settings. A route change sends both selectors
+together, clearing the unused gateway or pool. The client omits both
+selectors for unrelated changes. Responses expose only whether a reviewer
+JWT or CA bundle is configured. Removal requires confirmation and is
+attempted once.
 
 All other machine-identity provider and federated authentication families are
 closed at the MCP boundary and capability-marked unavailable: AWS IAM, GCP,
