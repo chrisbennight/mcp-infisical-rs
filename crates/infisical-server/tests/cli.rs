@@ -114,6 +114,24 @@ fn server_fails_closed_when_infisical_credentials_are_missing() {
 }
 
 #[test]
+fn server_rejects_a_malformed_identity_private_http_opt_in() {
+    for invalid in ["", " ", " true ", "false ", "TRUE", "yes"] {
+        let output = configured_server_command("http://127.0.0.1:9")
+            .env("INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP", invalid)
+            .output()
+            .expect("server command must start");
+
+        assert_eq!(output.status.code(), Some(2), "{invalid:?}");
+        assert!(output.stdout.is_empty(), "{invalid:?}");
+        assert_eq!(
+            String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
+            "configuration error: invalid value for INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP: expected true or false\n",
+            "{invalid:?}"
+        );
+    }
+}
+
+#[test]
 fn server_rejects_a_set_but_unusable_identity_audience() {
     for invalid in ["", " ", " infisical_parents", "infisical parents"] {
         let output = configured_server_command("http://127.0.0.1:9")

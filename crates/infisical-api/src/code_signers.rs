@@ -469,7 +469,7 @@ impl CodeSigningClientMetadata {
             value.is_some_and(|value| {
                 value.is_empty()
                     || value.trim() != value
-                    || value.len() > *max
+                    || crate::resources::text_length(value) > *max
                     || value.chars().any(char::is_control)
             })
         }) || fields.iter().all(|(value, _)| value.is_none())
@@ -896,7 +896,7 @@ signer_mutation!(
 fn validate_description(value: Option<&str>) -> Result<(), CodeSignerInputError> {
     if value.is_some_and(|value| {
         value.trim() != value
-            || value.len() > MAX_SIGNER_DESCRIPTION_BYTES
+            || crate::resources::text_length(value) > MAX_SIGNER_DESCRIPTION_BYTES
             || value.chars().any(char::is_control)
     }) {
         return Err(CodeSignerInputError::InvalidDescription);

@@ -569,7 +569,7 @@
    },
    "id": "certificate-policy-create-implemented",
    "mcpFamily": "certificatePolicies",
-   "reason": "Confirmed policy creation validates the typed rule contract and Certificate Manager project scope before mutation.",
+   "reason": "Policy creation validates the typed rule contract and Certificate Manager project scope before mutation.",
    "status": "implemented"
   },
   {
@@ -579,7 +579,7 @@
    },
    "id": "certificate-policy-update-implemented",
    "mcpFamily": "certificatePolicies",
-   "reason": "Confirmed policy update validates a non-empty typed change and exact project ownership before one mutation.",
+   "reason": "Policy update validates a non-empty typed change and exact project ownership before one mutation.",
    "status": "implemented"
   },
   {
@@ -589,7 +589,7 @@
    },
    "id": "certificate-policy-delete-implemented",
    "mcpFamily": "certificatePolicies",
-   "reason": "Confirmed policy deletion proves exact project ownership before one mutation.",
+   "reason": "Policy deletion proves exact project ownership before one mutation.",
    "status": "implemented"
   },
   {
@@ -1106,7 +1106,7 @@
    },
    "id": "certificate-request-result-implemented",
    "mcpFamily": "certificateRequests",
-   "reason": "Confirmed exact result retrieval follows a project inventory preflight and sends an optional private key through the governed reveal boundary.",
+   "reason": "Exact result retrieval follows a project inventory preflight and sends an optional private key through the governed reveal boundary.",
    "status": "implemented"
   },
   {
@@ -1116,7 +1116,7 @@
    },
    "id": "certificate-request-cancellation-implemented",
    "mcpFamily": "certificateRequests",
-   "reason": "Confirmed cancellation preflights project ownership and pending state before one bodyless mutation.",
+   "reason": "Cancellation preflights project ownership and pending state before one bodyless mutation.",
    "status": "implemented"
   },
   {
@@ -1126,7 +1126,7 @@
    },
    "id": "certificate-issuance-implemented",
    "mcpFamily": "certificates",
-   "reason": "Confirmed profile-based issuance returns a validated immediate certificate or a typed pending request reference, with generated private keys using the governed transfer boundary.",
+   "reason": "Profile-based issuance returns a validated immediate certificate or a typed pending request reference, with generated private keys using the governed transfer boundary.",
    "status": "implemented"
   },
   {

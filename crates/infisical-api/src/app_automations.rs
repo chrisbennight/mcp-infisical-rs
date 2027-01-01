@@ -2076,7 +2076,7 @@ fn validate_optional_uuid(value: Option<&str>) -> Result<(), ResourceError> {
 
 fn validate_text(value: &str, max_bytes: usize, allow_empty: bool) -> Result<(), ResourceError> {
     if (allow_empty || !value.is_empty())
-        && value.len() <= max_bytes
+        && crate::resources::text_length(value) <= max_bytes
         && value.trim() == value
         && !value.chars().any(char::is_control)
     {
@@ -2112,7 +2112,7 @@ fn validate_automation_name(value: &str) -> Result<(), AppAutomationInputError> 
 
 fn validate_input_description(value: Option<&str>) -> Result<(), AppAutomationInputError> {
     if value.is_none_or(|value| {
-        value.len() <= MAX_DESCRIPTION_BYTES
+        crate::resources::text_length(value) <= MAX_DESCRIPTION_BYTES
             && value.trim() == value
             && !value.chars().any(char::is_control)
     }) {

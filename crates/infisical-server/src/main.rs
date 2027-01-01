@@ -139,7 +139,7 @@ fn main() -> ExitCode {
     match result {
         Ok(exit_code) => exit_code,
         Err(error) => {
-            tracing::error!(error = %error, "server terminated");
+            tracing::error!(error = %format!("{error:#}"), "server terminated");
             ExitCode::FAILURE
         }
     }

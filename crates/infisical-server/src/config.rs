@@ -531,6 +531,7 @@ fn authentik_from_env() -> Result<Option<IdentityVerifierSettings>, SettingsErro
                 issuer,
                 audience,
                 actor: Some(actor),
+                allow_private_http: false,
                 request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
                 cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
             }))

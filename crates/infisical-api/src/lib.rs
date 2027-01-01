@@ -66,6 +66,7 @@ pub use client::{
     ApiErrorKind, ApiFailure, CapabilityAvailability, ClientConfigError, ClientError,
     ClientSettings, InfisicalClient, MAXIMUM_RESPONSE_BYTES, MutationOperation,
     ObservableReadBodyOperation, ObservableReadOperation, ReadOperation, TransportErrorKind,
+    error_chain,
 };
 pub use code_signer_governance::{
     CodeSignerApprovalGrant, CodeSignerApprovalGrantStatus, CodeSignerApprovalPolicy,

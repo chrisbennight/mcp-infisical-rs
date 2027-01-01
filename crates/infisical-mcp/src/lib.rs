@@ -39,7 +39,7 @@ pub const MCP_ENDPOINT: &str = "/mcp";
 pub const MCP_PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// Security guidance returned to every MCP client during initialization.
-pub const MCP_INSTRUCTIONS: &str = "Manage Infisical through typed, bounded operations. Call operations_list with includeInputSchema true to find an operation and its arguments in one reply, or use operations_describe for its full contract. Pass operation_id and arguments to its tier's executor. infisical_read runs repeatable reads; infisical_readAudited runs reads Infisical records as access events; infisical_write applies changes this server does not classify as destructive; infisical_destroy applies the ones it does. Everything except infisical_read is sent exactly once and never replayed, so a failure is not retried for you. Collections are bounded and paginated, and every input is validated before the first upstream call. Secret values appear only from secrets.reveal, the one-time outputs of identityUniversalAuth.clientSecrets.create, identityTokenAuth.tokens.create, dynamicSecretLeases.create, sshCertificates.issue, certificates.issue with an Infisical-managed key, and certificates.renew, and the secretRotations.sql.generatedCredentials.get, kms.decrypt, kms.keys.privateKey.reveal, kms.keys.privateKeys.bulkReveal, certificates.bundle.reveal, certificates.privateKey.reveal, certificateProfiles.latestActiveBundle.reveal, certificateProfiles.acmeEabSecret.reveal, and certificateRequests.result.reveal operations; mutations never echo submitted secret values. When this deployment configures the reveal transfer plane, those operations return an opaque secretFile reference delivered out-of-band instead of the value, and an inline value requires the operation's delivery argument set to inlineValue. On such a deployment secrets.create and secrets.update also accept a secretValueFile reference to a value uploaded out-of-band, and certificates.import accepts certificateFile plus optional privateKeyFile and certificateChainFile uploads; every executor accepts resultDelivery set to file to receive any operation's whole structured result as an out-of-context resultFile reference instead of inline content.";
+pub const MCP_INSTRUCTIONS: &str = "Manage Infisical through typed, bounded operations. Call operations_list with includeInputSchema true to find an operation and its arguments in one reply, or use operations_describe for its full contract. Pass operation_id and arguments to its tier's executor. infisical_read runs repeatable reads; infisical_readAudited runs reads Infisical records as access events; infisical_write applies changes this server does not classify as destructive; infisical_destroy applies the ones it does. Everything except infisical_read is sent exactly once and never replayed, so a failure is not retried for you. Collections are bounded and paginated, and every input is validated before the first upstream call. Secret values appear only from secrets.reveal, secretImports.values.read, the one-time outputs of identityUniversalAuth.clientSecrets.create, identityTokenAuth.tokens.create, dynamicSecretLeases.create, sshCertificates.issue, certificates.issue with an Infisical-managed key, and certificates.renew, and the secretRotations.sql.generatedCredentials.get, kms.decrypt, kms.keys.privateKey.reveal, kms.keys.privateKeys.bulkReveal, certificates.bundle.reveal, certificates.privateKey.reveal, certificateProfiles.latestActiveBundle.reveal, certificateProfiles.acmeEabSecret.reveal, and certificateRequests.result.reveal operations; mutations never echo submitted secret values. When this deployment configures the reveal transfer plane, those operations return an opaque secretFile reference delivered out-of-band instead of the value, and an inline value requires the operation's delivery argument set to inlineValue. On such a deployment secrets.create and secrets.update also accept a secretValueFile reference to a value uploaded out-of-band, and certificates.import accepts certificateFile plus optional privateKeyFile and certificateChainFile uploads; every executor accepts resultDelivery set to file to receive any operation's whole structured result as an out-of-context resultFile reference instead of inline content.";
 
 /// Typed MCP surface backed by a dedicated Infisical Machine Identity.
 #[derive(Clone)]
@@ -1253,12 +1253,12 @@ mod tests {
                 (
                     "identityProjectAdditionalPrivileges.create",
                     "Create identity project additional privilege",
-                    "Create one permanent or scheduled temporary project permission grant for one exact machine identity, acknowledging any inverted deny rules.",
+                    "Create one permanent or scheduled temporary project permission grant for one exact machine identity.",
                 ),
                 (
                     "identityProjectAdditionalPrivileges.update",
                     "Update identity project additional privilege",
-                    "Replace one additional privilege's slug and lifetime, optionally replacing every permission after explicit acknowledgement.",
+                    "Replace one additional privilege's slug and lifetime, optionally replacing every permission.",
                 ),
                 (
                     "identityProjectAdditionalPrivileges.delete",
@@ -1499,12 +1499,12 @@ mod tests {
                 (
                     "secretSyncs.github.create",
                     "Create GitHub secret sync",
-                    "Create one typed GitHub secret sync after explicit acknowledgement that its initial run overwrites destination keys.",
+                    "Create one typed GitHub secret sync. Its initial run overwrites destination keys.",
                 ),
                 (
                     "secretSyncs.github.update",
                     "Update GitHub secret sync",
-                    "Update one exact GitHub secret sync after an audited project-scope preflight and explicit overwrite acknowledgement.",
+                    "Update one exact GitHub secret sync after an audited project-scope preflight.",
                 ),
                 (
                     "secretSyncs.github.delete",
@@ -1640,7 +1640,7 @@ mod tests {
                 (
                     "kms.keys.bulkImport",
                     "Bulk import KMS keys",
-                    "Import one to one hundred uniquely named typed private keys, capped at 512 KiB of aggregate decoded material, after project validation.",
+                    "Import one to one hundred uniquely named typed private keys after project validation.",
                 ),
                 (
                     "kms.keys.privateKeys.bulkReveal",

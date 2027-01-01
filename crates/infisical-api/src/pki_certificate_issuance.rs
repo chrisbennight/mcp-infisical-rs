@@ -217,10 +217,10 @@ impl CertificateIssuanceMetadata {
         let key = key.into();
         let value = value.into();
         if key.is_empty()
-            || key.len() > MAX_METADATA_KEY_BYTES
+            || crate::resources::text_length(&key) > MAX_METADATA_KEY_BYTES
             || key.trim() != key
             || key.chars().any(char::is_control)
-            || value.len() > MAX_METADATA_VALUE_BYTES
+            || crate::resources::text_length(&value) > MAX_METADATA_VALUE_BYTES
             || value.trim() != value
             || value.chars().any(char::is_control)
         {

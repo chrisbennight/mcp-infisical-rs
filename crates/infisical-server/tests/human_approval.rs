@@ -77,6 +77,7 @@ async fn gateway_tokens_are_bound_to_verified_subject_and_calling_actor() {
         audience: "infisical".into(),
         actor: None,
         request_timeout: Duration::from_secs(2),
+        allow_private_http: false,
         cache_ttl: Duration::from_secs(60),
     });
     f.router = build_router(&f.settings, &f.cancellation).unwrap();

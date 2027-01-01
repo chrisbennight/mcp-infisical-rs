@@ -200,10 +200,7 @@ async fn receive_upload(
         .get(TRANSFER_CREDENTIAL_HEADER)
         .and_then(|value| value.to_str().ok())
     else {
-        return refusal(
-            StatusCode::FORBIDDEN,
-            FileError::BadCredential.public_code(),
-        );
+        return refusal(StatusCode::FORBIDDEN, &FileError::BadCredential);
     };
     // Claimed before any body byte is read: the credential is this route's only
     // authority, so an unauthenticated peer costs nothing past this check, and a
@@ -213,8 +210,8 @@ async fn receive_upload(
     let mut claim = match plane.claim_upload(&id, credential) {
         Ok(claim) => claim,
         Err(error) => {
-            tracing::warn!(code = error.code(), "refused a secret upload");
-            return refusal(StatusCode::FORBIDDEN, error.public_code());
+            tracing::warn!(code = error.code(), %error, "refused a secret upload");
+            return refusal(StatusCode::FORBIDDEN, &error);
         }
     };
 
@@ -224,7 +221,14 @@ async fn receive_upload(
             Ok(frame) => frame,
             Err(error) => {
                 tracing::warn!(%error, "a secret upload broke off");
-                return refusal(StatusCode::BAD_REQUEST, "infisical_file_transfer_failed");
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({
+                        "error": "infisical_file_transfer_failed",
+                        "reason": error.to_string(),
+                    })),
+                )
+                    .into_response();
             }
         };
         if let Err(error) = claim.push(&frame) {
@@ -244,7 +248,7 @@ fn upload_refusal(error: &FileError) -> Response {
         FileError::ByteCapacity => StatusCode::INSUFFICIENT_STORAGE,
         _ => StatusCode::FORBIDDEN,
     };
-    refusal(status, error.public_code())
+    refusal(status, error)
 }
 
 async fn serve_download(
@@ -257,19 +261,13 @@ async fn serve_download(
     // reaching `serve` would consume the one-time envelope while delivering nothing, so
     // only a true GET may redeem a download.
     if method != axum::http::Method::GET {
-        return refusal(
-            StatusCode::METHOD_NOT_ALLOWED,
-            FileError::BadCredential.public_code(),
-        );
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
     let Some(credential) = headers
         .get(TRANSFER_CREDENTIAL_HEADER)
         .and_then(|value| value.to_str().ok())
     else {
-        return refusal(
-            StatusCode::FORBIDDEN,
-            FileError::BadCredential.public_code(),
-        );
+        return refusal(StatusCode::FORBIDDEN, &FileError::BadCredential);
     };
     match plane.serve(&id, credential) {
         // `no-store` because the body is a secret authorized by a request header: a
@@ -288,14 +286,26 @@ async fn serve_download(
         Err(error) => {
             // The operator's log keeps the precise reason; the caller gets the bounded
             // one, so a refusal is never an oracle for which identifiers are real.
-            tracing::warn!(code = error.code(), "refused a secret download");
-            refusal(StatusCode::FORBIDDEN, error.public_code())
+            tracing::warn!(code = error.code(), %error, "refused a secret download");
+            refusal(StatusCode::FORBIDDEN, &error)
         }
     }
 }
 
-fn refusal(status: StatusCode, code: &str) -> Response {
-    (status, Json(serde_json::json!({ "error": code }))).into_response()
+fn refusal(status: StatusCode, error: &FileError) -> Response {
+    let reason = match error {
+        // The log says which; an unauthenticated peer must not learn which
+        // references exist.
+        FileError::UnknownReference | FileError::BadCredential => {
+            "the reference is unknown, used or expired, or its credential is wrong".to_owned()
+        }
+        error => error.to_string(),
+    };
+    (
+        status,
+        Json(serde_json::json!({ "error": error.public_code(), "reason": reason })),
+    )
+        .into_response()
 }
 
 /// How often expired envelopes are reclaimed between requests.
@@ -580,6 +590,7 @@ mod tests {
                 audience: audience.into(),
                 actor: None,
                 request_timeout: Duration::from_secs(2),
+                allow_private_http: false,
                 cache_ttl: Duration::from_mins(1),
             }),
             authentik: None,
@@ -1305,6 +1316,7 @@ mod tests {
                 audience: AUDIENCE.into(),
                 actor: actor.map(str::to_owned),
                 request_timeout: Duration::from_secs(2),
+                allow_private_http: false,
                 cache_ttl: Duration::from_mins(1),
             })
             .unwrap()

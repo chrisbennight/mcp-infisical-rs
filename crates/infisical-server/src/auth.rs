@@ -10,7 +10,9 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use infisical_api::SecretValue;
+use infisical_api::{
+    PrivateHttpResolver, ResolutionPolicy, SecretValue, SystemResolver, url_resolution_policy,
+};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
     jwk::{AlgorithmParameters, EllipticCurve, Jwk, JwkSet, KeyAlgorithm, PublicKeyUse},
@@ -39,15 +41,11 @@ impl GatewayBearers {
     ///
     /// # Errors
     ///
-    /// Returns an error when either value is too short or the rotation values
-    /// are identical.
+    /// Returns an error when either value is too short or contains whitespace.
     pub fn new(current: String, previous: Option<String>) -> Result<Self, BearerConfigError> {
         validate_bearer("INFISICAL_MCP_BEARER_CURRENT", &current)?;
         if let Some(previous) = previous.as_deref() {
             validate_bearer("INFISICAL_MCP_BEARER_PREVIOUS", previous)?;
-            if constant_time_equal(current.as_bytes(), previous.as_bytes()).into() {
-                return Err(BearerConfigError::DuplicateRotationValues);
-            }
         }
 
         Ok(Self {
@@ -79,8 +77,6 @@ impl std::fmt::Debug for GatewayBearers {
 pub enum BearerConfigError {
     #[error("{variable} must contain at least 32 bytes")]
     TooShort { variable: &'static str },
-    #[error("current and previous MCP bearer values must differ")]
-    DuplicateRotationValues,
     #[error("{variable} must not contain whitespace")]
     ContainsWhitespace { variable: &'static str },
 }
@@ -114,6 +110,7 @@ pub struct IdentityVerifierSettings {
     /// When set, tokens are Authentik access tokens: signed with RS256, and
     /// naming this gateway as their outermost `act.sub`.
     pub actor: Option<String>,
+    pub allow_private_http: bool,
     pub request_timeout: Duration,
     pub cache_ttl: Duration,
 }
@@ -186,6 +183,10 @@ pub struct IdentityPrincipal {
 
 #[derive(Debug, Error)]
 pub enum IdentityVerifierError {
+    #[error(
+        "identity JWKS URL must be HTTPS, loopback HTTP, or explicitly allowed private HTTP without userinfo, query, or fragment"
+    )]
+    UnsafeJwksUrl,
     #[error("identity verifier issuer must be non-empty")]
     EmptyIssuer,
     #[error("identity verifier audience must be non-empty")]
@@ -213,19 +214,36 @@ impl IdentityVerifier {
     ///
     /// # Errors
     ///
-    /// Returns an error for empty validation constraints or an HTTP client
-    /// construction failure.
+    /// Returns an error for an unsafe JWKS URL, empty validation constraints, or
+    /// an HTTP client construction failure.
     pub fn new(settings: IdentityVerifierSettings) -> Result<Self, IdentityVerifierError> {
+        Self::new_with_system_resolver(settings, SystemResolver)
+    }
+
+    fn new_with_system_resolver<R>(
+        settings: IdentityVerifierSettings,
+        system_resolver: R,
+    ) -> Result<Self, IdentityVerifierError>
+    where
+        R: reqwest::dns::Resolve + 'static,
+    {
+        let resolution_policy = validate_jwks_url(&settings.jwks_url, settings.allow_private_http)?;
         if settings.issuer.is_empty() {
             return Err(IdentityVerifierError::EmptyIssuer);
         }
         if settings.audience.is_empty() {
             return Err(IdentityVerifierError::EmptyAudience);
         }
-        let client = reqwest::Client::builder()
+        let mut client_builder = reqwest::Client::builder()
             .timeout(settings.request_timeout)
             .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
+            .no_proxy();
+        if resolution_policy == ResolutionPolicy::PrivateOnly {
+            // Revalidate every connection and hand the connector only the
+            // accepted addresses so DNS rebinding cannot redirect the fetch.
+            client_builder = client_builder.dns_resolver(PrivateHttpResolver::new(system_resolver));
+        }
+        let client = client_builder
             .build()
             .map_err(IdentityVerifierError::Client)?;
 
@@ -315,9 +333,6 @@ impl IdentityVerifier {
         if let Some(deadline) = *retry_at {
             let remaining = deadline.saturating_duration_since(now);
             if !remaining.is_zero() {
-                if let Some(key) = self.last_good_key(key_id).await {
-                    return Ok(key);
-                }
                 return Err(IdentityVerifierError::KeyRefreshCooldown {
                     retry_after_seconds: remaining.as_secs()
                         + u64::from(remaining.subsec_nanos() != 0),
@@ -346,11 +361,6 @@ impl IdentityVerifier {
             Ok(set) => set,
             Err(error) => {
                 *retry_at = Some(Instant::now() + FAILED_KEY_REFRESH_COOLDOWN);
-                // An unreachable issuer does not invalidate the keys it published.
-                if let Some(key) = self.last_good_key(key_id).await {
-                    tracing::warn!(%error, "identity key refresh failed; using the last good key");
-                    return Ok(key);
-                }
                 return Err(error);
             }
         };
@@ -366,14 +376,10 @@ impl IdentityVerifier {
         key.ok_or_else(|| unknown_key(key_id))
     }
 
-    async fn last_good_key(&self, key_id: &str) -> Option<Jwk> {
-        let cache = self.cache.read().await;
-        cache.set.as_ref()?.find(key_id).cloned()
-    }
-
     async fn fetch_jwks(&self) -> Result<JwkSet, IdentityVerifierError> {
-        let unavailable =
-            |error: reqwest::Error| IdentityVerifierError::KeyUnavailable(error.to_string());
+        let unavailable = |error: reqwest::Error| {
+            IdentityVerifierError::KeyUnavailable(infisical_api::error_chain(&error))
+        };
         let body = self
             .client
             .get(self.settings.jwks_url.clone())
@@ -392,6 +398,13 @@ impl IdentityVerifier {
 
 fn unknown_key(key_id: &str) -> IdentityVerifierError {
     IdentityVerifierError::KeyUnavailable(format!("the key set has no key {key_id:?}"))
+}
+
+fn validate_jwks_url(
+    url: &Url,
+    allow_private_http: bool,
+) -> Result<ResolutionPolicy, IdentityVerifierError> {
+    url_resolution_policy(url, allow_private_http).ok_or(IdentityVerifierError::UnsafeJwksUrl)
 }
 
 fn validate_jwk(jwk: &Jwk) -> Result<(), IdentityVerifierError> {
@@ -588,6 +601,7 @@ fn auth_error(status: StatusCode, code: &'static str, reason: &str) -> Response 
 #[cfg(test)]
 mod tests {
     use std::{
+        net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
         sync::{
             Arc,
             atomic::{AtomicUsize, Ordering},
@@ -598,11 +612,18 @@ mod tests {
     use super::{
         BearerConfigError, GatewayBearers, IdentityVerifier, IdentityVerifierError,
         IdentityVerifierSettings, KeyCache, KeyLookup, UNKNOWN_KEY_REFRESH_COOLDOWN, allowed_host,
-        allowed_origin, bearer_token, constant_time_equal, validate_jwk,
+        allowed_origin, bearer_token, constant_time_equal, validate_jwk, validate_jwks_url,
     };
-    use axum::http::{HeaderMap, HeaderValue, header};
+    use axum::{
+        Json, Router,
+        http::{HeaderMap, HeaderValue, header},
+        routing::get,
+    };
+    use infisical_api::ResolutionPolicy;
     use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, Jwk, JwkSet, KeyAlgorithm};
+    use reqwest::dns::{Addrs, Name, Resolve, Resolving};
     use serde_json::json;
+    use tokio::sync::oneshot;
     use url::Url;
     use wiremock::MockServer;
 
@@ -629,11 +650,6 @@ mod tests {
             }
         );
         assert_eq!(
-            GatewayBearers::new(CURRENT.into(), Some(CURRENT.into()))
-                .expect_err("duplicate rotation values must fail"),
-            BearerConfigError::DuplicateRotationValues
-        );
-        assert_eq!(
             GatewayBearers::new(format!("{CURRENT} "), None)
                 .expect_err("unusable whitespace-bearing value must fail"),
             BearerConfigError::ContainsWhitespace {
@@ -658,6 +674,166 @@ mod tests {
         assert!(bool::from(constant_time_equal(b"same", b"same")));
         assert!(!bool::from(constant_time_equal(b"same", b"diff")));
         assert!(!bool::from(constant_time_equal(b"same", b"shorter")));
+    }
+
+    #[test]
+    fn jwks_url_requires_an_explicit_private_cleartext_authority() {
+        for unsafe_url in [
+            "http://gateway.internal/jwks",
+            "http://203.0.113.8/jwks",
+            "http://169.254.169.254/jwks",
+            "http://[fd00:ec2::254]/jwks",
+            "http://[fe80::8]/jwks",
+            "file:///tmp/jwks",
+            "https://user@gateway.internal/jwks",
+            "https://user:password@gateway.internal/jwks",
+            "https://gateway.internal/jwks?tenant=other",
+            "https://gateway.internal/jwks#fragment",
+        ] {
+            assert_eq!(
+                validate_jwks_url(&Url::parse(unsafe_url).unwrap(), true)
+                    .expect_err("unsafe JWKS URL must fail")
+                    .to_string(),
+                "identity JWKS URL must be HTTPS, loopback HTTP, or explicitly allowed private HTTP without userinfo, query, or fragment"
+            );
+        }
+        assert!(matches!(
+            validate_jwks_url(
+                &Url::parse("http://mcp-gateway:8080/.well-known/jwks.json").unwrap(),
+                false,
+            ),
+            Err(IdentityVerifierError::UnsafeJwksUrl)
+        ));
+        assert_eq!(
+            validate_jwks_url(
+                &Url::parse("http://mcp-gateway:8080/.well-known/jwks.json").unwrap(),
+                true,
+            )
+            .unwrap(),
+            ResolutionPolicy::PrivateOnly
+        );
+        assert!(
+            validate_jwks_url(&Url::parse("http://127.0.0.1:8000/jwks").unwrap(), false).is_ok()
+        );
+        assert!(
+            validate_jwks_url(&Url::parse("https://gateway.internal/jwks").unwrap(), false).is_ok()
+        );
+    }
+
+    fn local_private_ipv4() -> Ipv4Addr {
+        // UDP connect selects the host's local route without transmitting a
+        // packet, giving the test an assigned RFC 1918 address it can bind.
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).unwrap();
+        match socket.local_addr().unwrap().ip() {
+            IpAddr::V4(address) if address.is_private() => address,
+            address => panic!("test host must expose an RFC 1918 address, found {address}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn accepted_private_jwks_resolution_fetches_through_the_real_client() {
+        let private_ip = local_private_ipv4();
+        let listener = tokio::net::TcpListener::bind((private_ip, 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let expected_key = signature_jwk();
+        let served_key = expected_key.clone();
+        let router = Router::new().route(
+            "/.well-known/jwks.json",
+            get(move || {
+                let key = served_key.clone();
+                async move { Json(JwkSet { keys: vec![key] }) }
+            }),
+        );
+        let (shutdown_tx, shutdown_rx) = oneshot::channel();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router)
+                .with_graceful_shutdown(async {
+                    shutdown_rx.await.expect("test shutdown sender must remain");
+                })
+                .await
+        });
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let verifier = IdentityVerifier::new_with_system_resolver(
+            IdentityVerifierSettings {
+                jwks_url: Url::parse(&format!("http://mcp-gateway:{port}/.well-known/jwks.json"))
+                    .unwrap(),
+                issuer: "https://gateway.example.com".into(),
+                audience: "infisical".into(),
+                actor: None,
+                allow_private_http: true,
+                request_timeout: Duration::from_secs(1),
+                cache_ttl: Duration::from_mins(5),
+            },
+            StaticResolver {
+                calls: Arc::clone(&calls),
+                addresses: vec![SocketAddr::new(IpAddr::V4(private_ip), 0)],
+            },
+        )
+        .unwrap();
+
+        let fetched = verifier.fetch_jwks().await.unwrap();
+        assert_eq!(fetched.find("gateway-main"), Some(&expected_key));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        shutdown_tx.send(()).expect("test server must remain");
+        server
+            .await
+            .expect("test server task must finish")
+            .expect("test server must shut down cleanly");
+    }
+
+    #[derive(Clone)]
+    struct StaticResolver {
+        calls: Arc<AtomicUsize>,
+        addresses: Vec<SocketAddr>,
+    }
+
+    impl Resolve for StaticResolver {
+        fn resolve(&self, _name: Name) -> Resolving {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let addresses = self.addresses.clone();
+            Box::pin(async move { Ok(Box::new(addresses.into_iter()) as Addrs) })
+        }
+    }
+
+    #[tokio::test]
+    async fn private_jwks_hostname_uses_the_validating_resolver_before_fetching() {
+        let server = MockServer::start().await;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let verifier = IdentityVerifier::new_with_system_resolver(
+            IdentityVerifierSettings {
+                jwks_url: Url::parse(&format!(
+                    "http://mcp-gateway:{}/.well-known/jwks.json",
+                    server.address().port()
+                ))
+                .unwrap(),
+                issuer: "https://gateway.example.com".into(),
+                audience: "infisical".into(),
+                actor: None,
+                allow_private_http: true,
+                request_timeout: Duration::from_secs(1),
+                cache_ttl: Duration::from_mins(5),
+            },
+            StaticResolver {
+                calls: Arc::clone(&calls),
+                addresses: vec![*server.address()],
+            },
+        )
+        .unwrap();
+
+        assert!(matches!(
+            verifier.fetch_jwks().await,
+            Err(IdentityVerifierError::KeyUnavailable(_))
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(
+            server.received_requests().await.unwrap().is_empty(),
+            "an unsafe DNS answer must be rejected before fetching JWKS"
+        );
     }
 
     #[tokio::test]
@@ -689,6 +865,7 @@ mod tests {
                 issuer: "https://gateway.example".into(),
                 audience: "infisical".into(),
                 actor: None,
+                allow_private_http: false,
                 request_timeout: Duration::from_secs(1),
                 cache_ttl: Duration::from_secs(60),
             })
@@ -702,8 +879,10 @@ mod tests {
                     unknown_key_refresh_after: None,
                 };
             }
-            // Keys fetched earlier stay usable while the issuer is down.
-            assert_eq!(verifier.key_for("gateway-main").await.is_ok(), expired);
+            assert!(matches!(
+                verifier.key_for("gateway-main").await,
+                Err(IdentityVerifierError::KeyUnavailable(_))
+            ));
             for _ in 0..3 {
                 let mut callers = tokio::task::JoinSet::new();
                 for _ in 0..16 {
@@ -711,16 +890,10 @@ mod tests {
                     callers.spawn(async move { verifier.key_for("gateway-main").await });
                 }
                 while let Some(result) = callers.join_next().await {
-                    match result.unwrap() {
-                        Ok(_) => assert!(expired),
-                        Err(error) => assert!(
-                            !expired
-                                && matches!(
-                                    error,
-                                    IdentityVerifierError::KeyRefreshCooldown { .. }
-                                )
-                        ),
-                    }
+                    assert!(matches!(
+                        result.unwrap(),
+                        Err(IdentityVerifierError::KeyRefreshCooldown { .. })
+                    ));
                 }
             }
             assert_eq!(attempts.load(Ordering::SeqCst), 1);
@@ -757,6 +930,7 @@ mod tests {
             issuer: "https://gateway.example".into(),
             audience: "infisical".into(),
             actor: None,
+            allow_private_http: false,
             request_timeout: Duration::from_secs(1),
             cache_ttl: Duration::from_secs(60),
         })
@@ -780,6 +954,7 @@ mod tests {
             issuer: "https://gateway.internal".into(),
             audience: String::new(),
             actor: None,
+            allow_private_http: false,
             request_timeout: Duration::from_secs(3),
             cache_ttl: Duration::from_mins(5),
         });

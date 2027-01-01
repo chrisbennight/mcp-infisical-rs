@@ -39,7 +39,7 @@ pub async fn serve(settings: StdioSettings, cancellation: CancellationToken) -> 
         output,
         JsonRpcMessageCodec::<ServerJsonRpcMessage>::default(),
     )
-    .sink_map_err(|_| std::io::Error::other("MCP stdio output failed"));
+    .sink_map_err(|error| std::io::Error::other(format!("MCP stdio output failed: {error}")));
     let service = Box::pin(
         InfisicalMcp::new(settings.infisical)
             .with_operation_profile(settings.operation_profile)
@@ -49,10 +49,10 @@ pub async fn serve(settings: StdioSettings, cancellation: CancellationToken) -> 
             .serve_with_ct((writer, reader), cancellation),
     )
     .await
-    .map_err(|_| anyhow::anyhow!("MCP stdio initialization failed"))?;
+    .map_err(|error| anyhow::anyhow!("MCP stdio initialization failed: {error}"))?;
     service
         .waiting()
         .await
-        .map_err(|_| anyhow::anyhow!("MCP stdio service task failed"))?;
+        .map_err(|error| anyhow::anyhow!("MCP stdio service task failed: {error}"))?;
     Ok(())
 }

@@ -98,8 +98,13 @@ pub(crate) fn is_text(value: &str) -> bool {
     !value.is_empty() && !value.chars().any(char::is_control)
 }
 
-pub(crate) fn is_bounded_text(value: &str, max_bytes: usize) -> bool {
-    !value.is_empty() && value.len() <= max_bytes && !value.chars().any(char::is_control)
+/// Length of free text as Infisical's JavaScript validators count it.
+pub(crate) fn text_length(value: &str) -> usize {
+    value.encode_utf16().count()
+}
+
+pub(crate) fn is_bounded_text(value: &str, max_length: usize) -> bool {
+    !value.is_empty() && text_length(value) <= max_length && !value.chars().any(char::is_control)
 }
 
 pub(crate) fn is_uuid(value: &str) -> bool {
@@ -289,7 +294,7 @@ impl ProjectName {
     /// Returns an error for empty, oversized, padded, or control-bearing text.
     pub fn new(value: impl Into<String>) -> Result<Self, ResourceInputError> {
         let value = value.into();
-        if value.len() > MAX_PROJECT_NAME_BYTES || !is_valid_display_text(&value, false) {
+        if text_length(&value) > MAX_PROJECT_NAME_BYTES || !is_valid_display_text(&value, false) {
             return Err(ResourceInputError::InvalidProjectName);
         }
         Ok(Self(value))
@@ -315,7 +320,9 @@ impl ProjectDescription {
     /// Returns an error for oversized, padded, or control-bearing text.
     pub fn new(value: impl Into<String>) -> Result<Self, ResourceInputError> {
         let value = value.into();
-        if value.len() > MAX_PROJECT_DESCRIPTION_BYTES || !is_valid_display_text(&value, true) {
+        if text_length(&value) > MAX_PROJECT_DESCRIPTION_BYTES
+            || !is_valid_display_text(&value, true)
+        {
             return Err(ResourceInputError::InvalidProjectDescription);
         }
         Ok(Self(value))
@@ -972,8 +979,8 @@ pub enum ResourceError {
     InvalidKmsKeyUsage,
     #[error("the KMS key is disabled")]
     KmsKeyDisabled,
-    #[error("KMS bulk requests must contain 1 to 100 unique keys")]
-    InvalidKmsBulkRequest,
+    #[error(transparent)]
+    KmsInput(#[from] crate::kms::KmsInputError),
     #[error(
         "KMS bulk preflight failed after validating {validated} of {requested} keys: {source}; other preflight reads may have created access events, but the bulk private-key request was not sent"
     )]
@@ -987,8 +994,6 @@ pub enum ResourceError {
         "KMS bulk preflight deadline expired after validating {validated} of {requested} keys; other preflight reads may have created access events, but the bulk private-key request was not sent"
     )]
     KmsBulkPreflightTimeout { validated: usize, requested: usize },
-    #[error("KMS ciphertext or signature input violates the bounded base64 contract")]
-    InvalidKmsCryptographicInput,
     #[error("Infisical KMS response violated the bounded typed contract")]
     InvalidKmsResponse,
     #[error("the certificate authority does not belong to the supplied project")]

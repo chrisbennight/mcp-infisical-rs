@@ -189,8 +189,7 @@ impl AdditionalPrivilegeCreation {
     ///
     /// # Errors
     ///
-    /// Returns an error for unbounded or malformed permission rules, or when
-    /// an inverted deny rule lacks explicit acknowledgement.
+    /// Returns an error for malformed permission rules.
     pub fn new(
         slug: Option<AdditionalPrivilegeSlug>,
         permissions: Vec<RolePermission>,
@@ -220,8 +219,7 @@ impl AdditionalPrivilegeChange {
     ///
     /// # Errors
     ///
-    /// Returns an error for unbounded or malformed permission rules, or when a
-    /// supplied replacement lacks explicit acknowledgement.
+    /// Returns an error for malformed permission rules.
     pub fn new(
         slug: AdditionalPrivilegeSlug,
         permissions: Option<Vec<RolePermission>>,

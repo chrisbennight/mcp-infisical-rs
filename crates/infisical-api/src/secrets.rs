@@ -842,7 +842,7 @@ impl InfisicalClient {
         Ok(response.into())
     }
 
-    /// Create between one and fifty current shared secrets under one exact scope.
+    /// Create one or more current shared secrets under one exact scope.
     ///
     /// Duplicate names are rejected before authentication. Infisical's echoed
     /// values are dropped from the returned receipt.
@@ -859,7 +859,7 @@ impl InfisicalClient {
             .await
     }
 
-    /// Replace between one and fifty current shared secret values under one scope.
+    /// Replace one or more current shared secret values under one scope.
     ///
     /// The request forces Infisical's `failOnNotFound` mode so a miss cannot
     /// silently create a new secret. Infisical v0.160.12 exposes no atomic
@@ -904,7 +904,7 @@ impl InfisicalClient {
         Ok(response.into())
     }
 
-    /// Delete between one and fifty current shared secrets under one exact scope.
+    /// Delete one or more current shared secrets under one exact scope.
     ///
     /// Batch bounds and duplicate names are checked before
     /// authentication or mutation. Infisical v0.160.12 exposes no atomic

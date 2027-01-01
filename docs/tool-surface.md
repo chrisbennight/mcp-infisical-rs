@@ -341,12 +341,11 @@ supports organization, repository, and repository-environment destinations;
 organization visibility is restricted to all, private, or a unique set of
 positive repository IDs. The key schema must contain exactly one
 `{{secretKey}}` placeholder and may contain zero or more `{{environment}}`
-placeholders. Creation fixes the initial behavior to destination overwrite and
-requires an explicit acknowledgement. ID-only operations first perform the
-audited exact GitHub sync read and prove project and environment ownership
-before one non-replayed mutation. Delete transmits the independent
-remote-removal choice as the pinned `removeSecrets` query parameter rather than
-an undocumented body.
+placeholders. Creation fixes the initial behavior to destination overwrite.
+ID-only operations first perform the audited exact GitHub sync read and prove
+project and environment ownership before one non-replayed mutation. Delete
+transmits the independent remote-removal choice as the pinned `removeSecrets`
+query parameter rather than an undocumented body.
 
 The nine `secretRotations.sql.*` tools implement the shared credential-rotation
 lifecycle for PostgreSQL, MySQL, Microsoft SQL Server, and Oracle Database.

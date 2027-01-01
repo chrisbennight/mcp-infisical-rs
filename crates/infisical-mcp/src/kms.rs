@@ -236,7 +236,7 @@ pub(super) struct KmsBulkImportInput {
     /// Opaque Infisical project identifier that will own every imported key.
     #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
     project_id: String,
-    /// One to one hundred uniquely named, typed private-key records. Aggregate decoded key material must not exceed 512 KiB.
+    /// One to one hundred uniquely named, typed private-key records.
     #[schemars(length(min = 1, max = 100))]
     keys: Vec<KmsBulkImportEntryInput>,
 }

@@ -279,13 +279,16 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once, after reading the
+    /// authority: Infisical does not check its provider on this route.
     pub async fn update_external_certificate_authority(
         &self,
         provider: ExternalCertificateAuthorityProvider,
         ca_id: CertificateAuthorityId,
         change: ExternalCertificateAuthorityChange,
     ) -> Result<ExternalCertificateAuthority, ResourceError> {
+        self.get_external_certificate_authority(provider, ca_id.clone())
+            .await?;
         Ok(self
             .execute_mutation::<UpdateExternal>(&UpdateRequest {
                 target: Target { provider, ca_id },
@@ -298,12 +301,15 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once, after reading the
+    /// authority: Infisical would also delete an internal one on this route.
     pub async fn delete_external_certificate_authority(
         &self,
         provider: ExternalCertificateAuthorityProvider,
         ca_id: CertificateAuthorityId,
     ) -> Result<ExternalCertificateAuthority, ResourceError> {
+        self.get_external_certificate_authority(provider, ca_id.clone())
+            .await?;
         Ok(self
             .execute_mutation::<DeleteExternal>(&Target { provider, ca_id })
             .await?)

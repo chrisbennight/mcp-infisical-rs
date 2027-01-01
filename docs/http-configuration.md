@@ -23,17 +23,19 @@ timeout plus five seconds. A still-fresh cached key remains usable; expired keys
 are never accepted as a fallback. Requests refused during a refresh cooldown
 stay unauthorized and carry a `Retry-After` header. The log line and the JSON
 body of a refusal (`error`, `reason`) say why it was refused. JWKS redirects and
-ambient proxies are disabled. A present browser `Origin` is rejected unless it
-is explicitly
-configured; `Host` is always matched against exact authorities.
+ambient proxies are disabled. Remote cleartext URLs are rejected unless
+`INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP=true` explicitly enables the same
+DNS-pinned private-authority policy used by the Infisical API client. A present
+browser `Origin` is rejected unless it is explicitly configured; `Host` is
+always matched against exact authorities.
 
 `INFISICAL_MCP_IDENTITY_AUDIENCE` sets the audience for gateway-signed
 identities. It defaults to `infisical`. The gateway issues each identity
 token for the name the server is registered under. If a second instance is
 registered under another name, such as `infisical_parents`, set this variable to
 that name so two servers sharing one gateway bearer still reject each other's
-calls. The value must be 1 to 255 visible ASCII characters with no spaces; any
-other value prevents the server from starting.
+calls. The value must be visible ASCII characters with no spaces; any other
+value prevents the server from starting.
 
 A gateway that exchanges the user's token at Authentik can send the result as the
 bearer, with no `X-MCP-Identity`. Set all four settings, or none, in the gateway

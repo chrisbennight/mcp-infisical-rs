@@ -285,7 +285,7 @@ impl ExecutionError {
                 result.request_id = Self::from_resource(cause).request_id;
                 result
             }
-            ResourceError::InvalidKmsCryptographicInput => {
+            ResourceError::KmsInput(_) => {
                 let mut result = Self::new(
                     Category::Validation,
                     Effect::NotStarted,
@@ -325,7 +325,6 @@ impl ExecutionError {
             | ResourceError::AuditLogMetadataFilterRequiresSecretEvent
             | ResourceError::DynamicSecretRenameWouldBeNoop
             | ResourceError::SqlSecretRotationProviderMismatch
-            | ResourceError::InvalidKmsBulkRequest
             | ResourceError::InvalidCodeSigningInput => Self::new(
                 Category::Validation,
                 Effect::NotStarted,

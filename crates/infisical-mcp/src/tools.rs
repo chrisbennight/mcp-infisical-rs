@@ -2855,7 +2855,7 @@ struct FolderBatchUpdateInput {
     /// Opaque project identifier shared by every entry.
     #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
     project_id: String,
-    /// Between one and fifty complete folder updates with unique IDs.
+    /// One or more complete folder updates with unique IDs.
     #[schemars(length(min = 1))]
     folders: Vec<FolderBatchUpdateEntryInput>,
 }
@@ -4193,7 +4193,7 @@ struct SecretBatchValueInput {
 struct SecretBatchValueMutationInput {
     /// Exact project, environment, and path shared by every batch entry.
     scope: ExactSecretScopeInput,
-    /// Between one and fifty uniquely named shared secrets.
+    /// One or more uniquely named shared secrets.
     #[schemars(length(min = 1))]
     secrets: Vec<SecretBatchValueInput>,
 }
@@ -4219,7 +4219,7 @@ impl SecretBatchValueMutationInput {
 struct SecretBatchDeleteInput {
     /// Exact project, environment, and path shared by every batch entry.
     scope: ExactSecretScopeInput,
-    /// Between one and fifty unique exact secret names.
+    /// One or more unique exact secret names.
     #[schemars(length(min = 1))]
     names: Vec<String>,
 }
@@ -8796,8 +8796,9 @@ impl SecretDisposition<'_> {
         let SecretDisposition::Reference(slot) = self else {
             return Ok(None);
         };
-        let envelope = secret_envelope(operation, data())
-            .map_err(|_| McpError::internal_error("serialize the secret envelope", None))?;
+        let envelope = secret_envelope(operation, data()).map_err(|error| {
+            McpError::internal_error(format!("serialize the secret envelope: {error}"), None)
+        })?;
         Ok(Some(slot.stage(operation, envelope)))
     }
 }
@@ -9381,7 +9382,7 @@ pub(crate) fn client_transfer_tools() -> [Tool; 2] {
             "Upload a secret value from a file without placing it in context. Send the exact bytes \
              to upload.url using upload.method and upload.headers, then pass file as secretValueFile \
              to secrets.create or secrets.update, or as a certificates.import file. One use; \
-             UTF-8 text up to 64 KiB.",
+             UTF-8 text.",
         ),
         client_transfer_tool::<PrepareDownloadInput>(
             PREPARE_DOWNLOAD_TOOL,
@@ -10042,12 +10043,12 @@ fn app_automation_tools() -> [OperationDefinition; 14] {
         ),
         mutation_tool::<GitHubSecretSyncCreateInput, GitHubSecretSync>(
             GITHUB_SECRET_SYNC_CREATE_TOOL,
-            "Create one typed GitHub secret sync after explicit acknowledgement that its initial run overwrites destination keys.",
+            "Create one typed GitHub secret sync. Its initial run overwrites destination keys.",
             true,
         ),
         mutation_tool::<GitHubSecretSyncUpdateInput, GitHubSecretSync>(
             GITHUB_SECRET_SYNC_UPDATE_TOOL,
-            "Update one exact GitHub secret sync after an audited project-scope preflight and explicit overwrite acknowledgement.",
+            "Update one exact GitHub secret sync after an audited project-scope preflight.",
             true,
         ),
         mutation_tool::<GitHubSecretSyncDeleteInput, GitHubSecretSync>(
@@ -10168,7 +10169,7 @@ fn kms_tools() -> [OperationDefinition; 15] {
         ),
         mutation_tool::<KmsBulkImportInput, KmsBulkImportResult>(
             KMS_KEYS_BULK_IMPORT_TOOL,
-            "Import one to one hundred uniquely named typed private keys, capped at 512 KiB of aggregate decoded material, after project validation.",
+            "Import one to one hundred uniquely named typed private keys after project validation.",
             false,
         ),
         mutation_tool::<KmsBulkPrivateKeyRevealInput, KmsBulkPrivateKeysOutput>(
@@ -10430,7 +10431,7 @@ fn identity_project_additional_privilege_tools() -> [OperationDefinition; 6] {
             IdentityProjectAdditionalPrivilege,
         >(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_CREATE_TOOL,
-            "Create one permanent or scheduled temporary project permission grant for one exact machine identity, acknowledging any inverted deny rules.",
+            "Create one permanent or scheduled temporary project permission grant for one exact machine identity.",
             true,
         ),
         mutation_tool::<
@@ -10438,7 +10439,7 @@ fn identity_project_additional_privilege_tools() -> [OperationDefinition; 6] {
             IdentityProjectAdditionalPrivilege,
         >(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_UPDATE_TOOL,
-            "Replace one additional privilege's slug and lifetime, optionally replacing every permission after explicit acknowledgement.",
+            "Replace one additional privilege's slug and lifetime, optionally replacing every permission.",
             true,
         ),
         mutation_tool::<
@@ -11982,8 +11983,6 @@ async fn dispatch_executor(
         params.name = Cow::Owned(operation.clone());
         params.arguments = Some(request.arguments);
 
-        // The published dispatch boundary sizes the final result once, after any
-        // requested file delivery has replaced the payload with its reference.
         let result = match dispatch_operation(&client, files, &mut params, result_slot).await {
             Ok(result) => result,
             Err(error) => crate::execution_error::ExecutionError::from_handler(error).into_result(),
@@ -12103,8 +12102,9 @@ fn deliver_result_as_file(
         return Ok(result);
     };
     let reconciliation = file_receipt::references(operation, &payload);
-    let envelope = secret_envelope(operation, payload)
-        .map_err(|_| McpError::internal_error("serialize the result envelope", None))?;
+    let envelope = secret_envelope(operation, payload).map_err(|error| {
+        McpError::internal_error(format!("serialize the result envelope: {error}"), None)
+    })?;
     let result_file = slot.stage(operation, envelope);
     structured(FileDeliveredResult {
         operation: operation.to_owned(),
@@ -12426,12 +12426,6 @@ async fn dispatch_secret_metadata_list(
         "secrets.metadata.list arguments do not match the declared schema",
     )?;
     let (metadata, tags) = (input.include_metadata, input.include_tags);
-    if input.tag_slugs.len() > 16 {
-        return Err(McpError::invalid_params(
-            "tagSlugs must contain at most sixteen entries",
-            None,
-        ));
-    }
     let tag_filter = input
         .tag_slugs
         .iter()
@@ -16931,7 +16925,7 @@ where
 
 fn result_value(output: impl Serialize) -> Result<Value, McpError> {
     serde_json::to_value(output)
-        .map_err(|_| McpError::internal_error("serialize tool result", None))
+        .map_err(|error| McpError::internal_error(format!("serialize tool result: {error}"), None))
 }
 
 /// Defer compatibility text to `dispatch_operation` so a file response renders only its receipt.
@@ -26058,7 +26052,12 @@ mod tests {
                 mock = mock.and(body_json(body));
             }
             mock.respond_with(ResponseTemplate::new(200).set_body_json(response))
-                .expect(1)
+                // An update and a delete read the authority first.
+                .expect(if (verb, route) == ("GET", exact.as_str()) {
+                    3
+                } else {
+                    1
+                })
                 .mount(&server)
                 .await;
         }

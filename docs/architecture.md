@@ -63,8 +63,6 @@ Operation identity, description, and risk tier share one process-wide registry.
 Lookup and bounded search use that metadata without constructing operation
 schemas. Input and output schemas initialize independently on first request and
 are then shared; the published tools/list catalog retains its existing cache.
-The compatibility text remains part of the MCP response and is included in that
-budget.
 
 The API response accumulator grows by replacing zeroizing allocations
 explicitly, so old buffers are wiped when released. This limits copies owned by
@@ -87,16 +85,19 @@ caller and the outermost `act.sub` must match the configured gateway.
 
 Each verifier has its own issuer, audience and signing key cache. Both reject
 expired tokens and unsupported algorithms and refresh keys only through
-bounded, redirect-free requests that ignore ambient proxies. A fresh unknown
-key identifier triggers one shared refresh, limited to once every five seconds
-per verifier. Failed JWKS fetches also impose a five-second cooldown for empty
-and expired caches. A cancelled fetch retains a bounded retry window through
-the request timeout plus that cooldown. Still-fresh cached keys remain usable;
-expired keys never become an availability fallback. Requests that require a
-refresh during its cooldown remain unauthorized and receive a `Retry-After`
-hint. Verified claims are attached to the HTTP request extensions; the server
-logs the verified user and program of each accepted request and does not use
-them to invent local authorization rules.
+redirect-free requests that ignore ambient proxies. HTTPS is the default.
+Loopback HTTP supports isolated tests. Only the gateway signing key endpoint
+allows an explicit private-HTTP opt-in for DNS-pinned container service names
+or private IP literals, excluding the IPv6 instance-metadata endpoint. A fresh
+unknown key identifier triggers one shared refresh, limited to once every five
+seconds per verifier. Failed JWKS fetches also impose a five-second cooldown
+for empty and expired caches. A cancelled fetch retains a bounded retry window
+through the request timeout plus that cooldown. Still-fresh cached keys remain
+usable; expired keys never become an availability fallback. Requests that
+require a refresh during its cooldown remain unauthorized and receive a
+`Retry-After` hint. Verified claims are attached to the HTTP request
+extensions; the server logs the verified user and program of each accepted
+request and does not use them to invent local authorization rules.
 
 The MCP path also enforces an exact host-authority allowlist, an explicit
 browser-origin allowlist and a 2 MiB default body bound. MCP calls and file
@@ -153,17 +154,16 @@ and provider status messages before MCP serialization.
 GitHub is the first provider-specific app-automation boundary. Connection
 administration accepts only the pinned GitHub App, OAuth, or personal-access
 token credential variants and validated GitHub Cloud, optional Enterprise Cloud
-host, or Enterprise Server routing. Credential updates require explicit
-acknowledgement before authentication or the audited exact-connection read,
-then require the new secret to preserve the stored authentication method; the
-pinned PATCH route cannot change that method. GitHub secret-sync administration
-accepts only organization, repository, or repository-environment destinations
-and the pinned options contract. Creation explicitly acknowledges that initial
-sync overwrites destination values. Sync ID operations perform the audited
-exact-provider read and validate its project and environment before the one
-non-replayed mutation. Results remain value-free, including provider tokens,
-installation IDs, job identifiers, and status messages. GitHub import is
-unavailable in the pinned provider contract. Credential rotation sends the
+host, or Enterprise Server routing. Credential updates perform the audited
+exact-connection read, then require the new secret to preserve the stored
+authentication method; the pinned PATCH route cannot change that method. GitHub
+secret-sync administration accepts only organization, repository, or
+repository-environment destinations and the pinned options contract. The
+initial sync overwrites destination values. Sync ID operations perform the
+audited exact-provider read and validate its project and environment before the
+one non-replayed mutation. Results remain value-free, including provider
+tokens, installation IDs, job identifiers, and status messages. GitHub import
+is unavailable in the pinned provider contract. Credential rotation sends the
 pinned bodyless action exactly once without replay; the result is the same
 value-free connection projection. Other providers remain unavailable without a
 generic JSON escape hatch.
@@ -209,8 +209,9 @@ renewal and signing require an active certificate. The signing boundary
 verifies the CSR proof-of-possession signature with the pinned classical and
 ML-DSA families, and each imported certificate must carry CA Basic Constraints
 plus `keyCertSign`. All four mutations validate bounded PEM and certificate
-constraints and send one request. External-provider credentials and
-configuration have no generic JSON or URL escape hatch.
+constraints and send one request. External providers take their configuration
+as a JSON object that Infisical validates; updates and deletes first read the
+authority to check its provider.
 
 Certificate policies use a shared typed contract for public discovery,
 lifecycle changes, and certificate-profile ownership preflight. Subject, SAN,
@@ -429,28 +430,25 @@ only the requested fields or the complete role assignment. The organization
 membership routes accept identity tokens for reads and require a user JWT for
 writes.
 
-Identity project additional privileges use the pinned v2 identity-token-compatible
-router for their complete lifecycle. The public model separates locally bounded
-list summaries from exact resources with normalized permission rules. Every
-public result contains the stated project and identity scope. The pinned
-serializer omits those fields from the upstream wire response, so list binds
-them from its scoped query; exact reads, update, and delete first prove the
-resource ID or slug in that scoped collection; and create binds the coordinates
-sent in its body. Optional upstream scope echoes are validated when present.
-Temporary responses must contain a bounded parseable relative duration and UTC
-timestamps whose end equals start plus duration. Create and update responses
-must also match the requested temporary start, duration, and any complete
-permission set. Create validates all coordinates,
-permission bounds, and the permanent-or-temporary lifetime, and requires
-explicit acknowledgement before creating any inverted deny rule. Update and
-delete perform a scoped-list preflight before their one
-mutation so a caller cannot use an opaque ID to affect another project or
-identity. Inverted creation, permission replacement, and deletion require
-explicit acknowledgement; mutations are never replayed after authentication
-failure. A successful mutation with an undecodable response reports an unknown
-outcome and tells the caller to reconcile state before retrying. User-specific
-additional privileges are capability-gated because their pinned route requires
-a user JWT.
+Identity project additional privileges use the pinned v2
+identity-token-compatible router for their complete lifecycle. The public model
+separates locally bounded list summaries from exact resources with normalized
+permission rules. Every public result contains the stated project and identity
+scope. The pinned serializer omits those fields from the upstream wire
+response, so list binds them from its scoped query; exact reads, update, and
+delete first prove the resource ID or slug in that scoped collection; and
+create binds the coordinates sent in its body. Optional upstream scope echoes
+are validated when present. Temporary responses must contain a bounded
+parseable relative duration and UTC timestamps whose end equals start plus
+duration. Create and update responses must also match the requested temporary
+start, duration, and any complete permission set. Create validates all
+coordinates, permission bounds, and the permanent-or-temporary lifetime. Update
+and delete perform a scoped-list preflight before their one mutation so a
+caller cannot use an opaque ID to affect another project or identity. Mutations
+are never replayed after authentication failure. A successful mutation with an
+undecodable response reports an unknown outcome and tells the caller to
+reconcile state before retrying. User-specific additional privileges are
+capability-gated because their pinned route requires a user JWT.
 
 All three authentication methods accept access token IP ranges. Universal
 Auth also accepts a separate client secret IP list. The client validates the

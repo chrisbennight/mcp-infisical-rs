@@ -291,7 +291,7 @@ impl InfisicalClient {
         }
         let http = http_builder
             .build()
-            .map_err(|_| ClientConfigError::HttpClient)?;
+            .map_err(|error| ClientConfigError::HttpClient(error_chain(&error)))?;
         Ok(Self {
             submission_guard: None,
             inner: Arc::new(ClientInner {
@@ -871,7 +871,9 @@ impl UpstreamErrorBody {
     }
 }
 
-fn error_chain(error: &dyn std::error::Error) -> String {
+/// The message of an error followed by every cause behind it.
+#[must_use]
+pub fn error_chain(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut source = error.source();
     while let Some(cause) = source {
@@ -892,7 +894,7 @@ fn map_transport_error(error: &reqwest::Error) -> ClientError {
     ClientError::Transport(kind, error_chain(error))
 }
 
-#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum ClientConfigError {
     #[error(
         "Infisical API URL must be HTTPS, loopback HTTP, or explicitly allowed private HTTP without userinfo, query, fragment, or path"
@@ -908,8 +910,8 @@ pub enum ClientConfigError {
         "the Infisical request timeout, concurrency and response size must be above zero, and the response size at most 16 MiB"
     )]
     InvalidBounds,
-    #[error("failed to construct the bounded Infisical HTTP client")]
-    HttpClient,
+    #[error("failed to construct the Infisical HTTP client: {0}")]
+    HttpClient(String),
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]

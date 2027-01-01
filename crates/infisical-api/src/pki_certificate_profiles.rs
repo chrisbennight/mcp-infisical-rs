@@ -1032,7 +1032,7 @@ pub struct CertificateProfileEabSecret {
 
 fn validate_description(value: Option<&str>) -> Result<(), CertificateProfileInputError> {
     if value.is_some_and(|value| {
-        value.len() > MAX_PROFILE_DESCRIPTION_BYTES
+        crate::resources::text_length(value) > MAX_PROFILE_DESCRIPTION_BYTES
             || value.trim() != value
             || value.chars().any(char::is_control)
     }) {

@@ -39,7 +39,7 @@ pub enum KmsInputError {
     )]
     InvalidKeyName,
     #[error(
-        "KMS key description must contain at most 500 bytes without surrounding whitespace or control characters"
+        "KMS key description must contain at most 500 characters without surrounding whitespace or control characters"
     )]
     InvalidDescription,
     #[error("KMS key usage and algorithm do not match")]
@@ -576,7 +576,7 @@ pub struct KmsVerification {
 fn validate_description(value: Option<&str>) -> Result<(), KmsInputError> {
     if value.is_some_and(|value| {
         value.trim() != value
-            || value.len() > MAX_KMS_DESCRIPTION_BYTES
+            || crate::resources::text_length(value) > MAX_KMS_DESCRIPTION_BYTES
             || value.chars().any(char::is_control)
     }) {
         return Err(KmsInputError::InvalidDescription);
@@ -1312,8 +1312,7 @@ impl InfisicalClient {
             ciphertext.expose_secret(),
             Some(MAX_KMS_CIPHERTEXT_BYTES),
             false,
-        )
-        .map_err(|_| ResourceError::InvalidKmsCryptographicInput)?;
+        )?;
         self.preflight_active_kms_key(project_id, key_id, Some(KmsKeyUsage::EncryptDecrypt))
             .await?;
         let response = self
@@ -1394,7 +1393,7 @@ impl InfisicalClient {
         project_id: &ProjectId,
         entries: Vec<KmsBulkImportEntry>,
     ) -> Result<KmsBulkImportResult, ResourceError> {
-        validate_bulk_import_entries(&entries).map_err(|_| ResourceError::InvalidKmsBulkRequest)?;
+        validate_bulk_import_entries(&entries)?;
         let expected_names = entries
             .iter()
             .map(|entry| entry.name.as_str().to_owned())
@@ -1513,7 +1512,7 @@ impl InfisicalClient {
         project_id: &ProjectId,
         key_ids: Vec<KmsKeyId>,
     ) -> Result<Vec<KmsBulkPrivateKey>, ResourceError> {
-        validate_bulk_key_ids(&key_ids).map_err(|_| ResourceError::InvalidKmsBulkRequest)?;
+        validate_bulk_key_ids(&key_ids)?;
         let observed = self.preflight_bulk_kms_keys(project_id, &key_ids).await?;
         let expected = key_ids
             .iter()
@@ -1627,15 +1626,11 @@ impl InfisicalClient {
         signing_algorithm: KmsSigningAlgorithm,
         is_digest: bool,
     ) -> Result<KmsSignature, ResourceError> {
-        signing_algorithm
-            .validate_digest(data.1, is_digest)
-            .map_err(|_| ResourceError::InvalidKmsCryptographicInput)?;
+        signing_algorithm.validate_digest(data.1, is_digest)?;
         let key = self
             .preflight_active_kms_key(project_id, key_id, Some(KmsKeyUsage::SignVerify))
             .await?;
-        signing_algorithm
-            .validate_key(key.algorithm)
-            .map_err(|_| ResourceError::InvalidKmsCryptographicInput)?;
+        signing_algorithm.validate_key(key.algorithm)?;
         let response = self
             .execute_mutation::<Sign>(&SignRequest {
                 key_id: key_id.clone(),
@@ -1671,17 +1666,12 @@ impl InfisicalClient {
         signing_algorithm: KmsSigningAlgorithm,
         is_digest: bool,
     ) -> Result<KmsVerification, ResourceError> {
-        validate_base64(&signature, Some(MAX_KMS_SIGNATURE_BYTES), false)
-            .map_err(|_| ResourceError::InvalidKmsCryptographicInput)?;
-        signing_algorithm
-            .validate_digest(data.1, is_digest)
-            .map_err(|_| ResourceError::InvalidKmsCryptographicInput)?;
+        validate_base64(&signature, Some(MAX_KMS_SIGNATURE_BYTES), false)?;
+        signing_algorithm.validate_digest(data.1, is_digest)?;
         let key = self
             .preflight_active_kms_key(project_id, key_id, Some(KmsKeyUsage::SignVerify))
             .await?;
-        signing_algorithm
-            .validate_key(key.algorithm)
-            .map_err(|_| ResourceError::InvalidKmsCryptographicInput)?;
+        signing_algorithm.validate_key(key.algorithm)?;
         let response = self
             .execute_mutation::<Verify>(&VerifyRequest {
                 key_id: key_id.clone(),
@@ -2751,7 +2741,7 @@ mod tests {
                     )
                     .await
                     .unwrap_err(),
-                ResourceError::InvalidKmsCryptographicInput
+                ResourceError::KmsInput(KmsInputError::InvalidDigest)
             );
         }
         assert!(digest_server.received_requests().await.unwrap().is_empty());
@@ -2779,7 +2769,7 @@ mod tests {
                 )
                 .await
                 .unwrap_err(),
-            ResourceError::InvalidKmsCryptographicInput
+            ResourceError::KmsInput(KmsInputError::SigningAlgorithmMismatch)
         );
         assert_eq!(
             key_server

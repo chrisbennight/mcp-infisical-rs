@@ -353,7 +353,7 @@ impl CodeSignerApprovalPolicyStepChange {
         if step_number == 0
             || name.as_deref().is_some_and(|name| {
                 name.is_empty()
-                    || name.len() > MAX_POLICY_STEP_NAME_BYTES
+                    || crate::resources::text_length(name) > MAX_POLICY_STEP_NAME_BYTES
                     || name.trim() != name
                     || name.chars().any(char::is_control)
             })
@@ -1661,7 +1661,7 @@ fn policy_from_wire(
                     || step.approvers.is_empty()
                     || step.name.as_deref().is_some_and(|name| {
                         name.is_empty()
-                            || name.len() > MAX_POLICY_STEP_NAME_BYTES
+                            || crate::resources::text_length(name) > MAX_POLICY_STEP_NAME_BYTES
                             || name.trim() != name
                             || name.chars().any(char::is_control)
                     })

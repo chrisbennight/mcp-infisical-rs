@@ -1130,7 +1130,7 @@ fn action_endpoint(target: &SqlSecretRotationTarget, action: &'static str) -> En
 
 fn validate_description(value: Option<&str>) -> Result<(), SqlSecretRotationInputError> {
     if value.is_some_and(|value| {
-        value.len() > MAX_DESCRIPTION_BYTES
+        crate::resources::text_length(value) > MAX_DESCRIPTION_BYTES
             || value.trim() != value
             || value.chars().any(char::is_control)
     }) {
