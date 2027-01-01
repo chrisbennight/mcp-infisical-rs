@@ -23,6 +23,8 @@ use thiserror::Error;
 use tokio::sync::{Mutex, RwLock};
 use url::Url;
 
+use crate::config::HttpProfile;
+
 pub(crate) const IDENTITY_HEADER: &str = "x-mcp-identity";
 /// The one caller name for every request that sends only the shared key.
 const SHARED_KEY_CALLER: &str = "shared-key";
@@ -479,6 +481,7 @@ fn validate_jwk(jwk: &Jwk) -> Result<(), IdentityVerifierError> {
 
 #[derive(Clone)]
 pub struct IngressAuth {
+    profile: HttpProfile,
     bearers: Arc<GatewayBearers>,
     verifier: Option<IdentityVerifier>,
     authentik: Option<IdentityVerifier>,
@@ -489,6 +492,7 @@ pub struct IngressAuth {
 impl IngressAuth {
     #[must_use]
     pub fn new(
+        profile: HttpProfile,
         bearers: Arc<GatewayBearers>,
         verifier: Option<IdentityVerifier>,
         authentik: Option<IdentityVerifier>,
@@ -496,6 +500,7 @@ impl IngressAuth {
         allowed_origins: Vec<String>,
     ) -> Self {
         Self {
+            profile,
             bearers,
             verifier,
             authentik,
@@ -529,7 +534,7 @@ pub async fn require_mcp_authentication(
     let (verifier, identity) = if auth.bearers.accepts(bearer.as_bytes()) {
         // The shared key alone is enough; an identity sent with it must be valid.
         let identity_sent = request.headers().contains_key(IDENTITY_HEADER);
-        if identity_sent && auth.verifier.is_none() && auth.authentik.is_some() {
+        if identity_sent && auth.verifier.is_none() && auth.profile == HttpProfile::Gateway {
             return unauthorized();
         }
         (

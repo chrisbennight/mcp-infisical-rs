@@ -456,6 +456,7 @@ impl Fixture {
                     max_pending_per_owner: 16,
                 },
             }),
+            profile: infisical_server::config::HttpProfile::Standalone,
             operation_profile: infisical_mcp::policy::OperationProfile::Full,
             host: "127.0.0.1".into(),
             port: 8000,

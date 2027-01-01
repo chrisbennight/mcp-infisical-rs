@@ -19,8 +19,8 @@ are accepted and treated as a single caller, `shared-key`, including for human
 approval.
 
 Configure both `INFISICAL_MCP_IDENTITY_ISSUER` and
-`INFISICAL_MCP_IDENTITY_JWKS_URL`, or neither. Without them, a server that accepts
-Authentik tokens rejects a shared key sent with `X-MCP-Identity`.
+`INFISICAL_MCP_IDENTITY_JWKS_URL`, or neither. Without them, a shared
+key sent with `X-MCP-Identity` is rejected.
 
 Each accepted request logs `gateway login accepted` with `user` (`sub` or
 `shared-key`) and, when present, `program` (`act.act.sub`).

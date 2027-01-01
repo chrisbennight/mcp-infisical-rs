@@ -30,7 +30,7 @@ use tower_http::{timeout::TimeoutLayer, trace::TraceLayer};
 
 use crate::{
     auth::{IdentityVerifier, IdentityVerifierError, IngressAuth, require_mcp_authentication},
-    config::Settings,
+    config::{HttpProfile, Settings},
 };
 
 #[derive(Debug, Serialize)]
@@ -79,6 +79,7 @@ pub fn build_router(
         .map(IdentityVerifier::new)
         .transpose()?;
     let auth = IngressAuth::new(
+        settings.profile,
         Arc::clone(&settings.bearers),
         verifier,
         authentik,
@@ -107,10 +108,9 @@ pub fn build_router(
             upload_ttl,
         )
     });
-    let profile = if settings.identity.is_some() || settings.authentik.is_some() {
-        infisical_mcp::runtime::HttpProfile::Gateway
-    } else {
-        infisical_mcp::runtime::HttpProfile::Standalone
+    let profile = match settings.profile {
+        HttpProfile::Gateway => infisical_mcp::runtime::HttpProfile::Gateway,
+        HttpProfile::Standalone => infisical_mcp::runtime::HttpProfile::Standalone,
     };
     let handler = InfisicalMcp::new(settings.infisical.clone())
         .with_operation_profile(settings.operation_profile)
@@ -392,7 +392,7 @@ mod tests {
             GatewayBearers, IdentityPrincipal, IdentityVerifier, IdentityVerifierSettings,
             IngressAuth, require_mcp_authentication,
         },
-        config::Settings,
+        config::{HttpProfile, Settings},
         server::build_router,
     };
 
@@ -569,6 +569,7 @@ mod tests {
             .mount(&jwks_server)
             .await;
         let settings = Settings {
+            profile: HttpProfile::Gateway,
             approval: None,
             operation_profile,
             host: "127.0.0.1".into(),
@@ -1313,9 +1314,10 @@ mod tests {
                 )
                 .layer(middleware::from_fn_with_state(
                     IngressAuth::new(
+                        HttpProfile::Gateway,
                         Arc::new(GatewayBearers::new(CURRENT.into(), None).unwrap()),
                         identity_settings,
-                        Some(verifier()),
+                        None,
                         vec!["localhost".into()],
                         vec![],
                     ),
@@ -1390,6 +1392,7 @@ mod tests {
             )
             .layer(middleware::from_fn_with_state(
                 IngressAuth::new(
+                    HttpProfile::Gateway,
                     Arc::new(GatewayBearers::new(CURRENT.into(), None).unwrap()),
                     Some(verifier("/jwks", ISSUER, None)),
                     Some(verifier("/authentik", "https://auth.test/", Some("agw"))),

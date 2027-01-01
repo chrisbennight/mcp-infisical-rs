@@ -30,9 +30,8 @@ Infisical MCP server. Deployment configuration belongs in the operator’s own d
   not authorization. Infisical enforces the configured machine identity's authority;
   an optional upstream gateway may enforce caller policy. Do not implement local roles.
 - Gateway HTTP requires the shared key or, when configured, a verified Authentik
-  access token as the bearer token on every request. When
-  signed tokens are configured, any `X-MCP-Identity` JWT sent with the shared key
-  must be valid.
+  access token as the bearer token on every request. Any
+  `X-MCP-Identity` JWT sent with the shared key must be valid.
   Standalone HTTP requires the bearer on every request, with no gateway JWT.
   Sessions, source addresses, and network membership never replace credentials.
 - Stdio uses the local process boundary, opens no HTTP listener, and emits only

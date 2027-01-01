@@ -20,6 +20,7 @@ const DEFAULT_FILE_MAX_STAGED: usize = 16;
 const MAXIMUM_IDENTITY_AUDIENCE_BYTES: usize = 255;
 
 pub struct Settings {
+    pub profile: HttpProfile,
     pub approval: Option<crate::human_approval::ApprovalSettings>,
     pub operation_profile: infisical_mcp::policy::OperationProfile,
     pub host: String,
@@ -178,6 +179,7 @@ impl Settings {
         let infisical = infisical_from_env()?;
 
         Ok(Self {
+            profile,
             host: listener.host,
             approval: approval_settings_from_env()?,
             operation_profile: operation_profile_from_env()?,
