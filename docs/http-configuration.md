@@ -68,10 +68,12 @@ loopback IP URLs retain their fixture behavior. The client ignores ambient
 proxy settings, disables redirects, and bounds request time
 (`INFISICAL_API_REQUEST_TIMEOUT_SECONDS`, default 10) and response bytes
 (`INFISICAL_API_MAX_RESPONSE_BYTES`, default 2 MiB and at most 16 MiB, because
-every file delivery reserves memory for the largest response). Universal Auth
-access tokens are zeroized on drop, cached only until a pre-expiry deadline,
-and refreshed through one shared single-flight path. An authentication failure
-retries a declared idempotent read once; observable reads and mutations
+every file delivery reserves memory for the largest response). On a server with
+file transfer, a reply over the limit is read into the memory for files and
+delivered as a file; without file transfer, or when that memory is used up, the
+call returns an error that names the setting. Universal Auth access tokens are
+zeroized on drop, cached only until a pre-expiry deadline, and refreshed through
+one shared single-flight path. An authentication failure retries a declared idempotent read once; observable reads and mutations
 invalidate the rejected token for the next call but are never replayed.
 
 `INFISICAL_MCP_MAX_CONCURRENT_REQUESTS` limits the combined number of active

@@ -155,7 +155,9 @@ use rmcp::{
 #[path = "file_receipt.rs"]
 mod file_receipt;
 
-use crate::files::{SecretFilePlane, SecretFileReference, StageSlot, secret_envelope};
+use crate::files::{
+    SecretEnvelope, SecretFilePlane, SecretFileReference, StageSlot, secret_envelope,
+};
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize, Serializer, de::DeserializeOwned, ser::SerializeStruct};
 use serde_json::{Map, Value};
@@ -12095,8 +12097,8 @@ struct FileDeliveredResult {
 /// inline: they are small, and replacing an error with a reference would hide it.
 fn deliver_result_as_file(
     operation: &str,
-    slot: StageSlot<'_>,
     mut result: CallToolResult,
+    stage: impl FnOnce(&str, SecretEnvelope) -> Result<SecretFileReference, McpError>,
 ) -> Result<CallToolResult, McpError> {
     if result.is_error == Some(true) {
         return Ok(result);
@@ -12108,7 +12110,7 @@ fn deliver_result_as_file(
     let envelope = secret_envelope(operation, payload).map_err(|error| {
         McpError::internal_error(format!("serialize the result envelope: {error}"), None)
     })?;
-    let result_file = slot.stage(operation, envelope);
+    let result_file = stage(operation, envelope)?;
     structured(FileDeliveredResult {
         operation: operation.to_owned(),
         result_file,
@@ -12167,13 +12169,42 @@ async fn dispatch_operation(
     params: &mut CallToolRequestParams,
     slot: Option<StageSlot<'_>>,
 ) -> Result<CallToolResult, McpError> {
+    let large = files.map(SecretFilePlane::large_reply);
+    let with_memory = large.clone().map(|large| {
+        client
+            .clone()
+            .with_reply_memory(Arc::new(move |bytes| large.grow(bytes)))
+    });
+    let client = with_memory.as_ref().unwrap_or(client);
     let mut result = if is_dynamic_secret_tool(params.name.as_ref()) {
         dispatch_dynamic_secret_workflow(client, files, params).await?
     } else {
         dispatch_upstream(client, files, params).await?
     };
     if let Some(slot) = slot {
-        return deliver_result_as_file(&params.name, slot, result);
+        return deliver_result_as_file(&params.name, result, |operation, envelope| {
+            Ok(slot.stage(operation, envelope))
+        });
+    }
+    if let (Some(plane), Some(large)) = (files, &large)
+        && large.used()
+        && result
+            .structured_content
+            .as_ref()
+            .is_some_and(|payload| payload.to_string().len() > client.max_response_bytes())
+    {
+        return deliver_result_as_file(&params.name, result, |operation, envelope| {
+            plane
+                .stage_large_reply(large, operation, envelope)
+                .map_err(|error| {
+                    McpError::internal_error(
+                        format!(
+                            "the operation ran, but its reply could not be kept as a file: {error}"
+                        ),
+                        None,
+                    )
+                })
+        });
     }
     if result.content.is_empty()
         && let Some(payload) = &result.structured_content
@@ -26566,8 +26597,8 @@ mod tests {
         );
         let output = super::deliver_result_as_file(
             "identityTokenAuth.tokens.create",
-            plane.reserve().unwrap(),
             result,
+            |operation, envelope| Ok(plane.reserve().unwrap().stage(operation, envelope)),
         )
         .unwrap()
         .structured_content
@@ -26640,6 +26671,53 @@ mod tests {
         let envelope = download_envelope(&plane, uri);
         assert_eq!(envelope["operation"], "projects.list");
         assert_eq!(envelope["data"]["items"][0]["id"], "project-1");
+    }
+
+    #[tokio::test]
+    async fn a_reply_over_the_limit_becomes_a_file_or_names_the_setting() {
+        let server = MockServer::start().await;
+        drop(client(&server).await);
+        let mut settings = ClientSettings::new(
+            server.uri().parse().unwrap(),
+            "handler-client".into(),
+            SecretValue::new("handler-client-secret"),
+        );
+        settings.max_response_bytes = 1024;
+        let client = InfisicalClient::new(settings).unwrap();
+        Mock::given(method("GET"))
+            .and(path("/api/v1/projects"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "projects": [{
+                    "id": "project-1", "name": "example-project", "slug": "example-project",
+                    "type": "secret-manager", "orgId": "org-1",
+                    "description": "x".repeat(4096), "environments": []
+                }]
+            })))
+            .mount(&server)
+            .await;
+        let call = || {
+            request(
+                "infisical_read",
+                &json!({"operation": "projects.list", "arguments": {"includeDetails": true}}),
+            )
+        };
+
+        let plane = test_plane();
+        let result = dispatch(&client, Some(&plane), call()).await.unwrap();
+        let structured = result.structured_content.unwrap();
+        let uri = structured["resultFile"]["uri"].as_str().unwrap();
+        let envelope = download_envelope(&plane, uri);
+        assert_eq!(
+            envelope["data"]["items"][0]["description"],
+            "x".repeat(4096)
+        );
+
+        let refused = dispatch(&client, None, call()).await.unwrap();
+        assert!(
+            serde_json::to_string(&refused)
+                .unwrap()
+                .contains("INFISICAL_API_MAX_RESPONSE_BYTES")
+        );
     }
 
     #[tokio::test]

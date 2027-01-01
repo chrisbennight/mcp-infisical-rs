@@ -68,6 +68,7 @@ impl ClientSettings {
 pub struct InfisicalClient {
     inner: Arc<ClientInner>,
     submission_guard: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    reply_memory: Option<Arc<dyn Fn(usize) -> bool + Send + Sync>>,
 }
 
 struct ClientInner {
@@ -265,6 +266,15 @@ impl InfisicalClient {
         self
     }
 
+    /// Ask the host for memory when a reply grows past the configured limit.
+    ///
+    /// The callback gets the total size needed and says whether to keep reading.
+    #[must_use]
+    pub fn with_reply_memory(mut self, grow: Arc<dyn Fn(usize) -> bool + Send + Sync>) -> Self {
+        self.reply_memory = Some(grow);
+        self
+    }
+
     fn check_submission(&self) -> Result<(), ClientError> {
         if self.submission_guard.as_ref().is_some_and(|guard| !guard()) {
             return Err(ClientError::SubmissionDenied);
@@ -294,6 +304,7 @@ impl InfisicalClient {
             .map_err(|error| ClientConfigError::HttpClient(error_chain(&error)))?;
         Ok(Self {
             submission_guard: None,
+            reply_memory: None,
             inner: Arc::new(ClientInner {
                 request_slots: Semaphore::new(settings.max_concurrent_requests),
                 settings,
@@ -514,6 +525,7 @@ impl InfisicalClient {
             let client = Self {
                 inner: Arc::clone(&self.inner),
                 submission_guard: None,
+                reply_memory: None,
             };
             // Refresh work outlives its initiating caller so cancellation cannot
             // strand waiters or provoke a duplicate login.
@@ -681,9 +693,11 @@ impl InfisicalClient {
             .filter(|remaining| !remaining.is_zero())
             .ok_or(ClientError::WorkBudgetExhausted)?;
         self.check_submission()?;
-        let mut response = request
-            .timeout(remaining)
-            .send()
+        let (http, request) = request.timeout(remaining).build_split();
+        let request = request.map_err(|error| map_transport_error(&error))?;
+        let called = format!("{} {}", request.method(), request.url().path());
+        let mut response = http
+            .execute(request)
             .await
             .map_err(|error| map_transport_error(&error))?;
         let status = response.status();
@@ -718,16 +732,18 @@ impl InfisicalClient {
                     .ok_or(ClientError::ResponseTooLarge {
                         limit: self.inner.settings.max_response_bytes,
                     })?;
-            if new_length > self.inner.settings.max_response_bytes {
-                return Err(ClientError::ResponseTooLarge {
-                    limit: self.inner.settings.max_response_bytes,
-                });
+            let limit = self.inner.settings.max_response_bytes;
+            if new_length <= limit {
+                grow_response_buffer(&mut body, new_length, limit);
+            } else if new_length > body.capacity() {
+                let granted = |bytes: usize| self.reply_memory.as_ref().is_some_and(|g| g(bytes));
+                let doubled = new_length.max(body.capacity().saturating_mul(2));
+                let capacity = [doubled, new_length]
+                    .into_iter()
+                    .find(|bytes| granted(*bytes))
+                    .ok_or(ClientError::ResponseTooLarge { limit })?;
+                grow_response_buffer(&mut body, capacity, capacity);
             }
-            grow_response_buffer(
-                &mut body,
-                new_length,
-                self.inner.settings.max_response_bytes,
-            );
             body.extend_from_slice(&chunk);
         }
         if body.is_empty() && accepts_empty_response {
@@ -735,7 +751,7 @@ impl InfisicalClient {
         } else {
             serde_json::from_slice(body.as_slice())
         }
-        .map_err(|error| ClientError::InvalidResponse(error.to_string()))
+        .map_err(|error| ClientError::InvalidResponse(format!("{called}: {error}")))
     }
 }
 
@@ -1976,6 +1992,19 @@ mod tests {
                 .unwrap_err(),
             ClientError::ResponseTooLarge { limit: 512 }
         );
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        for (memory, fits) in [(4_096, true), (600, false)] {
+            let asked = Arc::clone(&asked);
+            let client = bounded_client
+                .clone()
+                .with_reply_memory(Arc::new(move |bytes| {
+                    asked.lock().unwrap().push(bytes);
+                    bytes <= memory
+                }));
+            let reply = client.execute_read::<TestRead>(&[]).await;
+            assert_eq!(reply.is_ok(), fits, "{memory}");
+        }
+        assert!(asked.lock().unwrap().iter().all(|bytes| *bytes > 1_024));
 
         let timeout_server = MockServer::start().await;
         mount_login(&timeout_server, "timeout-token").await;

@@ -531,6 +531,35 @@ impl Drop for StageSlot<'_> {
     }
 }
 
+/// Memory for a reply over the response limit, charged to the file budget.
+pub(crate) struct LargeReply {
+    budget: Arc<ByteBudget>,
+    reservation: Mutex<Option<ByteReservation>>,
+}
+
+impl LargeReply {
+    /// Charge a reply of `bytes` and the envelope around it, or refuse.
+    pub(crate) fn grow(&self, bytes: usize) -> bool {
+        let bytes = bytes.saturating_add(2 * ENVELOPE_BUCKET_BYTES);
+        if bytes > MAX_ENVELOPE_BYTES {
+            return false;
+        }
+        let mut held = self.reservation.lock().expect("reply memory lock");
+        if let Some(reservation) = held.as_mut() {
+            return reservation.grow(bytes);
+        }
+        *held = self.budget.reserve(bytes);
+        held.is_some()
+    }
+
+    pub(crate) fn used(&self) -> bool {
+        self.reservation
+            .lock()
+            .expect("reply memory lock")
+            .is_some()
+    }
+}
+
 /// Envelope sizes are quantized to this bucket, so the size a staging intermediary
 /// publishes into model context is a coarse deterministic bucket count rather than a
 /// function of the secret's length. A bounded random pad would not be enough: values
@@ -714,6 +743,45 @@ impl SecretFilePlane {
             consumed: false,
             reservation: Some(reservation),
         })
+    }
+
+    pub(crate) fn large_reply(&self) -> Arc<LargeReply> {
+        Arc::new(LargeReply {
+            budget: Arc::clone(&self.byte_budget),
+            reservation: Mutex::new(None),
+        })
+    }
+
+    /// Stage a reply over the response limit in the memory it already holds.
+    ///
+    /// The operation has run, so the number of staged files does not refuse it.
+    pub(crate) fn stage_large_reply(
+        &self,
+        reply: &LargeReply,
+        operation: &str,
+        envelope: SecretEnvelope,
+    ) -> Result<SecretFileReference, FileError> {
+        let access = FileAccess::current();
+        if !access.active() {
+            return Err(FileError::UnknownReference);
+        }
+        let mut reservation = reply
+            .reservation
+            .lock()
+            .expect("reply memory lock")
+            .take()
+            .ok_or(FileError::ByteCapacity)?;
+        if !reservation.grow(envelope.len()) {
+            return Err(FileError::ByteCapacity);
+        }
+        self.state.lock().expect("transfer state lock").reserved += 1;
+        let slot = StageSlot {
+            access,
+            plane: self,
+            consumed: false,
+            reservation: Some(reservation),
+        };
+        Ok(slot.stage(operation, envelope))
     }
 
     /// Stage one envelope into a reserved slot and mint the reference a tool result
