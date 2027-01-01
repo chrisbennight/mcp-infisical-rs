@@ -256,22 +256,22 @@ fn approval_settings_from_env()
     }
     let ips = csv_setting("INFISICAL_MCP_APPROVAL_TRUSTED_PROXY_IPS", "127.0.0.1,::1")
         .into_iter()
-        .map(|value| value.parse())
-        .collect::<Result<Vec<std::net::IpAddr>, _>>()
-        .map_err(|_| SettingsError::Invalid {
+        .map(|value| value.parse().map_err(|error| format!("{value:?}: {error}")))
+        .collect::<Result<Vec<std::net::IpAddr>, String>>()
+        .map_err(|error| SettingsError::Invalid {
             variable: "INFISICAL_MCP_APPROVAL_TRUSTED_PROXY_IPS",
-            message: "use a comma-separated list of exact proxy IP addresses".into(),
+            message: format!("use a comma-separated list of exact proxy IP addresses: {error}"),
         })?;
     let presets = csv_setting(
         "INFISICAL_MCP_APPROVAL_DURATION_PRESETS_SECONDS",
         "300,900,3600,86400",
     )
     .into_iter()
-    .map(|value| value.parse())
-    .collect::<Result<Vec<u64>, _>>()
-    .map_err(|_| SettingsError::Invalid {
+    .map(|value| value.parse().map_err(|error| format!("{value:?}: {error}")))
+    .collect::<Result<Vec<u64>, String>>()
+    .map_err(|error| SettingsError::Invalid {
         variable: "INFISICAL_MCP_APPROVAL_DURATION_PRESETS_SECONDS",
-        message: "use a comma-separated list of positive durations in seconds".into(),
+        message: format!("use a comma-separated list of positive durations in seconds: {error}"),
     })?;
     Ok(Some(crate::human_approval::ApprovalSettings {
         public_origin: parse_url(

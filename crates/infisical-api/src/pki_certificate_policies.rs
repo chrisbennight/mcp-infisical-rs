@@ -1342,13 +1342,7 @@ impl InfisicalClient {
             .execute_mutation::<DeletePolicy>(&DeletePolicyRequest {
                 policy_id: policy_id.clone(),
             })
-            .await
-            .map_err(|error| match &error {
-                crate::ClientError::Api(failure) if failure.status() == 400 => {
-                    ResourceError::CertificatePolicyInUse
-                }
-                _ => ResourceError::Client(error),
-            })?;
+            .await?;
         let deleted = policy_from_wire(response.certificate_policy, project_id, Some(policy_id))?;
         if !policy_core_eq(&before, &deleted) {
             return Err(ResourceError::InvalidCertificatePolicyResponse);
@@ -1879,7 +1873,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn delete_sanitizes_the_pinned_in_use_rejection() {
+    async fn delete_returns_the_reason_infisical_gives() {
         let server = MockServer::start().await;
         mount_login(&server, "policy-delete-token").await;
         Mock::given(method("GET"))
@@ -1897,7 +1891,7 @@ mod tests {
                 "/api/v1/cert-manager/certificate-policies/{POLICY_ID}"
             )))
             .respond_with(ResponseTemplate::new(400).set_body_json(json!({
-                "message": "profile-name-must-not-cross-the-boundary"
+                "message": "Policy is used by certificate profile web-servers"
             })))
             .expect(1)
             .mount(&server)
@@ -1910,8 +1904,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert_eq!(error, ResourceError::CertificatePolicyInUse);
-        assert!(!error.to_string().contains("profile-name"));
+        assert!(error.to_string().contains("web-servers"), "{error}");
     }
 
     #[tokio::test]
@@ -1933,7 +1926,7 @@ mod tests {
                 "/api/v1/cert-manager/certificate-policies/{POLICY_ID}"
             )))
             .respond_with(ResponseTemplate::new(422).set_body_json(json!({
-                "message": "validation-detail-must-not-cross-the-boundary"
+                "message": "validation-detail"
             })))
             .expect(1)
             .mount(&server)

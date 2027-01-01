@@ -120,7 +120,7 @@ pub struct IdentityVerifier {
     settings: Arc<IdentityVerifierSettings>,
     client: reqwest::Client,
     cache: Arc<RwLock<KeyCache>>,
-    refresh: Arc<Mutex<Option<Instant>>>,
+    refresh: Arc<Mutex<Option<(Instant, String)>>>,
 }
 
 #[derive(Debug, Default)]
@@ -199,8 +199,13 @@ pub enum IdentityVerifierError {
     MissingKeyId,
     #[error("identity signing key is unavailable: {0}")]
     KeyUnavailable(String),
-    #[error("identity key refresh is cooling down; retry after {retry_after_seconds} seconds")]
-    KeyRefreshCooldown { retry_after_seconds: u64 },
+    #[error(
+        "identity key refresh is cooling down; retry after {retry_after_seconds} seconds: {cause}"
+    )]
+    KeyRefreshCooldown {
+        retry_after_seconds: u64,
+        cause: String,
+    },
     #[error("identity signing key is unusable: {0}")]
     InvalidJwks(String),
     #[error("identity token is invalid: {0}")]
@@ -330,12 +335,13 @@ impl IdentityVerifier {
         if let KeyLookup::Hit(key) = self.cache.read().await.lookup(key_id, now) {
             return Ok(key.clone());
         }
-        if let Some(deadline) = *retry_at {
+        if let Some((deadline, cause)) = &*retry_at {
             let remaining = deadline.saturating_duration_since(now);
             if !remaining.is_zero() {
                 return Err(IdentityVerifierError::KeyRefreshCooldown {
                     retry_after_seconds: remaining.as_secs()
                         + u64::from(remaining.subsec_nanos() != 0),
+                    cause: cause.clone(),
                 });
             }
         }
@@ -356,11 +362,17 @@ impl IdentityVerifier {
 
         // Reserve a bounded retry window before awaiting: cancellation releases the
         // lock, but must not let another caller immediately restart the failed fetch.
-        *retry_at = Some(now + self.settings.request_timeout + FAILED_KEY_REFRESH_COOLDOWN);
+        *retry_at = Some((
+            now + self.settings.request_timeout + FAILED_KEY_REFRESH_COOLDOWN,
+            "the previous key download did not finish".into(),
+        ));
         let set = match self.fetch_jwks().await {
             Ok(set) => set,
             Err(error) => {
-                *retry_at = Some(Instant::now() + FAILED_KEY_REFRESH_COOLDOWN);
+                *retry_at = Some((
+                    Instant::now() + FAILED_KEY_REFRESH_COOLDOWN,
+                    error.to_string(),
+                ));
                 return Err(error);
             }
         };
@@ -509,6 +521,7 @@ pub async fn require_mcp_authentication(
                 let mut response = unauthorized(&error.to_string());
                 if let IdentityVerifierError::KeyRefreshCooldown {
                     retry_after_seconds,
+                    ..
                 } = error
                 {
                     response
@@ -892,12 +905,13 @@ mod tests {
                 while let Some(result) = callers.join_next().await {
                     assert!(matches!(
                         result.unwrap(),
-                        Err(IdentityVerifierError::KeyRefreshCooldown { .. })
+                        Err(IdentityVerifierError::KeyRefreshCooldown { cause, .. })
+                            if cause.contains("503")
                     ));
                 }
             }
             assert_eq!(attempts.load(Ordering::SeqCst), 1);
-            *verifier.refresh.lock().await = Some(Instant::now());
+            *verifier.refresh.lock().await = Some((Instant::now(), String::new()));
             assert_eq!(
                 verifier.key_for("gateway-main").await.unwrap(),
                 signature_jwk()
@@ -943,8 +957,9 @@ mod tests {
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
         assert!(matches!(verifier.key_for("gateway-main").await,
-            Err(IdentityVerifierError::KeyRefreshCooldown { retry_after_seconds }) if retry_after_seconds <= 6));
-        assert!(verifier.refresh.lock().await.unwrap() <= Instant::now() + Duration::from_secs(6));
+            Err(IdentityVerifierError::KeyRefreshCooldown { retry_after_seconds, .. }) if retry_after_seconds <= 6));
+        let (deadline, _) = verifier.refresh.lock().await.clone().unwrap();
+        assert!(deadline <= Instant::now() + Duration::from_secs(6));
     }
 
     #[test]

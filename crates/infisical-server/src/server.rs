@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use tower::limit::GlobalConcurrencyLimitLayer;
-use tower_http::{timeout::TimeoutLayer, trace::TraceLayer};
+use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::{IdentityVerifier, IdentityVerifierError, IngressAuth, require_mcp_authentication},
@@ -159,9 +159,9 @@ pub fn build_router(
             .layer(GlobalConcurrencyLimitLayer::new(
                 settings.max_concurrent_requests,
             ))
-            .layer(TimeoutLayer::with_status_code(
-                StatusCode::REQUEST_TIMEOUT,
+            .layer(middleware::from_fn_with_state(
                 settings.request_timeout,
+                enforce_request_timeout,
             ))
     };
     let mut app = Router::new()
@@ -260,7 +260,11 @@ async fn serve_download(
     // reaching `serve` would consume the one-time envelope while delivering nothing, so
     // only a true GET may redeem a download.
     if method != axum::http::Method::GET {
-        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+        return reasoned(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "method_not_allowed",
+            "a download is redeemed with GET",
+        );
     }
     let Some(credential) = headers
         .get(TRANSFER_CREDENTIAL_HEADER)
@@ -283,8 +287,6 @@ async fn serve_download(
         )
             .into_response(),
         Err(error) => {
-            // The operator's log keeps the precise reason; the caller gets the bounded
-            // one, so a refusal is never an oracle for which identifiers are real.
             tracing::warn!(code = error.code(), %error, "refused a secret download");
             refusal(StatusCode::FORBIDDEN, &error)
         }
@@ -292,17 +294,13 @@ async fn serve_download(
 }
 
 fn refusal(status: StatusCode, error: &FileError) -> Response {
-    let reason = match error {
-        // The log says which; an unauthenticated peer must not learn which
-        // references exist.
-        FileError::UnknownReference | FileError::BadCredential => {
-            "the reference is unknown, used or expired, or its credential is wrong".to_owned()
-        }
-        error => error.to_string(),
-    };
+    reasoned(status, error.code(), &error.to_string())
+}
+
+fn reasoned(status: StatusCode, code: &str, reason: &str) -> Response {
     (
         status,
-        Json(serde_json::json!({ "error": error.public_code(), "reason": reason })),
+        Json(serde_json::json!({ "error": code, "reason": reason })),
     )
         .into_response()
 }
@@ -323,11 +321,39 @@ async fn run_sweeper(plane: Arc<SecretFilePlane>, cancellation: CancellationToke
 
 async fn enforce_body_limit(State(limit): State<usize>, request: Request, next: Next) -> Response {
     let (parts, body) = request.into_parts();
-    let Ok(bytes) = to_bytes(body, limit).await else {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    let bytes = match to_bytes(body, limit).await {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let reason = format!(
+                "the request body was not read: {}; INFISICAL_MCP_MAX_BODY_BYTES allows {limit} bytes",
+                infisical_api::error_chain(&error)
+            );
+            tracing::warn!(reason, "refused a request body");
+            return reasoned(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "request_body_refused",
+                &reason,
+            );
+        }
     };
     next.run(Request::from_parts(parts, Body::from(bytes)))
         .await
+}
+
+async fn enforce_request_timeout(
+    State(limit): State<Duration>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if let Ok(response) = tokio::time::timeout(limit, next.run(request)).await {
+        return response;
+    }
+    let reason = format!(
+        "no answer within the {} seconds of INFISICAL_MCP_REQUEST_TIMEOUT_SECONDS; a change may still have been applied",
+        limit.as_secs_f64()
+    );
+    tracing::warn!(reason, "request timed out");
+    reasoned(StatusCode::REQUEST_TIMEOUT, "request_timeout", &reason)
 }
 
 async fn healthz() -> impl IntoResponse {
@@ -7146,7 +7172,7 @@ mod tests {
         assert_eq!(envelope["operation"], "secrets.reveal");
         assert_eq!(envelope["data"]["secretValue"], "wire-plane-canary");
 
-        // Single use: a served envelope is gone, and the refusal is the bounded code.
+        // Single use: a served envelope is gone, and the refusal says so.
         let replay = router
             .clone()
             .oneshot(download_request(credential))
@@ -7154,7 +7180,7 @@ mod tests {
             .expect("replayed download response");
         assert_eq!(replay.status(), StatusCode::FORBIDDEN);
         let replay = json_body(replay).await;
-        assert_eq!(replay["error"], "infisical_file_unauthorized");
+        assert_eq!(replay["error"], "infisical_file_unknown_reference");
     }
 
     #[tokio::test]

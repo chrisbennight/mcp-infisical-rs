@@ -1006,10 +1006,6 @@ pub enum ResourceError {
     InvalidCertificateAuthorityProjectKind,
     #[error("Infisical certificate-authority response violated the bounded typed contract")]
     InvalidCertificateAuthorityResponse,
-    #[error(
-        "certificate policy is in use; change dependent Certificate Manager configuration before retrying deletion"
-    )]
-    CertificatePolicyInUse,
     #[error("the certificate policy does not belong to the supplied Certificate Manager project")]
     InvalidCertificatePolicyScope,
     #[error("Infisical certificate-policy response violated the bounded typed contract")]

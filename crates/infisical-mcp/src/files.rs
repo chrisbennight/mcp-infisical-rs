@@ -141,7 +141,7 @@ impl std::fmt::Display for FileError {
 }
 
 impl FileError {
-    /// Internal code for the operator's log.
+    /// Stable code of the refusal, for the caller and the log.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -153,20 +153,6 @@ impl FileError {
             Self::SizeMismatch => "infisical_file_size_mismatch",
             Self::DigestMismatch => "infisical_file_digest_mismatch",
             Self::UnsupportedDigest => "infisical_file_unsupported_digest",
-        }
-    }
-
-    /// The code the download route puts on the wire.
-    ///
-    /// Every way of failing to present valid authority collapses to one value: a caller
-    /// must not be able to tell a live download it guessed wrong from one that never
-    /// existed, was already served, or expired — each distinct answer is an oracle for
-    /// which identifiers are real.
-    #[must_use]
-    pub fn public_code(&self) -> &'static str {
-        match self {
-            Self::UnknownReference | Self::BadCredential => "infisical_file_unauthorized",
-            _ => self.code(),
         }
     }
 }

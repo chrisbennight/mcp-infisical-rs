@@ -845,28 +845,15 @@ struct UpstreamErrorBody {
 }
 
 impl UpstreamErrorBody {
-    /// Infisical answers `{reqId, statusCode, error, message, details?}`, where a
-    /// rejected input has a list of problems as its message. Anything else, such
-    /// as a proxy's error page, is kept as it arrived.
+    /// Keep the whole body as it arrived. Infisical answers
+    /// `{reqId, statusCode, error, message, details?}`; only the request ID is read.
     fn parse(body: &[u8]) -> Self {
-        let text = || String::from_utf8_lossy(body).trim().to_owned();
-        let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
-            return Self {
-                message: text(),
-                request_id: None,
-            };
-        };
-        let mut message = match &value["message"] {
-            serde_json::Value::Null => text(),
-            serde_json::Value::String(message) => message.clone(),
-            other => other.to_string(),
-        };
-        if !value["details"].is_null() && !value["message"].is_null() {
-            message = format!("{message} {}", value["details"]);
-        }
+        let request_id = serde_json::from_slice::<serde_json::Value>(body)
+            .ok()
+            .and_then(|value| value["reqId"].as_str().map(str::to_owned));
         Self {
-            message,
-            request_id: value["reqId"].as_str().map(str::to_owned),
+            message: String::from_utf8_lossy(body).into_owned(),
+            request_id,
         }
     }
 }
@@ -1937,10 +1924,13 @@ mod tests {
         assert_eq!(failure.kind(), ApiErrorKind::PermissionDenied);
         assert_eq!(failure.status(), 403);
         assert_eq!(failure.request_id(), Some("request-123"));
-        assert_eq!(
-            failure.message(),
-            r#"You are not allowed to read on secret-folders [{"action":"read"}]"#
-        );
+        for part in [
+            "PermissionDenied",
+            "You are not allowed to read on secret-folders",
+            r#"[{"action":"read"}]"#,
+        ] {
+            assert!(failure.message().contains(part), "{}", failure.message());
+        }
         assert!(error.to_string().contains(failure.message()));
     }
 

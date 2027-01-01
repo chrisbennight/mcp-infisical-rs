@@ -262,9 +262,9 @@ impl ServerHandler for InfisicalMcp {
                                 .authorize_download(&params.uri)
                                 .map_err(|error| McpError::invalid_params(error.to_string(), None))
                                 .and_then(|authorized| {
-                                    serde_json::to_value(authorized).map_err(|_| {
+                                    serde_json::to_value(authorized).map_err(|error| {
                                         McpError::internal_error(
-                                            "serialize download authorization",
+                                            format!("serialize download authorization: {error}"),
                                             None,
                                         )
                                     })
@@ -287,9 +287,9 @@ impl ServerHandler for InfisicalMcp {
                                 .authorize_upload(params)
                                 .map_err(|error| McpError::invalid_params(error.to_string(), None))
                                 .and_then(|authorized| {
-                                    serde_json::to_value(authorized).map_err(|_| {
+                                    serde_json::to_value(authorized).map_err(|error| {
                                         McpError::internal_error(
-                                            "serialize upload authorization",
+                                            format!("serialize upload authorization: {error}"),
                                             None,
                                         )
                                     })

@@ -8930,8 +8930,11 @@ fn resolve_secret_value(
             let bytes = plane.take_received(&reference.uri).ok_or_else(|| {
                 McpError::invalid_params("no uploaded secret value matches that reference", None)
             })?;
-            let text = std::str::from_utf8(&bytes).map_err(|_| {
-                McpError::invalid_params("an uploaded secret value must be UTF-8 text", None)
+            let text = std::str::from_utf8(&bytes).map_err(|error| {
+                McpError::invalid_params(
+                    format!("an uploaded secret value must be UTF-8 text: {error}"),
+                    None,
+                )
             })?;
             Ok(SecretValue::new(text))
         }
@@ -8953,8 +8956,9 @@ fn resolve_uploaded_secret(
     let bytes = plane.take_received(&reference.uri).ok_or_else(|| {
         McpError::invalid_params(format!("no uploaded value matches {field}"), None)
     })?;
-    let text = std::str::from_utf8(&bytes)
-        .map_err(|_| McpError::invalid_params(format!("{field} must contain UTF-8 text"), None))?;
+    let text = std::str::from_utf8(&bytes).map_err(|error| {
+        McpError::invalid_params(format!("{field} must contain UTF-8 text: {error}"), None)
+    })?;
     Ok(SecretValue::new(text))
 }
 
@@ -11901,8 +11905,7 @@ async fn dispatch_executor(
             format!(
                 "{operation} is a {tier} operation and cannot be called through \
                  {tier_executor}. Resend this request to {correct}, unchanged apart from the \
-                 tool name. The arguments are not repeated here because they may carry a \
-                 secret value.",
+                 tool name.",
                 operation = request.operation,
                 tier = declared.slug(),
                 tier_executor = tier.executor(),
@@ -26985,17 +26988,12 @@ mod tests {
             wrong_tier.message
         );
         // Naming the executor is not enough: the caller has to be told what to
-        // do with it, and why the arguments are absent rather than forgotten.
+        // do with it.
         assert!(
             wrong_tier
                 .message
                 .contains("Resend this request to infisical_destroy"),
             "a tier mismatch must say to resend the request there: {}",
-            wrong_tier.message
-        );
-        assert!(
-            wrong_tier.message.contains("may carry a secret"),
-            "a tier mismatch must say why the arguments are not repeated: {}",
             wrong_tier.message
         );
         assert!(

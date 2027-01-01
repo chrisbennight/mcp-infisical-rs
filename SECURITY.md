@@ -31,10 +31,10 @@ single-use references for compatible clients. It is not a universal MCP client
 feature and does not add per-user authorization. Stdio cannot use it. See
 [connection and delivery guidance](docs/standalone.md).
 
-Secret-bearing Rust values redact their formatting; SDK payload logs are
-suppressed and diagnostics go to stderr. This cannot control how a client,
-reverse proxy, debugger, or crash collector records secrets. Protect those
-systems too. Never automatically repeat a mutation after an uncertain outcome.
+Secret-bearing Rust values redact their formatting, and diagnostics go to
+stderr. At the `debug` level the MCP library logs whole protocol messages. This
+cannot control how a client, reverse proxy, debugger, or crash collector records
+secrets. Protect those systems too. Never automatically repeat a mutation after an uncertain outcome.
 
 ## Reporting
 

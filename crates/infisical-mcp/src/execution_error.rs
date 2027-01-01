@@ -255,14 +255,8 @@ pub(crate) fn name_error(operation: &str, mut result: CallToolResult) -> CallToo
         return result;
     };
     error.insert("operation".into(), operation.into());
-    // A refused argument may be a secret the caller typed, so its text goes to the
-    // caller and only its path to the log. Every other error is logged in full.
-    if let Some(path) = error.get("fieldPath") {
-        tracing::warn!(operation, %path, "refused arguments");
-    } else {
-        let error = serde_json::Value::Object(error.clone());
-        tracing::warn!(operation, %error, "operation failed");
-    }
+    let logged = serde_json::Value::Object(error.clone());
+    tracing::warn!(operation, error = %logged, "operation failed");
     let mut named = CallToolResult::structured(
         result
             .structured_content
@@ -339,7 +333,6 @@ impl ExecutionError {
             | ResourceError::InvalidCertificateAuthorityScope
             | ResourceError::InvalidCertificateAuthorityCertificateState
             | ResourceError::InvalidCertificateAuthorityProjectKind
-            | ResourceError::CertificatePolicyInUse
             | ResourceError::InvalidCertificatePolicyScope
             | ResourceError::InvalidCertificateInventoryScope
             | ResourceError::CertificatePrivateKeyUnavailable

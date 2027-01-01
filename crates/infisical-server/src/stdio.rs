@@ -17,7 +17,7 @@ use crate::config::StdioSettings;
 /// Serve a local client using the same typed handler as HTTP, without a listener.
 ///
 /// # Errors
-/// Returns a bounded diagnostic if initialization or the service task fails.
+/// Returns the cause if initialization or the service task fails.
 pub async fn serve(settings: StdioSettings, cancellation: CancellationToken) -> anyhow::Result<()> {
     let (input, output) = rmcp::transport::stdio();
     let reader = FramedRead::new(
@@ -25,14 +25,10 @@ pub async fn serve(settings: StdioSettings, cancellation: CancellationToken) -> 
         JsonRpcMessageCodec::<ClientJsonRpcMessage>::new_with_max_length(settings.max_body_bytes),
     )
     .scan((), |(), result| {
-        // A framing error ends this connection. Do not log parser errors: their
-        // messages may quote secret-bearing input.
-        let message = if let Ok(message) = result {
-            Some(message)
-        } else {
-            tracing::warn!("stdio connection closed: invalid or oversized MCP message");
-            None
-        };
+        // A framing error ends this connection.
+        let message = result
+            .inspect_err(|error| tracing::warn!(%error, "stdio connection closed"))
+            .ok();
         std::future::ready(message)
     });
     let writer = FramedWrite::new(

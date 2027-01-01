@@ -153,12 +153,7 @@ fn init_tracing(level: &str) {
             fmt::layer()
                 .json()
                 .with_target(true)
-                .with_writer(std::io::stderr)
-                // The SDK logs raw protocol messages, including malformed inputs.
-                // Keep our bounded operational diagnostics instead of payload logs.
-                .with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
-                    !metadata.target().starts_with("rmcp")
-                })),
+                .with_writer(std::io::stderr),
         )
         .try_init();
 }
