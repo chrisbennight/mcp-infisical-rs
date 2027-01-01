@@ -115,8 +115,7 @@ pub struct IdentityVerifierSettings {
     pub issuer: String,
     /// The only identity token audience this server accepts. The gateway
     /// issues each token for the upstream name it is registered under, so this
-    /// keeps two servers that share a gateway bearer from accepting each
-    /// other's calls.
+    /// keeps two servers from accepting each other's identity tokens.
     pub audience: String,
     /// When set, tokens are Authentik access tokens: signed with RS256, and
     /// naming this gateway as their outermost `act.sub`.

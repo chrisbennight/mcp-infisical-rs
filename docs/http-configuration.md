@@ -20,7 +20,7 @@ approval.
 
 Configure both `INFISICAL_MCP_IDENTITY_ISSUER` and
 `INFISICAL_MCP_IDENTITY_JWKS_URL`, or neither. Without them, a server that accepts
-Authentik tokens rejects any request that includes `X-MCP-Identity`.
+Authentik tokens rejects a shared key sent with `X-MCP-Identity`.
 
 Each accepted request logs `gateway login accepted` with `user` (`sub` or
 `shared-key`) and, when present, `program` (`act.act.sub`).
@@ -44,9 +44,9 @@ configured; `Host` is always matched against exact authorities.
 identities. It defaults to `infisical`. The gateway issues each identity
 token for the name the server is registered under. If a second instance is
 registered under another name, such as `infisical_parents`, set this variable to
-that name so two servers sharing one gateway bearer still reject each other's
-calls. The value must be 1 to 255 visible ASCII characters with no spaces; any
-other value prevents the server from starting.
+that name so two servers reject each other's identity tokens. A shared key without
+an identity token works on every server configured with that key. The value must be
+1 to 255 visible ASCII characters with no spaces; any other value prevents the server from starting.
 
 A gateway that exchanges the user's token at Authentik can send the result as the
 bearer, with no `X-MCP-Identity`. Set all four settings, or none, in the gateway
