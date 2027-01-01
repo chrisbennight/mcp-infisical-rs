@@ -4,9 +4,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     EnvironmentSlug, InfisicalClient, MutationOperation, Page, PageRequest, ReadOperation,
-    ResourceError, SecretImportId, SecretImportPosition, SecretPath, SecretScope,
+    ResourceError, RevealedSecret, SecretImportId, SecretImportPosition, SecretPath, SecretScope,
+    SecretValue,
     client::{ApiVersion, Endpoint, sealed},
     resources::paginate_with,
+    secrets::deserialize_secret_value,
 };
 
 /// Concise Infisical environment metadata attached to an import source.
@@ -308,6 +310,44 @@ impl ReadOperation for ListSecretImports {
     }
 }
 
+#[derive(Deserialize)]
+struct ImportedSecretsResponse {
+    secrets: Vec<ImportedSecretsWire>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportedSecretsWire {
+    secret_path: String,
+    environment: String,
+    secrets: Vec<ImportedSecretWire>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportedSecretWire {
+    id: String,
+    version: u64,
+    #[serde(rename = "type")]
+    secret_type: String,
+    secret_key: String,
+    #[serde(deserialize_with = "deserialize_secret_value")]
+    secret_value: SecretValue,
+}
+
+struct ReadImportedSecrets;
+
+impl sealed::Sealed for ReadImportedSecrets {}
+
+impl ReadOperation for ReadImportedSecrets {
+    type Query = ListSecretImportsQuery;
+    type Output = ImportedSecretsResponse;
+
+    fn endpoint(_query: &Self::Query) -> Endpoint {
+        Endpoint::from_static(ApiVersion::V2, "secret-imports/secrets")
+    }
+}
+
 struct GetSecretImport;
 
 impl sealed::Sealed for GetSecretImport {}
@@ -417,6 +457,46 @@ impl InfisicalClient {
         })
     }
 
+    /// Read every secret the imports of one scope bring in, with its value.
+    ///
+    /// Each returned secret names the environment and path it comes from.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed client error.
+    pub async fn read_imported_secrets(
+        &self,
+        target: &SecretScope,
+    ) -> Result<Vec<RevealedSecret>, ResourceError> {
+        let response = self
+            .execute_read::<ReadImportedSecrets>(&ListSecretImportsQuery {
+                project_id: target.project_id().as_str().to_owned(),
+                environment: target.environment().as_str().to_owned(),
+                path: target.path().as_str().to_owned(),
+            })
+            .await?;
+        Ok(response
+            .secrets
+            .into_iter()
+            .flat_map(|source| {
+                let ImportedSecretsWire {
+                    secret_path,
+                    environment,
+                    secrets,
+                } = source;
+                secrets.into_iter().map(move |secret| RevealedSecret {
+                    id: secret.id,
+                    name: secret.secret_key,
+                    environment: environment.clone(),
+                    version: secret.version,
+                    secret_type: secret.secret_type,
+                    secret_path: secret_path.clone(),
+                    secret_value: secret.secret_value,
+                })
+            })
+            .collect())
+    }
+
     /// Get one value-free secret import by its opaque identifier.
     ///
     /// # Errors
@@ -500,7 +580,7 @@ impl InfisicalClient {
             .into_resource(SecretImportTarget::from(target)))
     }
 
-    /// Delete one exact secret import after explicit confirmation.
+    /// Delete one exact secret import.
     ///
     /// # Errors
     ///
@@ -509,11 +589,7 @@ impl InfisicalClient {
         &self,
         target: &SecretScope,
         secret_import_id: &SecretImportId,
-        confirm: bool,
     ) -> Result<SecretImport, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SecretImportDeletionNotConfirmed);
-        }
         let response = self
             .execute_mutation::<DeleteSecretImport>(&DeleteSecretImportRequest {
                 secret_import_id: secret_import_id.clone(),
@@ -753,7 +829,7 @@ mod tests {
             .await
             .unwrap();
         let deleted = client
-            .delete_secret_import(&target, &import_id, true)
+            .delete_secret_import(&target, &import_id)
             .await
             .unwrap();
 
@@ -794,13 +870,6 @@ mod tests {
                 .await
                 .unwrap_err(),
             crate::ResourceError::CyclicSecretImport
-        );
-        assert_eq!(
-            client
-                .delete_secret_import(&target, &import_id, false)
-                .await
-                .unwrap_err(),
-            crate::ResourceError::SecretImportDeletionNotConfirmed
         );
         assert!(server.received_requests().await.unwrap().is_empty());
     }

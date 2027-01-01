@@ -2,17 +2,12 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use thiserror::Error;
 
-/// Maximum page size supported by the certificate inventory endpoint.
-pub const MAX_PAGE_SIZE: usize = 100;
-/// Maximum supported offset for one bounded MCP collection traversal.
-pub const MAX_PAGE_OFFSET: u32 = 100_000;
-
 /// A validated offset window for one bounded collection result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PageRequest {
     /// Zero-based offset into the bounded collection.
-    #[schemars(range(min = 0, max = 100_000))]
+    #[schemars(range(min = 0))]
     offset: u32,
     /// Maximum number of records returned by this page.
     #[schemars(range(min = 1))]
@@ -27,14 +22,10 @@ impl PageRequest {
     ///
     /// # Errors
     ///
-    /// Returns an error when the limit is zero, or
-    /// when the offset is above [`MAX_PAGE_OFFSET`].
+    /// Returns an error when the limit is zero.
     pub fn new(offset: u32, limit: usize) -> Result<Self, PaginationError> {
         if limit == 0 {
             return Err(PaginationError::InvalidLimit);
-        }
-        if offset > MAX_PAGE_OFFSET {
-            return Err(PaginationError::OffsetLimit);
         }
         Ok(Self {
             offset,
@@ -138,7 +129,7 @@ pub enum PaginationError {
 mod tests {
     use schemars::schema_for;
 
-    use super::{MAX_PAGE_OFFSET, Page, PageRequest, PaginationError};
+    use super::{Page, PageRequest, PaginationError};
 
     #[test]
     fn pagination_is_bounded_and_continuations_follow_the_contract() {
@@ -147,10 +138,6 @@ mod tests {
             PaginationError::InvalidLimit
         );
         assert_eq!(PageRequest::new(0, usize::MAX).unwrap().limit(), usize::MAX);
-        assert_eq!(
-            PageRequest::new(MAX_PAGE_OFFSET + 1, 1).unwrap_err(),
-            PaginationError::OffsetLimit
-        );
 
         let request = PageRequest::new(20, 2).unwrap();
         assert_eq!(request.offset(), 20);
@@ -173,7 +160,6 @@ mod tests {
         );
 
         let schema = serde_json::to_value(schema_for!(PageRequest)).unwrap();
-        assert_eq!(schema["properties"]["offset"]["maximum"], MAX_PAGE_OFFSET);
         assert_eq!(schema["properties"]["limit"]["minimum"], 1);
         assert!(schema["properties"]["limit"].get("maximum").is_none());
     }

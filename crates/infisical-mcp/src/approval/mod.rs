@@ -72,7 +72,7 @@ impl HumanApprover {
 }
 
 fn identity(value: &str) -> bool {
-    !value.trim().is_empty() && value.len() <= 512 && !value.chars().any(char::is_control)
+    !value.trim().is_empty() && !value.chars().any(char::is_control)
 }
 
 /// Exact resource scope proven by the typed operation adapter.

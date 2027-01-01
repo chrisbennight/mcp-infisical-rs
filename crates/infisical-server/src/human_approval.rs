@@ -89,13 +89,11 @@ impl HumanApproval {
     ) -> Result<Arc<Self>, ApprovalError> {
         let secret = settings.proxy_bearer.expose_secret();
         if secret.len() < 32
-            || secret.len() > 4096
             || secret.bytes().any(|byte| !byte.is_ascii_graphic())
             || bearers.accepts(secret.as_bytes())
             || settings.trusted_proxy_ips.is_empty()
             || settings.approver_users.is_empty() && settings.approver_groups.is_empty()
             || settings.duration_presets.is_empty()
-            || settings.duration_presets.len() > 16
             || settings
                 .duration_presets
                 .iter()
@@ -105,9 +103,7 @@ impl HumanApproval {
                 .iter()
                 .chain(&settings.approver_groups)
                 .chain(&settings.denied_users)
-                .any(|name| {
-                    name.trim().is_empty() || name.len() > 512 || name.chars().any(char::is_control)
-                })
+                .any(|name| name.trim().is_empty() || name.chars().any(char::is_control))
         {
             return Err(ApprovalError::InvalidConfiguration);
         }
@@ -207,9 +203,6 @@ async fn authenticate(
         }
         let groups =
             crate::auth::single_header(request.headers(), "x-authentik-groups").unwrap_or("");
-        if groups.len() > 4096 {
-            return None;
-        }
         if !app
             .settings
             .approver_users

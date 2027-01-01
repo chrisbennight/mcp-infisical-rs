@@ -25,11 +25,11 @@ through the operator's deployment system:
 | `INFISICAL_MCP_APPROVAL_APPROVER_USERS` | empty | Comma-separated Authentik usernames permitted to decide |
 | `INFISICAL_MCP_APPROVAL_APPROVER_GROUPS` | empty | Comma-separated Authentik groups permitted to decide; at least one user or group is required |
 | `INFISICAL_MCP_APPROVAL_DENIED_USERS` | empty | Comma-separated service or other accounts excluded even if they match an allowed group |
-| `INFISICAL_MCP_APPROVAL_DURATION_PRESETS_SECONDS` | `300,900,3600,86400` | Between one and sixteen positive presets within the maximum duration |
-| `INFISICAL_MCP_APPROVAL_MAX_DURATION_SECONDS` | `86400` | Maximum custom or preset duration; configurable up to one year |
-| `INFISICAL_MCP_APPROVAL_PENDING_TTL_SECONDS` | `900` | Time to decide a pending request; configurable from one second to one day |
-| `INFISICAL_MCP_APPROVAL_ONCE_TTL_SECONDS` | `300` | Time to redeem an approved single attempt; configurable up to one hour |
-| `INFISICAL_MCP_APPROVAL_MAX_SESSIONS` | `256` | Total bounded session capacity, including in-flight attempts; at most 1024 |
+| `INFISICAL_MCP_APPROVAL_DURATION_PRESETS_SECONDS` | `300,900,3600,86400` | Positive presets within the maximum duration |
+| `INFISICAL_MCP_APPROVAL_MAX_DURATION_SECONDS` | `86400` | Maximum custom or preset duration |
+| `INFISICAL_MCP_APPROVAL_PENDING_TTL_SECONDS` | `900` | Time to decide a pending request |
+| `INFISICAL_MCP_APPROVAL_ONCE_TTL_SECONDS` | `300` | Time to redeem an approved single attempt |
+| `INFISICAL_MCP_APPROVAL_MAX_SESSIONS` | `256` | Total bounded session capacity, including in-flight attempts |
 | `INFISICAL_MCP_APPROVAL_MAX_PENDING_PER_CLIENT` | `8` | Pending requests per verified owner, no greater than total capacity |
 
 Use an Authentik proxy provider/outpost and an authenticating reverse proxy for
@@ -63,8 +63,8 @@ same-origin assets. No browser-side dependency downloads are needed.
 ## Human decisions and their scope
 
 The dashboard shows the operation, authenticated client and calling actor,
-available project/environment scope, a bounded coordinate/identifier preview,
-and remaining time. The preview uses selected metadata fields from validated
+available project/environment scope, a coordinate and identifier preview, and
+remaining time. The preview uses selected metadata fields from validated
 inputs; it omits secret values, provider configuration, file credentials, and
 complete arguments. It does not establish authority. Compare the intended work
 with the client before approving when the preview is insufficient.
@@ -82,12 +82,12 @@ argument requires a fresh request. **Approve for duration** starts the clock
 when the human decides and offers two choices:
 
 - **Client global:** all operations otherwise available to that authenticated
-  client carrying this token. Infisical permissions, operation profiles,
-  confirmations, and gateway policy still apply.
+  client carrying this token. Infisical permissions, operation profiles, and
+  gateway policy still apply.
 - **Project/environment:** only supported operations in the exact project ID
-  and environment slug consumed by the typed API handler. This grants access
-  to a namespace for the approved period, including resources created there
-  later; it does not pin an immutable environment object or a particular path.
+  and environment slug consumed by the typed API handler. This grants access to
+  a namespace for the approved period, including resources created there later;
+  it does not pin an immutable environment object or a particular path.
 
 Project/environment restriction is available for secret metadata listing,
 exact secret reveal/create/update/delete, secret batches, and folder
@@ -158,9 +158,10 @@ their own identity or replaying mutations; see [Gateway integration](gateway-rol
 
 Approval is bounded and process-local. Run one instance, or consistently route
 MCP requests, human decisions, and transfers to the instance that created the
-session. Restart invalidates all pending and active tokens. There is no database
-or cross-instance replication. Capacity limits fail closed; clients should
-reuse their token rather than repeatedly creating pending requests.
+session. Restart invalidates all pending and active tokens. There is no
+database or cross-instance replication. When the session capacity is used up,
+new requests are refused; clients should reuse their token rather than
+repeatedly creating pending requests.
 
 The store records events without credential values before granting or admitting
 permission. The host retains a bounded in-memory history of recent events and

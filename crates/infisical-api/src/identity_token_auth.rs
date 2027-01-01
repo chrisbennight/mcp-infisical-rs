@@ -15,8 +15,6 @@ use crate::{
 pub const MAX_TOKEN_AUTH_LIST_OFFSET: u32 = 100;
 /// Maximum lifetime accepted by the pinned Token Auth configuration routes.
 pub const MAX_TOKEN_AUTH_LIFETIME_SECONDS: u32 = 315_360_000;
-/// Maximum operator label accepted at the MCP boundary.
-pub const MAX_TOKEN_AUTH_TOKEN_NAME_BYTES: usize = 128;
 
 /// Validation failures for Token Auth configuration and token metadata.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -28,9 +26,7 @@ pub enum TokenAuthInputError {
     #[error("access token TTL must not exceed a non-zero access token maximum TTL")]
     TokenLifetimeOrder,
     /// A token name was padded, empty, unbounded, or control-bearing.
-    #[error(
-        "token name must contain 1 to 128 bytes without surrounding whitespace or control characters"
-    )]
+    #[error("token name must not be empty or have surrounding whitespace or control characters")]
     InvalidTokenName,
     /// An organization slug was outside the pinned slug contract.
     #[error("organization slug must contain 1 to 64 lowercase words separated by single hyphens")]
@@ -215,10 +211,7 @@ impl TokenAuthTokenCreation {
 }
 
 fn is_valid_name(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= MAX_TOKEN_AUTH_TOKEN_NAME_BYTES
-        && value.trim() == value
-        && !value.chars().any(char::is_control)
+    !value.is_empty() && value.trim() == value && !value.chars().any(char::is_control)
 }
 
 fn is_valid_slug(value: &str) -> bool {
@@ -620,19 +613,15 @@ impl InfisicalClient {
         Ok(response.identity_token_auth)
     }
 
-    /// Remove Token Auth and revoke its credentials after confirmation.
+    /// Remove Token Auth and revoke its credentials.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn remove_token_auth(
         &self,
         identity_id: &IdentityId,
-        confirm: bool,
     ) -> Result<TokenAuthConfig, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::TokenAuthRemovalNotConfirmed);
-        }
         let response = self
             .execute_mutation::<RemoveTokenAuth>(&IdentityPathQuery {
                 identity_id: identity_id.clone(),
@@ -737,19 +726,15 @@ impl InfisicalClient {
         Ok(response.token)
     }
 
-    /// Revoke one exact Token Auth credential after confirmation.
+    /// Revoke one exact Token Auth credential.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn revoke_token_auth_token(
         &self,
         token_id: &TokenAuthTokenId,
-        confirm: bool,
     ) -> Result<TokenAuthTokenRevocation, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::TokenAuthTokenRevocationNotConfirmed);
-        }
         Ok(self
             .execute_mutation::<RevokeToken>(&TokenPathQuery {
                 token_id: token_id.clone(),
@@ -910,30 +895,16 @@ mod tests {
             .update_token_auth(&identity_id, TokenAuthChange::AccessTokenUseLimit(20))
             .await
             .unwrap();
-        client.remove_token_auth(&identity_id, true).await.unwrap();
+        client.remove_token_auth(&identity_id).await.unwrap();
     }
 
     #[tokio::test]
-    async fn destructive_actions_and_invalid_names_fail_before_authentication() {
+    async fn invalid_names_and_offsets_fail_before_authentication() {
         let server = MockServer::start().await;
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let identity_id = IdentityId::new("identity-1").unwrap();
         let token_id = TokenAuthTokenId::new("token-1").unwrap();
 
-        assert_eq!(
-            client
-                .remove_token_auth(&identity_id, false)
-                .await
-                .unwrap_err(),
-            ResourceError::TokenAuthRemovalNotConfirmed
-        );
-        assert_eq!(
-            client
-                .revoke_token_auth_token(&token_id, false)
-                .await
-                .unwrap_err(),
-            ResourceError::TokenAuthTokenRevocationNotConfirmed
-        );
         assert_eq!(
             client
                 .update_token_auth_token(&token_id, " padded ".into())
@@ -1109,7 +1080,7 @@ mod tests {
         );
         assert_eq!(
             client
-                .revoke_token_auth_token(&token_id, true)
+                .revoke_token_auth_token(&token_id)
                 .await
                 .unwrap()
                 .message,

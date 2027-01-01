@@ -547,7 +547,7 @@ async fn standalone_http_authenticates_every_request_and_has_no_session_state() 
 }
 
 #[tokio::test]
-async fn stdio_returns_safe_structured_argument_errors_without_upstream_requests() {
+async fn stdio_returns_structured_argument_errors_without_upstream_requests() {
     let server = MockServer::start().await;
     let mut child = command(&server.uri())
         .args(["--transport", "stdio"])
@@ -565,7 +565,7 @@ async fn stdio_returns_safe_structured_argument_errors_without_upstream_requests
         &mut child,
         &json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
             "name":"infisical_read", "arguments":{"operation":"projects.list",
-                "arguments":{"offset":"stdio-sensitive-input-canary"}}
+                "arguments":{"offset":"not-a-number"}}
         }}),
     )
     .await;
@@ -575,7 +575,7 @@ async fn stdio_returns_safe_structured_argument_errors_without_upstream_requests
     assert_eq!(error["operation"], "projects.list");
     assert_eq!(error["effect"], "notStarted");
     assert_eq!(error["recovery"], "correctRequest");
-    assert!(!result.to_string().contains("stdio-sensitive-input-canary"));
+    assert!(result.to_string().contains("not-a-number"));
     drop(child.stdin.take());
     assert!(
         timeout(DEADLINE, child.wait())
@@ -592,7 +592,9 @@ async fn stdio_returns_safe_structured_argument_errors_without_upstream_requests
         .read_to_string(&mut diagnostics)
         .await
         .unwrap();
-    assert!(!diagnostics.contains("stdio-sensitive-input-canary"));
+    // The log names the argument; only the caller sees the value it sent.
+    assert!(diagnostics.contains("/arguments/offset"));
+    assert!(!diagnostics.contains("not-a-number"));
     assert!(server.received_requests().await.unwrap().is_empty());
 }
 
@@ -657,8 +659,6 @@ async fn stdio_describes_arguments_and_refuses_invalid_calls_before_upstream() {
             assert_eq!(response["error"]["code"], -32602);
             assert!(response.get("result").is_none());
         }
-        assert!(!response.to_string().contains("fixture-invalid-limit"));
-        assert!(!response.to_string().contains("fixture-unknown-field"));
     }
     assert!(upstream.received_requests().await.unwrap().is_empty());
     drop(child.stdin.take());

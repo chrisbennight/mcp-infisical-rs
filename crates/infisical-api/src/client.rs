@@ -19,13 +19,12 @@ use crate::{
 
 const UNIVERSAL_AUTH_LOGIN_PATH: &str = "auth/universal-auth/login";
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-const MAXIMUM_REQUEST_TIMEOUT: Duration = Duration::from_mins(2);
 const DEFAULT_MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-/// Largest configured upstream response body, used to bound downstream delivery.
+/// Largest response size that can be configured. Each file delivery sets aside
+/// memory for a response of this size before the operation runs.
 pub const MAXIMUM_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const DEFAULT_TOKEN_REFRESH_SKEW: Duration = Duration::from_secs(30);
 const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 32;
-const MAXIMUM_CONCURRENT_REQUESTS: usize = 256;
 const AUTH_FAILURE_COOLDOWN: Duration = Duration::from_secs(5);
 const AUTH_REJECTION_COOLDOWN: Duration = Duration::from_secs(30);
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(300);
@@ -425,7 +424,7 @@ impl InfisicalClient {
             .send_json_with_empty_policy(request, O::accepts_empty_response())
             .await
             .map_err(|error| match error {
-                ClientError::InvalidResponse => ClientError::InvalidMutationResponse,
+                ClientError::InvalidResponse(cause) => ClientError::InvalidMutationResponse(cause),
                 other => other,
             });
         if matches!(response, Err(ClientError::Api(ref error)) if error.kind == ApiErrorKind::Authentication)
@@ -620,13 +619,17 @@ impl InfisicalClient {
             )
             .await?;
         if response.access_token.0.expose_secret().is_empty() || response.expires_in == 0 {
-            return Err(ClientError::InvalidResponse);
+            return Err(ClientError::InvalidResponse(
+                "the login answer has an empty access token or a lifetime of zero".into(),
+            ));
         }
         let ttl = Duration::from_secs(response.expires_in);
         let skew = self.inner.settings.token_refresh_skew.min(ttl / 2);
         let refresh_after = login_started_at
             .checked_add(ttl.saturating_sub(skew))
-            .ok_or(ClientError::InvalidResponse)?;
+            .ok_or_else(|| {
+                ClientError::InvalidResponse("the login lifetime is too large".into())
+            })?;
         Ok(CachedToken {
             value: response.access_token.0,
             refresh_after,
@@ -685,11 +688,22 @@ impl InfisicalClient {
             .map_err(|error| map_transport_error(&error))?;
         let status = response.status();
         if !status.is_success() {
+            let header_request_id = request_id(response.headers());
+            let retry_after_seconds = retry_after_seconds(response.headers(), SystemTime::now());
+            // A body that cannot be read must not replace the status Infisical sent.
+            let body = match response.bytes().await {
+                Ok(body) => UpstreamErrorBody::parse(&body),
+                Err(error) => UpstreamErrorBody {
+                    message: format!("error body not received: {}", error_chain(&error)),
+                    request_id: None,
+                },
+            };
             return Err(ClientError::Api(ApiFailure {
                 kind: ApiErrorKind::from_status(status),
                 status: status.as_u16(),
-                request_id: safe_request_id(response.headers()),
-                retry_after_seconds: safe_retry_after(response.headers(), SystemTime::now()),
+                message: body.message,
+                request_id: header_request_id.or(body.request_id),
+                retry_after_seconds,
             }));
         }
         let mut body = Zeroizing::new(Vec::new());
@@ -717,10 +731,11 @@ impl InfisicalClient {
             body.extend_from_slice(&chunk);
         }
         if body.is_empty() && accepts_empty_response {
-            serde_json::from_slice(b"null").map_err(|_| ClientError::InvalidResponse)
+            serde_json::from_slice(b"null")
         } else {
-            serde_json::from_slice(body.as_slice()).map_err(|_| ClientError::InvalidResponse)
+            serde_json::from_slice(body.as_slice())
         }
+        .map_err(|error| ClientError::InvalidResponse(error.to_string()))
     }
 }
 
@@ -790,11 +805,9 @@ fn validate_settings(settings: &ClientSettings) -> Result<ResolutionPolicy, Clie
         return Err(ClientConfigError::InvalidOrganizationSlug);
     }
     if settings.request_timeout.is_zero()
-        || settings.request_timeout > MAXIMUM_REQUEST_TIMEOUT
         || settings.max_response_bytes == 0
         || settings.max_response_bytes > MAXIMUM_RESPONSE_BYTES
         || settings.max_concurrent_requests == 0
-        || settings.max_concurrent_requests > MAXIMUM_CONCURRENT_REQUESTS
         || settings.token_refresh_skew.is_zero()
     {
         return Err(ClientConfigError::InvalidBounds);
@@ -820,14 +833,52 @@ fn is_valid_slug(value: &str) -> bool {
         })
 }
 
-fn safe_request_id(headers: &header::HeaderMap) -> Option<String> {
+fn request_id(headers: &header::HeaderMap) -> Option<String> {
     let value = headers.get("x-request-id")?.to_str().ok()?;
-    (value.len() <= 128
-        && !value.is_empty()
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b':' | b'.')))
-    .then(|| value.to_owned())
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+/// What Infisical said about a failed request.
+struct UpstreamErrorBody {
+    message: String,
+    request_id: Option<String>,
+}
+
+impl UpstreamErrorBody {
+    /// Infisical answers `{reqId, statusCode, error, message, details?}`, where a
+    /// rejected input has a list of problems as its message. Anything else, such
+    /// as a proxy's error page, is kept as it arrived.
+    fn parse(body: &[u8]) -> Self {
+        let text = || String::from_utf8_lossy(body).trim().to_owned();
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
+            return Self {
+                message: text(),
+                request_id: None,
+            };
+        };
+        let mut message = match &value["message"] {
+            serde_json::Value::Null => text(),
+            serde_json::Value::String(message) => message.clone(),
+            other => other.to_string(),
+        };
+        if !value["details"].is_null() && !value["message"].is_null() {
+            message = format!("{message} {}", value["details"]);
+        }
+        Self {
+            message,
+            request_id: value["reqId"].as_str().map(str::to_owned),
+        }
+    }
+}
+
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text = format!("{text}: {cause}");
+        source = cause.source();
+    }
+    text
 }
 
 fn map_transport_error(error: &reqwest::Error) -> ClientError {
@@ -838,7 +889,7 @@ fn map_transport_error(error: &reqwest::Error) -> ClientError {
     } else {
         TransportErrorKind::Other
     };
-    ClientError::Transport(kind)
+    ClientError::Transport(kind, error_chain(error))
 }
 
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -853,7 +904,9 @@ pub enum ClientConfigError {
         "Universal Auth organization slug must contain 1 to 64 lowercase letters, numbers, or hyphen-separated segments"
     )]
     InvalidOrganizationSlug,
-    #[error("Infisical client timing, concurrency, or response-size bounds are invalid")]
+    #[error(
+        "the Infisical request timeout, concurrency and response size must be above zero, and the response size at most 16 MiB"
+    )]
     InvalidBounds,
     #[error("failed to construct the bounded Infisical HTTP client")]
     HttpClient,
@@ -867,16 +920,16 @@ pub enum ClientError {
         "Infisical request concurrency budget was busy until the request deadline; this HTTP request was not sent"
     )]
     WorkBudgetExhausted,
-    #[error("Infisical transport failed: {0}")]
-    Transport(TransportErrorKind),
+    #[error("Infisical transport failed: {0}: {1}")]
+    Transport(TransportErrorKind, String),
     #[error("Infisical response exceeded the {limit}-byte limit")]
     ResponseTooLarge { limit: usize },
-    #[error("Infisical returned an invalid response")]
-    InvalidResponse,
+    #[error("Infisical returned an invalid response: {0}")]
+    InvalidResponse(String),
     #[error(
-        "Infisical returned an invalid mutation response; the operation may have succeeded, so reconcile its state before retrying"
+        "Infisical returned an invalid mutation response; the operation may have succeeded, so reconcile its state before retrying: {0}"
     )]
-    InvalidMutationResponse,
+    InvalidMutationResponse(String),
     #[error("internal Infisical endpoint declaration is invalid")]
     InvalidEndpoint,
     #[error("Infisical authentication refresh was interrupted")]
@@ -894,7 +947,7 @@ pub enum ClientError {
 }
 
 impl ClientError {
-    /// Bounded pacing guidance, not authorization to replay an operation.
+    /// Pacing guidance, not authorization to replay an operation.
     #[must_use]
     pub fn retry_after(&self) -> Option<Duration> {
         match self {
@@ -908,10 +961,10 @@ impl ClientError {
     }
 }
 
-fn safe_retry_after(headers: &header::HeaderMap, now: SystemTime) -> Option<u64> {
+fn retry_after_seconds(headers: &header::HeaderMap, now: SystemTime) -> Option<u64> {
     let mut values = headers.get_all(header::RETRY_AFTER).iter();
     let value = values.next()?.to_str().ok()?;
-    if values.next().is_some() || value.is_empty() || value.len() > 128 {
+    if values.next().is_some() || value.is_empty() {
         return None;
     }
     let delay = if value.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -922,8 +975,11 @@ fn safe_retry_after(headers: &header::HeaderMap, now: SystemTime) -> Option<u64>
             .duration_since(now)
             .unwrap_or_default()
     };
-    let bounded = delay.min(MAX_RETRY_AFTER);
-    Some(bounded.as_secs() + u64::from(bounded.subsec_nanos() != 0))
+    Some(
+        delay
+            .as_secs()
+            .saturating_add(u64::from(delay.subsec_nanos() != 0)),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -947,6 +1003,7 @@ impl std::fmt::Display for TransportErrorKind {
 pub struct ApiFailure {
     kind: ApiErrorKind,
     status: u16,
+    message: String,
     request_id: Option<String>,
     retry_after_seconds: Option<u64>,
 }
@@ -962,12 +1019,18 @@ impl ApiFailure {
         self.status
     }
 
+    /// Infisical's own explanation, unchanged.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
     #[must_use]
     pub fn request_id(&self) -> Option<&str> {
         self.request_id.as_deref()
     }
 
-    /// Upstream pacing guidance capped at the client's supported maximum.
+    /// Infisical's own pacing guidance.
     #[must_use]
     pub fn retry_after(&self) -> Option<Duration> {
         self.retry_after_seconds.map(Duration::from_secs)
@@ -981,6 +1044,9 @@ impl std::fmt::Display for ApiFailure {
             "Infisical API {} (HTTP {})",
             self.kind, self.status
         )?;
+        if !self.message.is_empty() {
+            write!(formatter, ": {}", self.message)?;
+        }
         if let Some(request_id) = self.request_id() {
             write!(formatter, "; request ID {request_id}")?;
         }
@@ -1089,9 +1155,8 @@ mod tests {
     use super::{
         ApiErrorKind, ApiFailure, ApiVersion, CachedToken, CapabilityAvailability,
         ClientConfigError, ClientError, ClientSettings, DEFAULT_MAX_RESPONSE_BYTES, Endpoint,
-        InfisicalClient, MAXIMUM_REQUEST_TIMEOUT, MAXIMUM_RESPONSE_BYTES, MutationOperation,
-        ObservableReadOperation, ReadOperation, TransportErrorKind, safe_request_id, sealed,
-        url_policy,
+        InfisicalClient, MAXIMUM_RESPONSE_BYTES, MutationOperation, ObservableReadOperation,
+        ReadOperation, TransportErrorKind, sealed, url_policy,
     };
     use crate::{
         ResolutionPolicy, SecretValue,
@@ -1374,7 +1439,7 @@ mod tests {
                 if observed.fetch_add(1, Ordering::SeqCst) == 0 {
                     ResponseTemplate::new(503)
                         .insert_header("Retry-After", "7")
-                        .set_body_string("authentication-response-canary")
+                        .set_body_string("login is down")
                 } else {
                     login_response("recovered-token", 60)
                 }
@@ -1391,7 +1456,8 @@ mod tests {
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let first = client.execute_read::<TestRead>(&[]).await.unwrap_err();
         assert_eq!(first.retry_after(), Some(Duration::from_secs(7)));
-        assert!(!format!("{first} {first:?}").contains("authentication-response-canary"));
+        assert!(first.to_string().contains("HTTP 503"));
+        assert!(first.to_string().contains("login is down"));
         for _ in 0..3 {
             let mut callers = JoinSet::new();
             for _ in 0..16 {
@@ -1458,12 +1524,12 @@ mod tests {
     }
 
     #[test]
-    fn retry_after_is_bounded_and_accepts_seconds_or_http_dates_without_reflection() {
+    fn retry_after_accepts_seconds_or_http_dates() {
         let now = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         for (value, expected) in [
             ("0".to_owned(), Some(0)),
             ("17".to_owned(), Some(17)),
-            (u64::MAX.to_string(), Some(300)),
+            (u64::MAX.to_string(), Some(u64::MAX)),
             (
                 httpdate::fmt_http_date(now + Duration::from_secs(60)),
                 Some(60),
@@ -1474,17 +1540,17 @@ mod tests {
             ),
             ("-1".into(), None),
             ("1.5".into(), None),
-            ("retry-header-secret-canary".into(), None),
+            ("soon".into(), None),
             ("9".repeat(129), None),
         ] {
             let mut headers = HeaderMap::new();
             headers.insert("Retry-After", value.parse().unwrap());
-            assert_eq!(super::safe_retry_after(&headers, now), expected);
+            assert_eq!(super::retry_after_seconds(&headers, now), expected);
         }
         let mut headers = HeaderMap::new();
         headers.append("Retry-After", "5".parse().unwrap());
         headers.append("Retry-After", "10".parse().unwrap());
-        assert_eq!(super::safe_retry_after(&headers, now), None);
+        assert_eq!(super::retry_after_seconds(&headers, now), None);
     }
 
     #[tokio::test]
@@ -1684,7 +1750,7 @@ mod tests {
             assert_eq!(error.retry_after(), Some(super::AUTH_FAILURE_COOLDOWN));
             assert!(
                 matches!(error, ClientError::AuthenticationCooldown { failure, .. }
-                if *failure == ClientError::InvalidResponse)
+                if matches!(*failure, ClientError::InvalidResponse(_)))
             );
         }
     }
@@ -1768,15 +1834,15 @@ mod tests {
             .await;
 
         let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
+        assert!(matches!(
             client
                 .execute_mutation::<TestMutationOperation>(&TestMutation {
                     value: "change".into(),
                 })
                 .await
                 .unwrap_err(),
-            ClientError::InvalidMutationResponse
-        );
+            ClientError::InvalidMutationResponse(_)
+        ));
     }
 
     #[tokio::test]
@@ -1843,7 +1909,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upstream_error_body_is_never_exposed_and_request_id_is_bounded() {
+    async fn upstream_error_keeps_the_status_message_and_request_id() {
         let server = MockServer::start().await;
         mount_login(&server, "error-token").await;
         Mock::given(method("GET"))
@@ -1851,7 +1917,11 @@ mod tests {
             .respond_with(
                 ResponseTemplate::new(403)
                     .insert_header("x-request-id", "request-123")
-                    .set_body_json(json!({ "message": "secret-body-canary" })),
+                    .set_body_json(json!({
+                        "reqId": "body-request", "statusCode": 403, "error": "PermissionDenied",
+                        "message": "You are not allowed to read on secret-folders",
+                        "details": [{"action": "read"}]
+                    })),
             )
             .mount(&server)
             .await;
@@ -1859,14 +1929,17 @@ mod tests {
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let error = client.execute_read::<TestRead>(&[]).await.unwrap_err();
         let ClientError::Api(failure) = &error else {
-            panic!("expected safe API failure");
+            panic!("expected an API failure");
         };
 
         assert_eq!(failure.kind(), ApiErrorKind::PermissionDenied);
         assert_eq!(failure.status(), 403);
         assert_eq!(failure.request_id(), Some("request-123"));
-        assert!(!format!("{error}").contains("secret-body-canary"));
-        assert!(!format!("{error:?}").contains("secret-body-canary"));
+        assert_eq!(
+            failure.message(),
+            r#"You are not allowed to read on secret-folders [{"action":"read"}]"#
+        );
+        assert!(error.to_string().contains(failure.message()));
     }
 
     #[tokio::test]
@@ -1926,13 +1999,13 @@ mod tests {
         let mut timeout_settings = settings(&timeout_server);
         timeout_settings.request_timeout = Duration::from_millis(50);
         let timeout_client = InfisicalClient::new(timeout_settings).unwrap();
-        assert_eq!(
+        assert!(matches!(
             timeout_client
                 .execute_read::<TestRead>(&[])
                 .await
                 .unwrap_err(),
-            ClientError::Transport(TransportErrorKind::Timeout)
-        );
+            ClientError::Transport(TransportErrorKind::Timeout, _)
+        ));
 
         let capability_server = MockServer::start().await;
         mount_login(&capability_server, "capability-token").await;
@@ -2067,12 +2140,13 @@ mod tests {
         let failure = ApiFailure {
             kind: ApiErrorKind::Conflict,
             status: 409,
+            message: "Folder already exists".into(),
             request_id: Some("request-123".into()),
             retry_after_seconds: None,
         };
         assert_eq!(
             failure.to_string(),
-            "Infisical API reported a conflict (HTTP 409); request ID request-123"
+            "Infisical API reported a conflict (HTTP 409): Folder already exists; request ID request-123"
         );
     }
 
@@ -2230,7 +2304,7 @@ mod tests {
         assert_eq!(error.retry_after(), Some(super::AUTH_FAILURE_COOLDOWN));
         assert!(
             matches!(error, ClientError::AuthenticationCooldown { failure, .. }
-            if matches!(*failure, ClientError::Transport(_)))
+            if matches!(*failure, ClientError::Transport(..)))
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert!(
@@ -2289,18 +2363,12 @@ mod tests {
 
     #[test]
     fn configuration_rejects_unbounded_transport_and_cache_settings() {
-        let mut maximum_timeout = bounded_settings();
-        maximum_timeout.request_timeout = MAXIMUM_REQUEST_TIMEOUT;
-        assert!(InfisicalClient::new(maximum_timeout).is_ok());
-
         let mut maximum_response = bounded_settings();
         maximum_response.max_response_bytes = MAXIMUM_RESPONSE_BYTES;
         assert!(InfisicalClient::new(maximum_response).is_ok());
 
         let mut zero_timeout = bounded_settings();
         zero_timeout.request_timeout = Duration::ZERO;
-        let mut excessive_timeout = bounded_settings();
-        excessive_timeout.request_timeout = Duration::from_secs(121);
         let mut zero_response = bounded_settings();
         zero_response.max_response_bytes = 0;
         let mut excessive_response = bounded_settings();
@@ -2309,16 +2377,12 @@ mod tests {
         zero_skew.token_refresh_skew = Duration::ZERO;
         let mut zero_concurrency = bounded_settings();
         zero_concurrency.max_concurrent_requests = 0;
-        let mut excessive_concurrency = bounded_settings();
-        excessive_concurrency.max_concurrent_requests = 257;
         for invalid_bounds in [
             zero_timeout,
-            excessive_timeout,
             zero_response,
             excessive_response,
             zero_skew,
             zero_concurrency,
-            excessive_concurrency,
         ] {
             assert_eq!(
                 InfisicalClient::new(invalid_bounds)
@@ -2326,19 +2390,6 @@ mod tests {
                     .expect("invalid bound must fail"),
                 ClientConfigError::InvalidBounds
             );
-        }
-    }
-
-    #[test]
-    fn request_ids_accept_only_a_small_log_safe_alphabet() {
-        let mut headers = HeaderMap::new();
-        for valid in ["request-123", "request_123:part.2"] {
-            headers.insert("x-request-id", valid.parse().unwrap());
-            assert_eq!(safe_request_id(&headers).as_deref(), Some(valid));
-        }
-        for invalid in ["", "request 123", "request/123", &"a".repeat(129)] {
-            headers.insert("x-request-id", invalid.parse().unwrap());
-            assert!(safe_request_id(&headers).is_none(), "{invalid}");
         }
     }
 

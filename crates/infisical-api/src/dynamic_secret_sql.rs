@@ -13,33 +13,28 @@ use crate::{
     certificate::is_valid_ca_certificate_bundle,
     client::{ApiVersion, Endpoint, sealed},
     dynamic_secrets::{RawDynamicSecret, RawDynamicSecretLease},
-    resources::{is_bounded_text, is_uuid},
+    resources::{is_text, is_uuid},
 };
-
-const MAX_SQL_HOST_BYTES: usize = 253;
-const MAX_SQL_IDENTIFIER_BYTES: usize = 256;
-const MAX_SQL_STATEMENT_BYTES: usize = 16_384;
-const MAX_SQL_CA_BYTES: usize = 65_536;
-const MAX_SQL_ROOT_PASSWORD_BYTES: usize = 16_384;
-const MAX_SQL_LEASE_PASSWORD_BYTES: usize = 1_024;
 
 /// Validation failures for the pinned SQL dynamic-secret provider contract.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum SqlDynamicSecretInputError {
     /// The connection host was empty, oversized, or not a plain host name or address.
-    #[error("SQL dynamic-secret host must be a plain 1 to 253 byte host name or IP address")]
+    #[error("SQL dynamic-secret host must be a plain host name or IP address")]
     InvalidHost,
     /// The database or root username was empty, padded, or oversized.
-    #[error("SQL dynamic-secret database and username must contain 1 to 256 unpadded bytes")]
+    #[error(
+        "SQL dynamic-secret database and username must be non-empty and have no surrounding whitespace"
+    )]
     InvalidConnectionIdentifier,
     /// The port was zero.
     #[error("SQL dynamic-secret port must be between 1 and 65535")]
     InvalidPort,
     /// The root credential was empty or oversized.
-    #[error("SQL dynamic-secret root password must contain 1 to 16384 bytes")]
+    #[error("SQL dynamic-secret root password must not be empty or contain control characters")]
     InvalidRootPassword,
     /// A SQL statement was empty, padded, oversized, or contained unsupported control characters.
-    #[error("SQL dynamic-secret statements must contain 1 to 16384 bounded bytes")]
+    #[error("SQL dynamic-secret statements must be non-empty and have no surrounding whitespace")]
     InvalidStatement,
     /// A statement contained malformed or unsupported template expressions.
     #[error("SQL dynamic-secret statements may use only their documented plain placeholders")]
@@ -350,7 +345,7 @@ impl SqlDynamicSecretInputs {
         if connection.client != password_requirements.client {
             return Err(SqlDynamicSecretInputError::InvalidPasswordRequirements);
         }
-        if !is_bounded_text(root_password.expose_secret(), MAX_SQL_ROOT_PASSWORD_BYTES) {
+        if !is_text(root_password.expose_secret()) {
             return Err(SqlDynamicSecretInputError::InvalidRootPassword);
         }
         Ok(Self {
@@ -722,11 +717,8 @@ impl InfisicalClient {
             return Err(ResourceError::InvalidDynamicSecretLeaseResponse);
         };
         if credentials.username != lease.external_entity_id
-            || !is_bounded_text(&credentials.username, MAX_SQL_IDENTIFIER_BYTES)
-            || !is_bounded_text(
-                credentials.password.expose_secret(),
-                MAX_SQL_LEASE_PASSWORD_BYTES,
-            )
+            || !is_text(&credentials.username)
+            || !is_text(credentials.password.expose_secret())
         {
             self.revoke_invalid_sql_lease(scope, &cleanup_target)
                 .await?;
@@ -745,7 +737,7 @@ impl InfisicalClient {
         scope: &DynamicSecretScope,
         lease_id: &DynamicSecretLeaseId,
     ) -> Result<(), ResourceError> {
-        self.revoke_dynamic_secret_lease(scope, lease_id, false, true)
+        self.revoke_dynamic_secret_lease(scope, lease_id, false)
             .await?;
         Ok(())
     }
@@ -753,19 +745,17 @@ impl InfisicalClient {
 
 fn sql_host_is_valid(value: &str) -> bool {
     !value.is_empty()
-        && value.len() <= MAX_SQL_HOST_BYTES
         && value.is_ascii()
         && !value.contains('_')
         && ServerName::try_from(value).is_ok()
 }
 
 fn sql_identifier_is_valid(value: &str) -> bool {
-    is_bounded_text(value, MAX_SQL_IDENTIFIER_BYTES) && value.trim() == value
+    is_text(value) && value.trim() == value
 }
 
-fn bounded_multiline(value: &str, max_bytes: usize) -> bool {
+fn is_multiline_text(value: &str) -> bool {
     !value.is_empty()
-        && value.len() <= max_bytes
         && value.trim() == value
         && !value
             .chars()
@@ -774,7 +764,6 @@ fn bounded_multiline(value: &str, max_bytes: usize) -> bool {
 
 fn sql_ca_raw_text_is_valid(value: &str) -> bool {
     !value.is_empty()
-        && value.len() <= MAX_SQL_CA_BYTES
         && !value
             .chars()
             .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
@@ -804,7 +793,7 @@ fn validate_sql_ca_bundle(mut value: String) -> Result<String, SqlDynamicSecretI
     } else if value.ends_with('\n') {
         value.pop();
     }
-    if !bounded_multiline(&value, MAX_SQL_CA_BYTES) || !is_valid_ca_certificate_bundle(&value) {
+    if !is_multiline_text(&value) || !is_valid_ca_certificate_bundle(&value) {
         return Err(SqlDynamicSecretInputError::InvalidCaBundle);
     }
     Ok(value)
@@ -829,7 +818,7 @@ pub(crate) fn validate_sql_template(
     allowed: &[&str],
     required: &[&str],
 ) -> Result<(), SqlDynamicSecretInputError> {
-    if !bounded_multiline(value, MAX_SQL_STATEMENT_BYTES) {
+    if !is_multiline_text(value) {
         return Err(SqlDynamicSecretInputError::InvalidStatement);
     }
     let mut remainder = value;
@@ -864,11 +853,11 @@ mod tests {
     };
 
     use super::{
-        MAX_SQL_CA_BYTES, MAX_SQL_IDENTIFIER_BYTES, SENSITIVE_JSON_DROPS, SensitiveJsonValue,
-        SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
-        SqlDynamicSecretInputError, SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements,
-        SqlDynamicSecretRoute, SqlDynamicSecretStatements, SqlDynamicSecretTls,
-        sql_ca_raw_text_is_valid, zeroize_json_value,
+        SENSITIVE_JSON_DROPS, SensitiveJsonValue, SqlDynamicSecretClient,
+        SqlDynamicSecretConnection, SqlDynamicSecretCreation, SqlDynamicSecretInputError,
+        SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
+        SqlDynamicSecretStatements, SqlDynamicSecretTls, sql_ca_raw_text_is_valid,
+        zeroize_json_value,
     };
     use crate::{
         DynamicSecretInputError, DynamicSecretName, DynamicSecretScope, DynamicSecretTtlSeconds,
@@ -1313,7 +1302,6 @@ mod tests {
             "-----BEGIN PRIVATE KEY-----\nY2VydA==\n-----END PRIVATE KEY-----".to_owned(),
             format!("{CA_CERT} "),
             format!("{CA_CERT}\n\n"),
-            "x".repeat(MAX_SQL_CA_BYTES + 1),
         ] {
             assert_eq!(
                 SqlDynamicSecretTls::new(Some(invalid_ca), true, true).unwrap_err(),
@@ -1324,12 +1312,7 @@ mod tests {
 
     #[test]
     fn sql_ca_raw_text_enforces_each_independent_boundary() {
-        assert!(sql_ca_raw_text_is_valid(&"A".repeat(MAX_SQL_CA_BYTES)));
-        for invalid_ca in [
-            String::new(),
-            "A".repeat(MAX_SQL_CA_BYTES + 1),
-            "valid-prefix\0valid-suffix".to_owned(),
-        ] {
+        for invalid_ca in [String::new(), "valid-prefix\0valid-suffix".to_owned()] {
             assert!(!sql_ca_raw_text_is_valid(&invalid_ca));
         }
     }
@@ -1646,9 +1629,6 @@ mod tests {
         replaced_non_sql_secret["type"] = json!("clickhouse");
         let mut replaced_lease = lease_fixture();
         replaced_lease["dynamicSecretId"] = json!(replacement_id);
-        let oversized_username = "u".repeat(MAX_SQL_IDENTIFIER_BYTES + 1);
-        let mut oversized_owner = lease_fixture();
-        oversized_owner["externalEntityId"] = json!(oversized_username);
         let cases = [
             lease_rejection_case(lease_fixture(), wrong_name.take(), true),
             lease_rejection_case(lease_fixture(), wrong_provider, true),
@@ -1666,13 +1646,6 @@ mod tests {
                 lease_fixture(),
                 dynamic_secret_fixture("database-user"),
                 "different-user".to_owned(),
-                "lease-password-canary".to_owned(),
-                true,
-            ),
-            (
-                oversized_owner,
-                dynamic_secret_fixture("database-user"),
-                oversized_username,
                 "lease-password-canary".to_owned(),
                 true,
             ),

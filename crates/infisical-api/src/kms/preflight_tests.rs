@@ -142,7 +142,7 @@ async fn parallel_preflights_reduce_controlled_latency_and_preserve_requested_or
     let parallel_started = Instant::now();
     let keys = fixture
         .client
-        .bulk_reveal_kms_private_keys(&project, ids.clone(), true)
+        .bulk_reveal_kms_private_keys(&project, ids.clone())
         .await
         .unwrap();
     let parallel_elapsed = parallel_started.elapsed();
@@ -165,11 +165,10 @@ async fn separate_bulk_calls_and_client_clones_share_one_http_budget() {
     let fixture = fixture(3, Duration::from_secs(10), Duration::from_millis(50), None).await;
     let other = fixture.client.clone();
     let project = ProjectId::new(PROJECT).unwrap();
-    let first =
-        fixture
-            .client
-            .bulk_reveal_kms_private_keys(&project, (0..8).map(key_id).collect(), true);
-    let second = other.bulk_reveal_kms_private_keys(&project, (8..16).map(key_id).collect(), true);
+    let first = fixture
+        .client
+        .bulk_reveal_kms_private_keys(&project, (0..8).map(key_id).collect());
+    let second = other.bulk_reveal_kms_private_keys(&project, (8..16).map(key_id).collect());
     let (first, second) = tokio::join!(first, second);
     assert_eq!(first.unwrap().len(), 8);
     assert_eq!(second.unwrap().len(), 8);
@@ -191,7 +190,6 @@ async fn failed_validation_never_sends_the_bulk_request() {
         .bulk_reveal_kms_private_keys(
             &ProjectId::new(PROJECT).unwrap(),
             (0..8).map(key_id).collect(),
-            true,
         )
         .await
         .unwrap_err();
@@ -218,7 +216,6 @@ async fn total_preflight_deadline_stops_a_batch_that_individual_timeouts_would_a
         fixture.client.bulk_reveal_kms_private_keys(
             &ProjectId::new(PROJECT).unwrap(),
             (0..100).map(key_id).collect(),
-            true,
         ),
     )
     .await
@@ -242,15 +239,11 @@ async fn total_preflight_deadline_stops_a_batch_that_individual_timeouts_would_a
 #[tokio::test]
 async fn invalid_local_input_has_no_upstream_effect() {
     let fixture = fixture(3, Duration::from_secs(10), Duration::ZERO, None).await;
-    for (ids, confirm) in [
-        (vec![key_id(0)], false),
-        (vec![key_id(0), key_id(0)], true),
-        (vec![], true),
-    ] {
+    for ids in [vec![key_id(0), key_id(0)], vec![]] {
         assert!(
             fixture
                 .client
-                .bulk_reveal_kms_private_keys(&ProjectId::new(PROJECT).unwrap(), ids, confirm)
+                .bulk_reveal_kms_private_keys(&ProjectId::new(PROJECT).unwrap(), ids)
                 .await
                 .is_err()
         );

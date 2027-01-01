@@ -10,8 +10,6 @@ use crate::{
     resources::paginate,
 };
 
-const MAX_ROLE_SLUG_BYTES: usize = 128;
-
 /// Scope that owns a role definition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -77,10 +75,7 @@ pub struct Role {
 #[serde(transparent)]
 pub struct RoleSlug(
     #[serde(deserialize_with = "parse_role_slug")]
-    #[schemars(
-        regex(pattern = r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$"),
-        length(min = 1, max = 128)
-    )]
+    #[schemars(regex(pattern = r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$"), length(min = 1))]
     String,
 );
 
@@ -100,7 +95,6 @@ impl RoleSlug {
         let value = value.into();
         let bytes = value.as_bytes();
         if value.is_empty()
-            || value.len() > MAX_ROLE_SLUG_BYTES
             || value.trim() != value
             || !bytes.first().is_some_and(u8::is_ascii_alphanumeric)
             || !bytes.last().is_some_and(u8::is_ascii_alphanumeric)
@@ -128,7 +122,7 @@ impl RoleSlug {
 pub enum RoleInputError {
     /// Role slug is outside the pinned route's safe input subset.
     #[error(
-        "role slug must contain 1 to 128 lowercase ASCII letters or numbers separated by single hyphens or underscores"
+        "role slug must contain lowercase ASCII letters or numbers separated by single hyphens or underscores"
     )]
     InvalidSlug,
     /// The proposed slug is reserved or outside the mutation schema.
@@ -141,18 +135,13 @@ pub enum RoleInputError {
         "supply a nonempty role name, slug and permissions on create, and at least one change on update"
     )]
     MissingFields,
-    /// The database bounds each role metadata column separately.
-    #[error("role name and description each accept up to 255 characters")]
-    MetadataTooLong,
     /// The pinned permission parser would discard part of this rule.
     #[error(
         "check whether this subject supports deny rules and the supplied condition fields and operators"
     )]
     UnsupportedCondition,
     /// Common permission limits also apply to custom roles.
-    #[error(
-        "supply up to 256 rules with a subject, 1 to 64 actions (128 bytes per name), and at most 64 KiB of conditions per rule"
-    )]
+    #[error("supply rules that each have a subject and at least one action")]
     InvalidPermissions,
 }
 
@@ -559,7 +548,6 @@ mod tests {
             "admin-",
             "bad--slug",
             "bad-_slug",
-            &"a".repeat(129),
         ] {
             assert_eq!(RoleSlug::new(invalid), Err(RoleInputError::InvalidSlug));
         }

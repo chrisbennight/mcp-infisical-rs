@@ -1,9 +1,9 @@
 //! Local operation search and pagination.
 
 use super::{
-    CallToolRequestParams, CallToolResult, JsonSchema, MAX_TOOL_RESULT_BYTES, Map, McpError,
-    OperationDefinition, OperationProfile, ResultByteCounter, SchemaDocument, ToolTier, Value,
-    described_operations, parse_arguments, structured, tool_result_bytes,
+    CallToolRequestParams, CallToolResult, JsonSchema, Map, McpError, OperationDefinition,
+    OperationProfile, SchemaDocument, ToolTier, Value, described_operations, parse_arguments,
+    structured,
 };
 use serde::{Deserialize, Serialize};
 
@@ -34,14 +34,12 @@ pub(super) struct OperationsListInput {
     /// Filter by executor tier.
     tier: Option<OperationTierFilter>,
     /// Name prefix, such as secrets.
-    #[schemars(length(max = 64))]
     name_prefix: Option<String>,
     /// Search names, descriptions and aliases.
-    #[schemars(length(min = 1, max = 128))]
+    #[schemars(length(min = 1))]
     query: Option<String>,
     /// Offset; retain search filters.
     #[serde(default)]
-    #[schemars(range(max = 10_000))]
     offset: usize,
     /// Maximum records.
     #[serde(default = "default_discovery_limit")]
@@ -105,21 +103,8 @@ pub(super) fn dispatch_operations_list_for_profile(
         params,
         "operations_list arguments do not match the declared schema",
     )?;
-    if input
-        .name_prefix
-        .as_ref()
-        .is_some_and(|prefix| prefix.chars().count() > 64)
-    {
-        return Err(McpError::invalid_params(
-            "namePrefix must contain at most 64 characters",
-            None,
-        ));
-    }
-    if input.limit == 0 || input.offset > 10_000 {
-        return Err(McpError::invalid_params(
-            "limit must be positive; offset must not exceed 10000",
-            None,
-        ));
+    if input.limit == 0 {
+        return Err(McpError::invalid_params("limit must be positive", None));
     }
     let terms = input
         .query
@@ -168,22 +153,11 @@ fn operation_page(
     total: usize,
 ) -> Result<CallToolResult, McpError> {
     let matched = matching.len();
-    let mut page = OperationsListOutput {
-        operations: Vec::new(),
-        total,
-        matched,
-        // Reserve the widest possible continuation offset before adding rows.
-        next_offset: Some(matched),
-    };
-    let sizing_error = |_| McpError::internal_error("could not size the discovery page", None);
-    // The complete catalog without schemas fits in one response, checked in tests.
-    let mut bytes = if input.include_input_schema {
-        tool_result_bytes(&structured(&page)?).map_err(sizing_error)?
-    } else {
-        0
-    };
-    for (operation, _) in matching.into_iter().skip(input.offset).take(input.limit) {
-        let row = OperationSummary {
+    let operations: Vec<_> = matching
+        .into_iter()
+        .skip(input.offset)
+        .take(input.limit)
+        .map(|(operation, _)| OperationSummary {
             name: operation.name,
             executor: operation.tier.executor(),
             tier: operation.tier.slug(),
@@ -195,29 +169,13 @@ fn operation_page(
             input_schema: input
                 .include_input_schema
                 .then(|| operation.input_schema().as_ref()),
-        };
-        if row.input_schema.is_none() {
-            page.operations.push(row);
-            continue;
-        }
-        // Count the row once as JSON and once escaped inside the compatibility
-        // string. Its two enclosing quotes cover both array separators.
-        let json = serde_json::to_string(&row).map_err(sizing_error)?;
-        let mut escaped = ResultByteCounter::default();
-        serde_json::to_writer(&mut escaped, &json).map_err(sizing_error)?;
-        bytes += json.len() + escaped.0;
-        if bytes > MAX_TOOL_RESULT_BYTES {
-            if page.operations.is_empty() {
-                return Err(McpError::invalid_params(
-                    "One operation exceeds the result limit. Omit includeInputSchema and fullDescriptions, then use operations_describe with includeOutputSchema false.",
-                    None,
-                ));
-            }
-            break;
-        }
-        page.operations.push(row);
-    }
-    let next = input.offset + page.operations.len();
-    page.next_offset = (next < matched).then_some(next);
-    structured(page)
+        })
+        .collect();
+    let next = input.offset.saturating_add(operations.len());
+    structured(OperationsListOutput {
+        operations,
+        total,
+        matched,
+        next_offset: (next < matched).then_some(next),
+    })
 }

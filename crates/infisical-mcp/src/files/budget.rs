@@ -30,17 +30,26 @@ impl ByteBudget {
 
 pub(super) struct ByteReservation {
     budget: Arc<ByteBudget>,
-    bytes: usize,
+    pub(super) bytes: usize,
 }
 
 impl ByteReservation {
-    /// Only release unused capacity; growing requires a new admission decision.
+    /// Only release unused capacity; growing goes through [`Self::grow`].
     pub(super) fn shrink(&mut self, bytes: usize) {
         assert!(bytes <= self.bytes, "byte reservation cannot grow");
         self.budget
             .used
             .fetch_sub(self.bytes - bytes, Ordering::Relaxed);
         self.bytes = bytes;
+    }
+
+    /// Charge up to `bytes` in total, or change nothing when the budget is used up.
+    pub(super) fn grow(&mut self, bytes: usize) -> bool {
+        let Some(mut extra) = self.budget.reserve(bytes.saturating_sub(self.bytes)) else {
+            return false;
+        };
+        self.bytes += std::mem::take(&mut extra.bytes);
+        true
     }
 }
 

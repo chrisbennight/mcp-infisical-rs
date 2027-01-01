@@ -684,6 +684,14 @@ fn role_approval_shows_assignment_impact_without_a_lookup() {
         {"subject":"certificate-profiles","action":["issue-cert"],"conditions":{"slug":"runner-mtls"}},
         {"subject":"secrets","action":["read"],"inverted":true}
     ]);
+    let long = "x".repeat(4096);
+    let mut rules = rules.as_array().unwrap().clone();
+    rules.extend(
+        (0..20).map(
+            |_| json!({"subject":"secrets","action":["read"],"conditions":{"secretPath":long}}),
+        ),
+    );
+    let rules = Value::Array(rules);
     for (permissions, label) in [
         (rules, "Replace all"),
         (json!([]), "Clear all"),
@@ -710,8 +718,9 @@ fn role_approval_shows_assignment_impact_without_a_lookup() {
         assert_eq!(session.target["roleId"], "role-1");
         assert!(!session.target.contains_key("description"));
         if label == "Replace all" {
-            assert!(session.target["rule 01"].contains("runner-mtls"));
-            assert!(session.target["rule 02"].starts_with("Deny"));
+            assert!(session.target["rule 001"].contains("runner-mtls"));
+            assert!(session.target["rule 002"].starts_with("Deny"));
+            assert!(session.target["rule 022"].contains(&long));
         }
     }
 }
@@ -730,13 +739,13 @@ fn group_approval_displays_complete_names_and_role_lists() {
         ("groups.create", json!({"name":name}), "name", name.clone()),
         (
             "groups.users.remove",
-            json!({"groupId":"team-1","username":name,"confirm":true}),
+            json!({"groupId":"team-1","username":name}),
             "username",
             name,
         ),
         (
             "projectGroupMemberships.update",
-            json!({"groupId":"team-1","projectId":"project-1","roles":roles,"confirmReplaceAllRoles":true}),
+            json!({"groupId":"team-1","projectId":"project-1","roles":roles}),
             "roles",
             json!(roles).to_string(),
         ),

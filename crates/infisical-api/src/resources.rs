@@ -4,36 +4,25 @@ use thiserror::Error;
 
 use crate::{ClientError, Page, PageRequest, PaginationError};
 
-const MAX_OPAQUE_ID_BYTES: usize = 128;
+// Infisical's own limits (`schemas.ts` and `project-router.ts`).
 const MAX_ENVIRONMENT_SLUG_BYTES: usize = 64;
-const MAX_SECRET_PATH_BYTES: usize = 2_048;
-const MAX_SECRET_NAME_BYTES: usize = 512;
-const MAX_SECRET_IMPORT_POSITION: u32 = 100_000;
 const MAX_PROJECT_NAME_BYTES: usize = 64;
 const MAX_PROJECT_DESCRIPTION_BYTES: usize = 1_024;
 const MIN_NEW_PROJECT_SLUG_BYTES: usize = 5;
 const MAX_NEW_PROJECT_SLUG_BYTES: usize = 36;
 const MAX_PROJECT_SLUG_BYTES: usize = 64;
-const MAX_ENVIRONMENT_NAME_BYTES: usize = 64;
-const MAX_ENVIRONMENT_POSITION: u32 = 100_000;
 const MAX_POINT_IN_TIME_VERSION_LIMIT: u8 = 100;
-const MAX_FOLDER_NAME_BYTES: usize = 255;
-const MAX_FOLDER_DESCRIPTION_BYTES: usize = 1_024;
 const MAX_TAG_SLUG_BYTES: usize = 64;
-const MAX_TAG_COLOR_BYTES: usize = 32;
-const MAX_IDENTITY_NAME_BYTES: usize = 128;
 
 fn is_valid_opaque_id(value: &str) -> bool {
     !value.is_empty()
-        && value.len() <= MAX_OPAQUE_ID_BYTES
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
-fn is_valid_display_text(value: &str, max_bytes: usize, allow_empty: bool) -> bool {
+fn is_valid_display_text(value: &str, allow_empty: bool) -> bool {
     (allow_empty || !value.is_empty())
-        && value.len() <= max_bytes
         && value.trim() == value
         && !value.chars().any(char::is_control)
 }
@@ -102,6 +91,11 @@ pub(crate) fn utc_timestamp_millis(value: &str) -> Option<i64> {
         + i64::from(minute) * 60
         + i64::from(second);
     Some(absolute_seconds * 1_000 + i64::from(fractional_millis))
+}
+
+/// Non-empty text without control characters.
+pub(crate) fn is_text(value: &str) -> bool {
+    !value.is_empty() && !value.chars().any(char::is_control)
 }
 
 pub(crate) fn is_bounded_text(value: &str, max_bytes: usize) -> bool {
@@ -269,7 +263,7 @@ impl IdentityName {
     /// Returns an error for empty, oversized, padded, or control-bearing text.
     pub fn new(value: impl Into<String>) -> Result<Self, ResourceInputError> {
         let value = value.into();
-        if !is_valid_display_text(&value, MAX_IDENTITY_NAME_BYTES, false) {
+        if !is_valid_display_text(&value, false) {
             return Err(ResourceInputError::InvalidIdentityName);
         }
         Ok(Self(value))
@@ -295,7 +289,7 @@ impl ProjectName {
     /// Returns an error for empty, oversized, padded, or control-bearing text.
     pub fn new(value: impl Into<String>) -> Result<Self, ResourceInputError> {
         let value = value.into();
-        if !is_valid_display_text(&value, MAX_PROJECT_NAME_BYTES, false) {
+        if value.len() > MAX_PROJECT_NAME_BYTES || !is_valid_display_text(&value, false) {
             return Err(ResourceInputError::InvalidProjectName);
         }
         Ok(Self(value))
@@ -321,7 +315,7 @@ impl ProjectDescription {
     /// Returns an error for oversized, padded, or control-bearing text.
     pub fn new(value: impl Into<String>) -> Result<Self, ResourceInputError> {
         let value = value.into();
-        if !is_valid_display_text(&value, MAX_PROJECT_DESCRIPTION_BYTES, true) {
+        if value.len() > MAX_PROJECT_DESCRIPTION_BYTES || !is_valid_display_text(&value, true) {
             return Err(ResourceInputError::InvalidProjectDescription);
         }
         Ok(Self(value))
@@ -415,7 +409,7 @@ impl EnvironmentName {
     /// Returns an error for empty, oversized, padded, or control-bearing text.
     pub fn new(value: impl Into<String>) -> Result<Self, ResourceInputError> {
         let value = value.into();
-        if !is_valid_display_text(&value, MAX_ENVIRONMENT_NAME_BYTES, false) {
+        if !is_valid_display_text(&value, false) {
             return Err(ResourceInputError::InvalidEnvironmentName);
         }
         Ok(Self(value))
@@ -443,7 +437,6 @@ impl FolderName {
     pub fn new(value: impl Into<String>) -> Result<Self, ResourceInputError> {
         let value = value.into();
         if value.is_empty()
-            || value.len() > MAX_FOLDER_NAME_BYTES
             || !value
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
@@ -473,7 +466,7 @@ impl FolderDescription {
     /// Returns an error for oversized, padded, or control-bearing text.
     pub fn new(value: impl Into<String>) -> Result<Self, ResourceInputError> {
         let value = value.into();
-        if !is_valid_display_text(&value, MAX_FOLDER_DESCRIPTION_BYTES, true) {
+        if !is_valid_display_text(&value, true) {
             return Err(ResourceInputError::InvalidFolderDescription);
         }
         Ok(Self(value))
@@ -529,7 +522,7 @@ impl TagColor {
     /// Returns an error for oversized, padded, or control-bearing text.
     pub fn new(value: impl Into<String>) -> Result<Self, ResourceInputError> {
         let value = value.into();
-        if !is_valid_display_text(&value, MAX_TAG_COLOR_BYTES, true) {
+        if !is_valid_display_text(&value, true) {
             return Err(ResourceInputError::InvalidTagColor);
         }
         Ok(Self(value))
@@ -552,9 +545,9 @@ impl EnvironmentPosition {
     ///
     /// # Errors
     ///
-    /// Returns an error for zero or values above the server bound.
+    /// Returns an error for zero.
     pub fn new(value: u32) -> Result<Self, ResourceInputError> {
-        if !(1..=MAX_ENVIRONMENT_POSITION).contains(&value) {
+        if value == 0 {
             return Err(ResourceInputError::InvalidEnvironmentPosition);
         }
         Ok(Self(value))
@@ -602,9 +595,9 @@ impl SecretImportPosition {
     ///
     /// # Errors
     ///
-    /// Returns an error for zero or values above the server's fixed bound.
+    /// Returns an error for zero.
     pub fn new(value: u32) -> Result<Self, ResourceInputError> {
-        if !(1..=MAX_SECRET_IMPORT_POSITION).contains(&value) {
+        if value == 0 {
             return Err(ResourceInputError::InvalidSecretImportPosition);
         }
         Ok(Self(value))
@@ -668,10 +661,7 @@ impl SecretPath {
                             && !segment.chars().any(char::is_control)
                     })
             });
-        if value.len() > MAX_SECRET_PATH_BYTES
-            || value.chars().any(char::is_control)
-            || !valid_segments
-        {
+        if value.chars().any(char::is_control) || !valid_segments {
             return Err(ResourceInputError::InvalidSecretPath);
         }
         Ok(Self(value))
@@ -702,7 +692,6 @@ impl SecretName {
     pub fn new(value: impl Into<String>) -> Result<Self, ResourceInputError> {
         let value = value.into();
         if value.is_empty()
-            || value.len() > MAX_SECRET_NAME_BYTES
             || value.trim() != value
             || matches!(value.as_str(), "." | "..")
             || value.chars().any(char::is_control)
@@ -798,50 +787,46 @@ pub(crate) fn paginate_with<T, U>(
 /// Validation failures for coordinates supplied to typed resource calls.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceInputError {
-    #[error("project ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores")]
+    #[error("project ID must contain only ASCII letters, numbers, hyphens, or underscores")]
     InvalidProjectId,
-    #[error(
-        "secret import ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores"
-    )]
+    #[error("secret import ID must contain only ASCII letters, numbers, hyphens, or underscores")]
     InvalidSecretImportId,
-    #[error("secret import position must be between 1 and 100000")]
+    #[error("secret import position must be at least 1")]
     InvalidSecretImportPosition,
-    #[error("environment ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores")]
+    #[error("environment ID must contain only ASCII letters, numbers, hyphens, or underscores")]
     InvalidEnvironmentId,
-    #[error("folder ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores")]
+    #[error("folder ID must contain only ASCII letters, numbers, hyphens, or underscores")]
     InvalidFolderId,
-    #[error("tag ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores")]
+    #[error("tag ID must contain only ASCII letters, numbers, hyphens, or underscores")]
     InvalidTagId,
-    #[error(
-        "organization ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores"
-    )]
+    #[error("organization ID must contain only ASCII letters, numbers, hyphens, or underscores")]
     InvalidOrganizationId,
     #[error(
-        "machine identity ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores"
+        "machine identity ID must contain only ASCII letters, numbers, hyphens, or underscores"
     )]
     InvalidIdentityId,
-    #[error("group ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores")]
+    #[error("group ID must contain only ASCII letters, numbers, hyphens, or underscores")]
     InvalidGroupId,
-    #[error("role ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores")]
+    #[error("role ID must contain only ASCII letters, numbers, hyphens, or underscores")]
     InvalidRoleId,
     #[error(
-        "additional privilege ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores"
+        "additional privilege ID must contain only ASCII letters, numbers, hyphens, or underscores"
     )]
     InvalidAdditionalPrivilegeId,
     #[error(
-        "project membership ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores"
+        "project membership ID must contain only ASCII letters, numbers, hyphens, or underscores"
     )]
     InvalidProjectMembershipId,
     #[error(
-        "Universal Auth client-secret ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores"
+        "Universal Auth client-secret ID must contain only ASCII letters, numbers, hyphens, or underscores"
     )]
     InvalidUniversalAuthClientSecretId,
     #[error(
-        "Token Auth access-token ID must contain 1 to 128 ASCII letters, numbers, hyphens, or underscores"
+        "Token Auth access-token ID must contain only ASCII letters, numbers, hyphens, or underscores"
     )]
     InvalidTokenAuthTokenId,
     #[error(
-        "machine identity name must contain 1 to 128 bytes without surrounding whitespace or control characters"
+        "machine identity name must be non-empty without surrounding whitespace or control characters"
     )]
     InvalidIdentityName,
     #[error(
@@ -861,24 +846,20 @@ pub enum ResourceInputError {
     )]
     InvalidProjectSlug,
     #[error(
-        "environment name must contain 1 to 64 bytes without surrounding whitespace or control characters"
+        "environment name must be non-empty without surrounding whitespace or control characters"
     )]
     InvalidEnvironmentName,
-    #[error("folder name must contain 1 to 255 ASCII letters, numbers, hyphens, or underscores")]
+    #[error("folder name must contain only ASCII letters, numbers, hyphens, or underscores")]
     InvalidFolderName,
-    #[error(
-        "folder description must contain at most 1024 bytes without surrounding whitespace or control characters"
-    )]
+    #[error("folder description must have no surrounding whitespace or control characters")]
     InvalidFolderDescription,
     #[error(
         "tag slug must contain 1 to 64 lowercase letters or numbers separated by single hyphens"
     )]
     InvalidTagSlug,
-    #[error(
-        "tag color must contain at most 32 bytes without surrounding whitespace or control characters"
-    )]
+    #[error("tag color must have no surrounding whitespace or control characters")]
     InvalidTagColor,
-    #[error("environment position must be between 1 and 100000")]
+    #[error("environment position must be at least 1")]
     InvalidEnvironmentPosition,
     #[error("point-in-time version limit must be between 1 and 100")]
     InvalidPointInTimeVersionLimit,
@@ -886,10 +867,10 @@ pub enum ResourceInputError {
         "environment slug must contain 1 to 64 lowercase letters or numbers separated by hyphens"
     )]
     InvalidEnvironmentSlug,
-    #[error("secret path must be an absolute normalized path of at most 2048 bytes")]
+    #[error("secret path must be an absolute normalized path")]
     InvalidSecretPath,
     #[error(
-        "secret name must contain 1 to 512 bytes without control characters, '/', ':', surrounding whitespace, or dot segments"
+        "secret name must be non-empty without control characters, '/', ':', surrounding whitespace, or dot segments"
     )]
     InvalidSecretName,
 }
@@ -897,6 +878,12 @@ pub enum ResourceInputError {
 /// Failures from a typed resource read after its coordinates are validated.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum ResourceError {
+    /// A change whose result is uncertain, with the error that made it so.
+    #[error("{outcome}. Cause: {cause}")]
+    OutcomeUnknown {
+        outcome: Box<ResourceError>,
+        cause: Box<ResourceError>,
+    },
     #[error(transparent)]
     Client(#[from] ClientError),
     #[error(transparent)]
@@ -913,55 +900,23 @@ pub enum ResourceError {
         "Infisical returned a different secret scope; verify the requested shared-secret coordinates and upstream service"
     )]
     InvalidSecretResponse,
-    #[error("tagSlugs must contain at most sixteen distinct validated tag slugs")]
+    #[error("tagSlugs must contain distinct validated tag slugs")]
     InvalidSecretTagFilter,
     #[error("Infisical returned a secret outside the requested tag filter")]
     InvalidSecretTagResponse,
-    #[error("secret deletion requires explicit confirmation")]
-    DeletionNotConfirmed,
-    #[error("secret batches must contain between 1 and 50 entries")]
+    #[error("secret batches must contain at least one entry")]
     InvalidSecretBatchSize,
     #[error("secret batches must not contain duplicate names")]
     DuplicateSecretName,
-    #[error("secret import deletion requires explicit confirmation")]
-    SecretImportDeletionNotConfirmed,
     #[error("a secret import source cannot equal its target scope")]
     CyclicSecretImport,
-    #[error("project deletion requires explicit confirmation")]
-    ProjectDeletionNotConfirmed,
-    #[error("environment deletion requires explicit confirmation")]
-    EnvironmentDeletionNotConfirmed,
-    #[error("folder deletion requires explicit confirmation")]
-    FolderDeletionNotConfirmed,
-    #[error("tag deletion requires explicit confirmation")]
-    TagDeletionNotConfirmed,
-    #[error("machine identity deletion requires explicit confirmation")]
-    IdentityDeletionNotConfirmed,
-    #[error("additional privilege deletion requires explicit confirmation")]
-    AdditionalPrivilegeDeletionNotConfirmed,
-    #[error("project membership deletion requires explicit confirmation")]
-    ProjectMembershipDeletionNotConfirmed,
-    #[error("complete project membership role replacement requires explicit confirmation")]
-    ProjectMembershipRoleReplacementNotConfirmed,
-    #[error("Universal Auth removal requires explicit confirmation")]
-    UniversalAuthRemovalNotConfirmed,
-    #[error("Universal Auth client-secret revocation requires explicit confirmation")]
-    UniversalAuthClientSecretRevocationNotConfirmed,
-    #[error("Token Auth removal requires explicit confirmation")]
-    TokenAuthRemovalNotConfirmed,
-    #[error("Token Auth access-token revocation requires explicit confirmation")]
-    TokenAuthTokenRevocationNotConfirmed,
-    #[error("Kubernetes Auth removal requires explicit confirmation")]
-    KubernetesAuthRemovalNotConfirmed,
     #[error("Token Auth token-list offset exceeds the pinned route limit")]
     TokenAuthPageOffsetLimit,
     #[error(
-        "Token Auth token name must contain 1 to 128 bytes without surrounding whitespace or control characters"
+        "Token Auth token name must be non-empty without surrounding whitespace or control characters"
     )]
     InvalidTokenAuthTokenName,
-    #[error("clearing Universal Auth lockouts requires explicit confirmation")]
-    UniversalAuthLockoutClearNotConfirmed,
-    #[error("folder batches must contain between 1 and 50 entries")]
+    #[error("folder batches must contain at least one entry")]
     InvalidFolderBatchSize,
     #[error("folder batches must not contain duplicate folder IDs")]
     DuplicateFolderId,
@@ -1003,67 +958,21 @@ pub enum ResourceError {
     InvalidDynamicSecretResponse,
     #[error("Infisical dynamic-secret lease response violated the bounded value-free contract")]
     InvalidDynamicSecretLeaseResponse,
-    #[error("dynamic-secret lease revocation requires explicit confirmation")]
-    DynamicSecretLeaseRevocationNotConfirmed,
-    #[error("dynamic-secret configuration deletion requires explicit confirmation")]
-    DynamicSecretDeletionNotConfirmed,
-    #[error("GitHub app-connection deletion requires explicit confirmation")]
-    AppConnectionDeletionNotConfirmed,
-    #[error("GitHub app-connection credential replacement requires explicit confirmation")]
-    AppConnectionCredentialReplacementNotConfirmed,
-    #[error("GitHub app-connection credential rotation requires explicit confirmation")]
-    AppConnectionCredentialRotationNotConfirmed,
-    #[error(
-        "GitHub secret-sync creation requires confirmation that destination secrets may be overwritten"
-    )]
-    SecretSyncInitialOverwriteNotConfirmed,
-    #[error("GitHub secret-sync update requires explicit confirmation")]
-    SecretSyncUpdateNotConfirmed,
-    #[error("GitHub secret-sync deletion requires explicit confirmation")]
-    SecretSyncDeletionNotConfirmed,
-    #[error("removing GitHub destination secrets requires separate explicit confirmation")]
-    SecretSyncRemoteRemovalNotConfirmed,
-    #[error("manually overwriting GitHub destination secrets requires explicit confirmation")]
-    SecretSyncRunNotConfirmed,
     #[error(
         "the requested GitHub app-automation resource does not belong to the supplied project or environment"
     )]
     InvalidAppAutomationScope,
     #[error("dynamic-secret rename must change the configuration name")]
     DynamicSecretRenameWouldBeNoop,
-    #[error("creating external SQL credentials and mapped secrets requires explicit confirmation")]
-    SqlSecretRotationCreateNotConfirmed,
-    #[error("updating SQL rotation configuration requires explicit confirmation")]
-    SqlSecretRotationUpdateNotConfirmed,
-    #[error("deleting a SQL secret rotation requires explicit confirmation")]
-    SqlSecretRotationDeleteNotConfirmed,
-    #[error("moving a SQL rotation and its mapped secrets requires explicit confirmation")]
-    SqlSecretRotationMoveNotConfirmed,
-    #[error("overwriting destination secrets requires separate explicit confirmation")]
-    SqlSecretRotationOverwriteNotConfirmed,
-    #[error("revealing generated SQL credentials requires explicit confirmation")]
-    SqlSecretRotationRevealNotConfirmed,
-    #[error("rotating external SQL credentials requires explicit confirmation")]
-    SqlSecretRotationRotateNotConfirmed,
-    #[error("checking credentials against the SQL provider requires explicit confirmation")]
-    SqlSecretRotationCheckNotConfirmed,
     #[error("SQL secret-rotation target and change providers must match")]
     SqlSecretRotationProviderMismatch,
-    #[error("KMS key deletion requires explicit confirmation")]
-    KmsKeyDeletionNotConfirmed,
-    #[error("KMS cryptographic operations require explicit confirmation")]
-    KmsOperationNotConfirmed,
-    #[error("revealing KMS plaintext or private key material requires explicit confirmation")]
-    KmsSecretRevealNotConfirmed,
     #[error("the KMS key does not belong to the supplied project")]
     InvalidKmsKeyScope,
     #[error("the KMS key usage does not support the requested operation")]
     InvalidKmsKeyUsage,
     #[error("the KMS key is disabled")]
     KmsKeyDisabled,
-    #[error(
-        "KMS bulk requests must contain 1 to 100 unique keys and at most 512 KiB of aggregate decoded key material"
-    )]
+    #[error("KMS bulk requests must contain 1 to 100 unique keys")]
     InvalidKmsBulkRequest,
     #[error(
         "KMS bulk preflight failed after validating {validated} of {requested} keys: {source}; other preflight reads may have created access events, but the bulk private-key request was not sent"
@@ -1082,14 +991,6 @@ pub enum ResourceError {
     InvalidKmsCryptographicInput,
     #[error("Infisical KMS response violated the bounded typed contract")]
     InvalidKmsResponse,
-    #[error("internal certificate-authority creation requires explicit confirmation")]
-    CertificateAuthorityCreateNotConfirmed,
-    #[error("internal certificate-authority update requires explicit confirmation")]
-    CertificateAuthorityUpdateNotConfirmed,
-    #[error("internal certificate-authority deletion requires explicit confirmation")]
-    CertificateAuthorityDeleteNotConfirmed,
-    #[error("internal certificate-authority certificate mutations require explicit confirmation")]
-    CertificateAuthorityCertificateMutationNotConfirmed,
     #[error("the certificate authority does not belong to the supplied project")]
     InvalidCertificateAuthorityScope,
     #[error(
@@ -1100,12 +1001,6 @@ pub enum ResourceError {
     InvalidCertificateAuthorityProjectKind,
     #[error("Infisical certificate-authority response violated the bounded typed contract")]
     InvalidCertificateAuthorityResponse,
-    #[error("certificate-policy creation requires explicit confirmation")]
-    CertificatePolicyCreateNotConfirmed,
-    #[error("certificate-policy update requires explicit confirmation")]
-    CertificatePolicyUpdateNotConfirmed,
-    #[error("certificate-policy deletion requires explicit confirmation")]
-    CertificatePolicyDeleteNotConfirmed,
     #[error(
         "certificate policy is in use; change dependent Certificate Manager configuration before retrying deletion"
     )]
@@ -1118,10 +1013,6 @@ pub enum ResourceError {
     InvalidCertificateInventoryScope,
     #[error("Infisical certificate inventory violated the bounded typed contract")]
     InvalidCertificateInventoryResponse,
-    #[error("certificate import requires explicit confirmation")]
-    CertificateImportNotConfirmed,
-    #[error("certificate private material reveal requires explicit confirmation")]
-    CertificateMaterialRevealNotConfirmed,
     #[error("the selected certificate has no stored private key")]
     CertificatePrivateKeyUnavailable,
     #[error("Infisical certificate material violated the bounded typed contract")]
@@ -1130,12 +1021,6 @@ pub enum ResourceError {
         "certificate import may have been applied; search the project for the imported serial before retrying"
     )]
     CertificateImportOutcomeUnknown,
-    #[error("certificate renewal requires explicit confirmation")]
-    CertificateRenewalNotConfirmed,
-    #[error("certificate revocation requires explicit confirmation")]
-    CertificateRevocationNotConfirmed,
-    #[error("certificate deletion requires explicit confirmation")]
-    CertificateDeletionNotConfirmed,
     #[error("the certificate state does not support the requested lifecycle operation")]
     InvalidCertificateLifecycleState,
     #[error("Infisical certificate lifecycle response violated the bounded typed contract")]
@@ -1160,16 +1045,10 @@ pub enum ResourceError {
     InvalidCertificateRequestScope,
     #[error("the certificate request state does not support the requested operation")]
     InvalidCertificateRequestState,
-    #[error("revealing certificate-request material requires explicit confirmation")]
-    CertificateRequestRevealNotConfirmed,
-    #[error("cancelling a certificate request requires explicit confirmation")]
-    CertificateRequestCancelNotConfirmed,
     #[error("Infisical certificate-request material violated the bounded typed contract")]
     InvalidCertificateRequestMaterialResponse,
     #[error("Infisical certificate-request cancellation response violated the typed contract")]
     InvalidCertificateRequestCancellationResponse,
-    #[error("certificate issuance requires explicit confirmation")]
-    CertificateIssuanceNotConfirmed,
     #[error("certificate issuance requires a project-owned profile with API enrollment")]
     InvalidCertificateIssuanceProfile,
     #[error("Infisical certificate issuance response violated the bounded typed contract")]
@@ -1182,34 +1061,12 @@ pub enum ResourceError {
         "certificate issuance response for request {request_id} could not be verified; inspect that request before retrying"
     )]
     CertificateIssuanceResponseUnverified { request_id: String },
-    #[error("certificate-profile creation requires explicit confirmation")]
-    CertificateProfileCreateNotConfirmed,
-    #[error("certificate-profile update requires explicit confirmation")]
-    CertificateProfileUpdateNotConfirmed,
-    #[error("certificate-profile deletion requires explicit confirmation")]
-    CertificateProfileDeleteNotConfirmed,
-    #[error(
-        "revealing certificate-profile private keys or ACME secrets requires explicit confirmation"
-    )]
-    CertificateProfileSecretRevealNotConfirmed,
     #[error("the certificate profile does not belong to the supplied Certificate Manager project")]
     InvalidCertificateProfileScope,
     #[error("the certificate profile state does not support the requested operation")]
     InvalidCertificateProfileState,
     #[error("Infisical certificate-profile response violated the bounded typed contract")]
     InvalidCertificateProfileResponse,
-    #[error("code-signer creation requires explicit confirmation")]
-    CodeSignerCreateNotConfirmed,
-    #[error("code-signer update requires explicit confirmation")]
-    CodeSignerUpdateNotConfirmed,
-    #[error("code-signer deletion requires explicit confirmation")]
-    CodeSignerDeleteNotConfirmed,
-    #[error("code-signer status updates require explicit confirmation")]
-    CodeSignerStatusUpdateNotConfirmed,
-    #[error("code-signer certificate mutations require explicit confirmation")]
-    CodeSignerCertificateMutationNotConfirmed,
-    #[error("code-signing operations require explicit confirmation")]
-    CodeSigningNotConfirmed,
     #[error("the code signer does not belong to the supplied Certificate Manager project")]
     InvalidCodeSignerScope,
     #[error("the code signer state does not support the requested operation")]
@@ -1222,22 +1079,8 @@ pub enum ResourceError {
     InvalidCodeSigningInput,
     #[error("Infisical code-signer response violated the bounded typed contract")]
     InvalidCodeSignerResponse,
-    #[error("code-signer governance mutations require explicit confirmation")]
-    CodeSignerGovernanceMutationNotConfirmed,
     #[error("Infisical code-signer governance response violated the bounded typed contract")]
     InvalidCodeSignerGovernanceResponse,
-    #[error("SSH certificate-authority creation requires explicit confirmation")]
-    SshCertificateAuthorityCreateNotConfirmed,
-    #[error("SSH certificate-authority replacement requires explicit confirmation")]
-    SshCertificateAuthorityReplaceNotConfirmed,
-    #[error("SSH certificate-authority deletion requires explicit confirmation")]
-    SshCertificateAuthorityDeleteNotConfirmed,
-    #[error("SSH certificate-template creation requires explicit confirmation")]
-    SshCertificateTemplateCreateNotConfirmed,
-    #[error("SSH certificate-template replacement requires explicit confirmation")]
-    SshCertificateTemplateReplaceNotConfirmed,
-    #[error("SSH certificate-template deletion requires explicit confirmation")]
-    SshCertificateTemplateDeleteNotConfirmed,
     #[error("the SSH certificate authority does not belong to the supplied project")]
     InvalidSshCertificateAuthorityScope,
     #[error("the SSH certificate authority state does not support this operation")]
@@ -1248,10 +1091,6 @@ pub enum ResourceError {
     InvalidSshCertificateTemplateScope,
     #[error("Infisical SSH certificate-template response violated the bounded typed contract")]
     InvalidSshCertificateTemplateResponse,
-    #[error("SSH certificate signing requires explicit confirmation")]
-    SshCertificateSigningNotConfirmed,
-    #[error("SSH certificate issuance and private-key reveal require explicit confirmation")]
-    SshCertificateIssuanceNotConfirmed,
     #[error("the SSH certificate template state does not support signing or issuance")]
     InvalidSshCertificateTemplateState,
     #[error("the SSH certificate type is disabled by the selected template")]
@@ -1264,32 +1103,27 @@ pub enum ResourceError {
     SshCertificateCustomKeyIdNotAllowed,
     #[error("Infisical SSH certificate response violated the signed bounded contract")]
     InvalidSshCertificateResponse,
-    #[error("SSH host creation requires explicit confirmation")]
-    SshHostCreateNotConfirmed,
-    #[error("SSH host replacement requires explicit confirmation")]
-    SshHostReplaceNotConfirmed,
-    #[error("SSH host deletion requires explicit confirmation")]
-    SshHostDeleteNotConfirmed,
-    #[error("SSH host-certificate issuance requires explicit confirmation")]
-    SshHostCertificateIssuanceNotConfirmed,
     #[error("the SSH host does not belong to the supplied project")]
     InvalidSshHostScope,
     #[error("Infisical SSH host response violated the bounded typed contract")]
     InvalidSshHostResponse,
-    #[error("SSH host-group creation requires explicit confirmation")]
-    SshHostGroupCreateNotConfirmed,
-    #[error("SSH host-group replacement requires explicit confirmation")]
-    SshHostGroupReplaceNotConfirmed,
-    #[error("SSH host-group deletion requires explicit confirmation")]
-    SshHostGroupDeleteNotConfirmed,
-    #[error("SSH host-group membership changes require explicit confirmation")]
-    SshHostGroupMembershipNotConfirmed,
     #[error("the SSH host group does not belong to the supplied project")]
     InvalidSshHostGroupScope,
     #[error("Infisical SSH host-group response violated the bounded typed contract")]
     InvalidSshHostGroupResponse,
     #[error("Infisical SSH host-group membership response violated the bounded typed contract")]
     InvalidSshHostGroupMembershipResponse,
+}
+
+#[cfg(test)]
+impl ResourceError {
+    /// The uncertain outcome without its cause.
+    pub(crate) fn outcome(self) -> Self {
+        match self {
+            Self::OutcomeUnknown { outcome, .. } => *outcome,
+            other => other,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1351,11 +1185,6 @@ mod tests {
             IdentityName::new(" padded ").unwrap_err(),
             ResourceInputError::InvalidIdentityName
         );
-        assert!(IdentityName::new("i".repeat(128)).is_ok());
-        assert_eq!(
-            IdentityName::new("i".repeat(129)).unwrap_err(),
-            ResourceInputError::InvalidIdentityName
-        );
     }
 
     #[test]
@@ -1372,11 +1201,6 @@ mod tests {
             SecretImportPosition::new(0).unwrap_err(),
             ResourceInputError::InvalidSecretImportPosition
         );
-        assert_eq!(
-            SecretImportPosition::new(100_001).unwrap_err(),
-            ResourceInputError::InvalidSecretImportPosition
-        );
-        assert!(SecretImportPosition::new(100_000).is_ok());
         assert_eq!(
             EnvironmentId::new("env/escape").unwrap_err(),
             ResourceInputError::InvalidEnvironmentId

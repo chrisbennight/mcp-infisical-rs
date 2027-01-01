@@ -69,10 +69,6 @@ pub const AUTHORIZE_UPLOAD_METHOD: &str = "files/authorizeUpload";
 /// Path prefix of the upload route a descriptor names.
 pub const UPLOAD_ROUTE_PREFIX: &str = "/files/upload/";
 
-/// Ceiling on one uploaded secret value. A secret is a value, not media; anything
-/// larger than this is refused at authorization, before any bytes move.
-pub const MAX_UPLOAD_BYTES: usize = 64 * 1024;
-
 /// Maximum serialized envelope, including the random padding bucket.
 pub const MAX_ENVELOPE_BYTES: usize = 128 * 1024 * 1024;
 
@@ -101,8 +97,8 @@ pub enum FileError {
     TooManyStaged { staged: usize },
     /// Promised or retained file bytes exhaust the configured aggregate budget.
     ByteCapacity,
-    /// The declared upload size is over the per-value ceiling.
-    UploadTooLarge { declared: u64 },
+    /// The declared upload size is over the whole configured memory budget.
+    UploadTooLarge { declared: u64, budget: usize },
     /// The uploaded bytes do not match their declared size.
     SizeMismatch,
     /// The uploaded bytes do not match their declared digest.
@@ -127,9 +123,9 @@ impl std::fmt::Display for FileError {
             Self::ByteCapacity => formatter.write_str(
                 "file transfer byte capacity is reserved; finish a transfer or let a reference expire before trying again",
             ),
-            Self::UploadTooLarge { declared } => write!(
+            Self::UploadTooLarge { declared, budget } => write!(
                 formatter,
-                "declared size {declared} is over the {MAX_UPLOAD_BYTES}-byte upload ceiling"
+                "declared size {declared} is over the {budget} bytes of memory this server may use for files (INFISICAL_MCP_FILE_MAX_STAGED_BYTES)"
             ),
             Self::SizeMismatch => {
                 formatter.write_str("the upload did not carry its declared number of bytes")
@@ -346,7 +342,6 @@ pub(crate) struct FileCapabilities {
     // Aggregate promised and retained bytes.
     max_staged_bytes: usize,
     max_envelope_bytes: usize,
-    max_upload_bytes: usize,
     instance_local: bool,
     lost_on_restart: bool,
     // One delivery attempt; receipt is unconfirmed.
@@ -359,7 +354,6 @@ struct UploadTicket {
     staged_id: String,
     credential_hash: [u8; 32],
     declared_size: Option<u64>,
-    promised_bytes: usize,
     declared_digest: Option<[u8; 32]>,
     created_at: Instant,
     reservation: Option<ByteReservation>,
@@ -381,14 +375,59 @@ struct ReceivedSecret {
 pub struct UploadClaim<'a> {
     plane: &'a SecretFilePlane,
     ticket: UploadTicket,
+    bytes: Zeroizing<Vec<u8>>,
     released: bool,
 }
 
 impl UploadClaim<'_> {
-    /// The promised body size; unknown-size uploads reserve the per-upload ceiling.
-    #[must_use]
-    pub fn max_bytes(&self) -> usize {
-        self.ticket.promised_bytes
+    /// Keep one more piece of the body, charging the memory it needs first.
+    ///
+    /// A larger buffer replaces the old one explicitly, so the old bytes are wiped.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FileError::SizeMismatch`] past the declared size and
+    /// [`FileError::ByteCapacity`] when the memory budget is used up.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the claim has lost its memory reservation.
+    pub fn push(&mut self, piece: &[u8]) -> Result<(), FileError> {
+        let needed = self.bytes.len() + piece.len();
+        if self
+            .ticket
+            .declared_size
+            .is_some_and(|declared| needed as u64 > declared)
+        {
+            return Err(FileError::SizeMismatch);
+        }
+        if needed > self.bytes.capacity() {
+            // A declared size was charged in full when the upload was authorized.
+            let reservation = self.ticket.reservation.as_mut().expect("upload budget");
+            let capacity = if self.ticket.declared_size.is_some() {
+                reservation.bytes
+            } else {
+                let doubled = needed.max(self.bytes.capacity().saturating_mul(2));
+                if reservation.grow(doubled) {
+                    doubled
+                } else if reservation.grow(needed) {
+                    needed
+                } else {
+                    return Err(FileError::ByteCapacity);
+                }
+            };
+            let mut larger = Zeroizing::new(Vec::with_capacity(capacity));
+            larger.extend_from_slice(&self.bytes);
+            self.bytes = larger;
+        }
+        self.bytes.extend_from_slice(piece);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn complete(mut self, bytes: &[u8]) -> Result<(), FileError> {
+        self.push(bytes)?;
+        self.finish()
     }
 
     /// Verify the streamed bytes against the claimed terms and hold them for the
@@ -402,10 +441,8 @@ impl UploadClaim<'_> {
     /// # Panics
     ///
     /// Panics if the transfer state lock is poisoned.
-    pub fn complete(mut self, bytes: Zeroizing<Vec<u8>>) -> Result<(), FileError> {
-        if bytes.len() > MAX_UPLOAD_BYTES || bytes.capacity() > self.ticket.promised_bytes {
-            return Err(FileError::SizeMismatch);
-        }
+    pub fn finish(mut self) -> Result<(), FileError> {
+        let bytes = std::mem::take(&mut self.bytes);
         if let Some(declared) = self.ticket.declared_size
             && bytes.len() as u64 != declared
         {
@@ -420,14 +457,11 @@ impl UploadClaim<'_> {
         let mut state = self.plane.state.lock().expect("transfer state lock");
         state.reserved = state.reserved.saturating_sub(1);
         self.released = true;
-        let mut reservation = self
+        let reservation = self
             .ticket
             .reservation
             .take()
             .expect("claimed upload reservation");
-        // The HTTP receiver preallocates the promised length; spare capacity still
-        // occupies memory after a short, unknown-length upload completes.
-        reservation.shrink(bytes.capacity());
         state.received.insert(
             std::mem::take(&mut self.ticket.staged_id),
             ReceivedSecret {
@@ -617,7 +651,6 @@ impl SecretFilePlane {
             max_staged: self.config.max_staged,
             max_staged_bytes: self.config.max_staged_bytes,
             max_envelope_bytes: MAX_ENVELOPE_BYTES,
-            max_upload_bytes: MAX_UPLOAD_BYTES,
             instance_local: true,
             lost_on_restart: true,
             redemption: "atMostOneAttempt",
@@ -860,7 +893,7 @@ impl SecretFilePlane {
     /// # Errors
     ///
     /// Returns [`FileError::TooManyStaged`] at the ceiling,
-    /// [`FileError::UploadTooLarge`] for a declared size over the per-value bound, and
+    /// [`FileError::UploadTooLarge`] for a declared size over the memory budget, and
     /// [`FileError::UnsupportedDigest`] for a digest that is not base64url SHA-256.
     ///
     /// # Panics
@@ -884,11 +917,13 @@ impl SecretFilePlane {
         origin: &str,
         params: AuthorizeUploadParams,
     ) -> Result<AuthorizeUploadResult, FileError> {
-        if let Some(declared) = params.size
-            && declared > MAX_UPLOAD_BYTES as u64
-        {
-            return Err(FileError::UploadTooLarge { declared });
-        }
+        // An undeclared size is charged as the bytes arrive.
+        let budget = self.config.max_staged_bytes;
+        let declared = params.size.unwrap_or(0);
+        let promised_bytes = usize::try_from(declared)
+            .ok()
+            .filter(|size| *size <= budget)
+            .ok_or(FileError::UploadTooLarge { declared, budget })?;
         let declared_digest = match &params.digest {
             None => None,
             Some(digest) => {
@@ -916,11 +951,6 @@ impl SecretFilePlane {
                     staged: outstanding,
                 });
             }
-            let promised_bytes = match params.size {
-                Some(size) => usize::try_from(size)
-                    .map_err(|_| FileError::UploadTooLarge { declared: size })?,
-                None => MAX_UPLOAD_BYTES,
-            };
             let reservation = self
                 .byte_budget
                 .reserve(promised_bytes)
@@ -932,7 +962,6 @@ impl SecretFilePlane {
                     staged_id: staged_id.clone(),
                     credential_hash: sha256(credential.as_bytes()),
                     declared_size: params.size,
-                    promised_bytes,
                     declared_digest,
                     created_at: Instant::now(),
                     reservation: Some(reservation),
@@ -1006,6 +1035,7 @@ impl SecretFilePlane {
         Ok(UploadClaim {
             plane: self,
             ticket,
+            bytes: Zeroizing::default(),
             released: false,
         })
     }
@@ -1199,7 +1229,6 @@ mod tests {
             .unwrap();
         let (id, credential) = upload_descriptor_ids(&authorized);
         let claim = plane.claim_upload(id, credential).unwrap();
-        assert_eq!(claim.max_bytes(), 8);
         assert!(matches!(
             plane.authorize_upload(AuthorizeUploadParams {
                 size: Some(1),
@@ -1208,7 +1237,7 @@ mod tests {
             Err(FileError::ByteCapacity)
         ));
         assert!(matches!(
-            claim.complete(Zeroizing::new(vec![0; 7])),
+            claim.complete(&[0; 7]),
             Err(FileError::SizeMismatch)
         ));
         assert!(matches!(
@@ -1226,66 +1255,25 @@ mod tests {
     }
 
     #[test]
-    fn short_upload_keeps_its_allocated_capacity_charged_until_consumed() {
-        let plane = plane_with_budget(Duration::from_mins(1), 4, MAX_UPLOAD_BYTES);
+    fn an_upload_of_unknown_size_is_limited_only_by_the_memory_budget() {
+        let plane = plane_with_budget(Duration::from_mins(1), 4, 300_000);
         let authorized = plane
             .authorize_upload(AuthorizeUploadParams::default())
             .unwrap();
         let (id, credential) = upload_descriptor_ids(&authorized);
-        let mut bytes = Zeroizing::new(Vec::with_capacity(MAX_UPLOAD_BYTES));
-        bytes.push(0);
-        plane
-            .claim_upload(id, credential)
-            .unwrap()
-            .complete(bytes)
-            .unwrap();
-        assert!(matches!(
-            plane.authorize_upload(AuthorizeUploadParams {
-                size: Some(1),
-                ..Default::default()
-            }),
-            Err(FileError::ByteCapacity)
-        ));
-        drop(plane.take_received(&authorized.file.uri).unwrap());
-        assert!(
-            plane
-                .authorize_upload(AuthorizeUploadParams::default())
-                .is_ok()
-        );
-    }
-
-    #[test]
-    fn unknown_upload_size_reserves_the_full_ceiling_until_completion() {
-        let plane = plane_with_budget(Duration::from_mins(1), 4, MAX_UPLOAD_BYTES);
-        let authorized = plane
-            .authorize_upload(AuthorizeUploadParams::default())
-            .unwrap();
-        assert!(matches!(
-            plane.authorize_upload(AuthorizeUploadParams {
-                size: Some(1),
-                ..Default::default()
-            }),
-            Err(FileError::ByteCapacity)
-        ));
-        let (id, credential) = upload_descriptor_ids(&authorized);
-        plane
-            .claim_upload(id, credential)
-            .unwrap()
-            .complete(Zeroizing::new(vec![0; 1]))
-            .unwrap();
+        let mut claim = plane.claim_upload(id, credential).unwrap();
+        for _ in 0..3 {
+            claim.push(&vec![7; 100_000]).unwrap();
+        }
+        assert!(matches!(claim.push(&[7]), Err(FileError::ByteCapacity)));
+        claim.finish().unwrap();
+        let bytes = plane.take_received(&authorized.file.uri).unwrap();
+        assert_eq!(*bytes, vec![7; 300_000]);
+        // The value has left the plane, so its memory is free for the next upload.
         assert!(
             plane
                 .authorize_upload(AuthorizeUploadParams {
-                    size: Some((MAX_UPLOAD_BYTES - 1) as u64),
-                    ..Default::default()
-                })
-                .is_ok()
-        );
-        assert!(plane.take_received(&authorized.file.uri).is_some());
-        assert!(
-            plane
-                .authorize_upload(AuthorizeUploadParams {
-                    size: Some(1),
+                    size: Some(300_000),
                     ..Default::default()
                 })
                 .is_ok()
@@ -1305,7 +1293,7 @@ mod tests {
         plane
             .claim_upload(id, credential)
             .unwrap()
-            .complete(Zeroizing::new(vec![0; 8]))
+            .complete(&[0; 8])
             .unwrap();
         for entry in plane.state.lock().unwrap().received.values_mut() {
             entry.staged_at = Instant::now()
@@ -1566,7 +1554,7 @@ mod tests {
         plane
             .claim_upload(upload_id, credential)
             .expect("claim upload")
-            .complete(Zeroizing::new(value.to_vec()))
+            .complete(value)
             .expect("complete upload");
 
         let taken = plane
@@ -1598,7 +1586,7 @@ mod tests {
         plane
             .claim_upload(upload_id, credential)
             .expect("the true credential still claims after a wrong guess")
-            .complete(Zeroizing::new(b"v".to_vec()))
+            .complete(b"v")
             .expect("complete upload");
     }
 
@@ -1641,7 +1629,7 @@ mod tests {
             plane
                 .claim_upload(upload_id, credential)
                 .expect("claim")
-                .complete(Zeroizing::new(b"wrong-size".to_vec())),
+                .complete(b"wrong-size"),
             Err(FileError::SizeMismatch)
         ));
         // The transfer was attempted with valid authority, so the descriptor is spent.
@@ -1665,7 +1653,7 @@ mod tests {
             plane
                 .claim_upload(upload_id, credential)
                 .expect("claim")
-                .complete(Zeroizing::new(b"different".to_vec())),
+                .complete(b"different"),
             Err(FileError::DigestMismatch)
         ));
     }
@@ -1691,7 +1679,7 @@ mod tests {
         let plane = plane(Duration::from_mins(1), 4);
         assert!(matches!(
             plane.authorize_upload(AuthorizeUploadParams {
-                size: Some(MAX_UPLOAD_BYTES as u64 + 1),
+                size: Some(4 * MAX_ENVELOPE_BYTES as u64 + 1),
                 ..AuthorizeUploadParams::default()
             }),
             Err(FileError::UploadTooLarge { .. })

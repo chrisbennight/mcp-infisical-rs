@@ -325,20 +325,16 @@ impl InfisicalClient {
         Ok(response.tag)
     }
 
-    /// Delete one exact project tag after explicit confirmation.
+    /// Delete one exact project tag.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn delete_tag(
         &self,
         project_id: &ProjectId,
         tag_id: &TagId,
-        confirm: bool,
     ) -> Result<Tag, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::TagDeletionNotConfirmed);
-        }
         let response = self
             .execute_mutation::<DeleteTag>(&DeleteTagRequest {
                 project_id: project_id.clone(),
@@ -358,8 +354,8 @@ mod tests {
     };
 
     use crate::{
-        InfisicalClient, PageRequest, ProjectId, ResourceError, TagColor, TagCreation, TagId,
-        TagSelector, TagSlug, TagUpdate,
+        InfisicalClient, PageRequest, ProjectId, TagColor, TagCreation, TagId, TagSelector,
+        TagSlug, TagUpdate,
         test_support::{mount_login, settings},
     };
 
@@ -484,24 +480,6 @@ mod tests {
             )
             .await
             .unwrap();
-        client.delete_tag(&project_id, &tag_id, true).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn unconfirmed_tag_delete_fails_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
-            client
-                .delete_tag(
-                    &ProjectId::new("project-1").unwrap(),
-                    &TagId::new("tag-1").unwrap(),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::TagDeletionNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
+        client.delete_tag(&project_id, &tag_id).await.unwrap();
     }
 }

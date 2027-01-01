@@ -26,22 +26,15 @@ use crate::{
         certificate_signature_is_valid, is_valid_single_certificate,
         private_key_matches_certificate,
     },
-    resources::{is_bounded_text, is_uuid, utc_timestamp_millis},
+    pki_certificates::outcome_unknown,
+    resources::{is_text, is_uuid, utc_timestamp_millis},
 };
 
+// Infisical's own limits (`certificate-router.ts`).
 const MAX_CSR_BYTES: usize = 4_096;
-const MAX_SUBJECT_BYTES: usize = 256;
 const MAX_SAN_VALUES: usize = 100;
-const MAX_SAN_BYTES: usize = 2_048;
-const MAX_METADATA_ENTRIES: usize = 100;
 const MAX_METADATA_KEY_BYTES: usize = 255;
 const MAX_METADATA_VALUE_BYTES: usize = 1_020;
-const MAX_CERTIFICATE_PEM_BYTES: usize = 64 * 1_024;
-const MAX_CERTIFICATE_CHAIN_PEM_BYTES: usize = 512 * 1_024;
-const MAX_SERIAL_NUMBER_BYTES: usize = 128;
-/// Maximum combined bytes of normalized leaf, issuer, chain, and private-key PEM in one
-/// successful issuance outcome.
-pub const MAX_CERTIFICATE_ISSUANCE_MATERIAL_BYTES: usize = 96 * 1_024;
 
 /// Input validation failures for certificate issuance.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -87,11 +80,7 @@ impl CertificateIssuanceSan {
         value: impl Into<String>,
     ) -> Result<Self, CertificateIssuanceInputError> {
         let value = value.into();
-        if value.is_empty()
-            || value.len() > MAX_SAN_BYTES
-            || value.trim() != value
-            || value.chars().any(char::is_control)
-        {
+        if value.is_empty() || value.trim() != value || value.chars().any(char::is_control) {
             return Err(CertificateIssuanceInputError::InvalidSans);
         }
         let value = match san_type {
@@ -296,11 +285,9 @@ impl CertificateIssuanceAttributes {
             state.as_deref(),
             locality.as_deref(),
         ] {
-            if value.is_some_and(|value| {
-                value.is_empty()
-                    || !is_bounded_text(value, MAX_SUBJECT_BYTES)
-                    || value.trim() != value
-            }) {
+            if value
+                .is_some_and(|value| value.is_empty() || !is_text(value) || value.trim() != value)
+            {
                 return Err(CertificateIssuanceInputError::InvalidSubject);
             }
         }
@@ -449,13 +436,12 @@ impl CertificateIssuance {
             }
         }
         if metadata.as_deref().is_some_and(|entries| {
-            entries.len() > MAX_METADATA_ENTRIES
-                || entries
-                    .iter()
-                    .map(|entry| entry.key.as_str())
-                    .collect::<HashSet<_>>()
-                    .len()
-                    != entries.len()
+            entries
+                .iter()
+                .map(|entry| entry.key.as_str())
+                .collect::<HashSet<_>>()
+                .len()
+                != entries.len()
         }) {
             return Err(CertificateIssuanceInputError::InvalidMetadata);
         }
@@ -591,17 +577,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns an error when confirmation, profile enrollment, upstream execution, or
+    /// Returns an error when profile enrollment, upstream execution, or
     /// the returned certificate outcome violates the issuance contract.
     pub async fn issue_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         issuance: &CertificateIssuance,
-        confirm: bool,
     ) -> Result<CertificateIssuanceOutcome, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateIssuanceNotConfirmed);
-        }
         let profile = self
             .get_certificate_profile(project_id, &issuance.profile_id)
             .await?;
@@ -618,10 +600,10 @@ impl InfisicalClient {
             .execute_mutation::<IssueCertificate>(&body)
             .await
             .map_err(|error| match error {
-                ClientError::Transport(_)
+                ClientError::Transport(..)
                 | ClientError::ResponseTooLarge { .. }
-                | ClientError::InvalidMutationResponse => {
-                    ResourceError::CertificateIssuanceOutcomeUnknown
+                | ClientError::InvalidMutationResponse(_) => {
+                    outcome_unknown(ResourceError::CertificateIssuanceOutcomeUnknown)(error.into())
                 }
                 other => ResourceError::Client(other),
             })?;
@@ -753,7 +735,6 @@ fn issued_outcome(
     let certificate_id = CertificateId::new(wire.certificate_id)
         .map_err(|_| ResourceError::InvalidCertificateIssuanceResponse)?;
     if wire.serial_number.is_empty()
-        || wire.serial_number.len() > MAX_SERIAL_NUMBER_BYTES
         || !wire
             .serial_number
             .bytes()
@@ -761,7 +742,7 @@ fn issued_outcome(
     {
         return Err(ResourceError::InvalidCertificateIssuanceResponse);
     }
-    let certificate = normalize_bounded_pem(&wire.certificate, MAX_CERTIFICATE_PEM_BYTES)?;
+    let certificate = normalize_issued_pem(&wire.certificate)?;
     if !is_valid_single_certificate(&certificate) {
         return Err(ResourceError::InvalidCertificateIssuanceResponse);
     }
@@ -777,19 +758,8 @@ fn issued_outcome(
     let certificate_chain = normalize_certificate_chain(&wire.certificate_chain)?;
     let private_key = wire
         .private_key
-        .map(|value| {
-            normalize_bounded_pem(value.expose_secret(), MAX_CERTIFICATE_PEM_BYTES)
-                .map(SecretValue::new)
-        })
+        .map(|value| normalize_issued_pem(value.expose_secret()).map(SecretValue::new))
         .transpose()?;
-    if !issued_material_is_bounded(
-        &certificate,
-        &issuing_ca_certificate,
-        &certificate_chain,
-        private_key.as_ref(),
-    ) {
-        return Err(ResourceError::InvalidCertificateIssuanceResponse);
-    }
     if !(certificate_chain_is_linked_to_leaf(&parsed, &certificate_chain)
         || (issuance.remove_roots_from_chain && certificate_chain.is_empty()))
         || !issuing_certificate_matches_leaf(&parsed, &issuing_ca_certificate, &certificate_chain)
@@ -824,25 +794,8 @@ fn issued_outcome(
     })
 }
 
-fn issued_material_is_bounded(
-    certificate: &str,
-    issuing_ca_certificate: &str,
-    certificate_chain: &str,
-    private_key: Option<&SecretValue>,
-) -> bool {
-    [
-        certificate.len(),
-        issuing_ca_certificate.len(),
-        certificate_chain.len(),
-        private_key.map_or(0, |value| value.expose_secret().len()),
-    ]
-    .into_iter()
-    .try_fold(0_usize, usize::checked_add)
-    .is_some_and(|total| total <= MAX_CERTIFICATE_ISSUANCE_MATERIAL_BYTES)
-}
-
-fn normalize_bounded_pem(value: &str, maximum: usize) -> Result<String, ResourceError> {
-    if value.is_empty() || value.len() > maximum {
+fn normalize_issued_pem(value: &str) -> Result<String, ResourceError> {
+    if value.is_empty() {
         return Err(ResourceError::InvalidCertificateIssuanceResponse);
     }
     normalize_pem(value).ok_or(ResourceError::InvalidCertificateIssuanceResponse)
@@ -852,7 +805,7 @@ fn normalize_optional_certificate(value: &str) -> Result<String, ResourceError> 
     if value.is_empty() {
         return Ok(String::new());
     }
-    let value = normalize_bounded_pem(value, MAX_CERTIFICATE_PEM_BYTES)?;
+    let value = normalize_issued_pem(value)?;
     is_valid_single_certificate(&value)
         .then_some(value)
         .ok_or(ResourceError::InvalidCertificateIssuanceResponse)
@@ -862,7 +815,7 @@ fn normalize_certificate_chain(value: &str) -> Result<String, ResourceError> {
     if value.is_empty() {
         return Ok(String::new());
     }
-    let value = normalize_bounded_pem(value, MAX_CERTIFICATE_CHAIN_PEM_BYTES)?;
+    let value = normalize_issued_pem(value)?;
     let certificates = certificate_bundle_der(&value)
         .filter(|values| !values.is_empty())
         .ok_or(ResourceError::InvalidCertificateIssuanceResponse)?;
@@ -1447,23 +1400,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn confirmation_and_api_profile_preflight_happen_before_issuance() {
+    async fn api_profile_preflight_happens_before_issuance() {
         let server = MockServer::start().await;
         let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
-            client
-                .issue_certificate(&project_id(), &managed_issuance(), false)
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateIssuanceNotConfirmed
-        );
         assert!(server.received_requests().await.unwrap().is_empty());
 
         mount_login(&server, "issuance-profile-token").await;
         mount_profile(&server, "est").await;
         assert_eq!(
             client
-                .issue_certificate(&project_id(), &managed_issuance(), true)
+                .issue_certificate(&project_id(), &managed_issuance())
                 .await
                 .unwrap_err(),
             ResourceError::InvalidCertificateIssuanceProfile
@@ -1500,7 +1446,7 @@ mod tests {
             .await;
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let outcome = client
-            .issue_certificate(&project_id(), &managed_issuance(), true)
+            .issue_certificate(&project_id(), &managed_issuance())
             .await
             .unwrap();
         let CertificateIssuanceOutcome::Issued(certificate) = outcome else {
@@ -1544,7 +1490,7 @@ mod tests {
         issuance.remove_roots_from_chain = true;
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let CertificateIssuanceOutcome::Issued(certificate) = client
-            .issue_certificate(&project_id(), &issuance, true)
+            .issue_certificate(&project_id(), &issuance)
             .await
             .unwrap()
         else {
@@ -1559,14 +1505,13 @@ mod tests {
         let server = MockServer::start().await;
         mount_login(&server, "unverified-issuance-token").await;
         mount_profile(&server, "api").await;
-        let oversized_chain = format!("{}\n", issuer_fixture()).repeat(200);
         Mock::given(method("POST"))
             .and(path("/api/v1/cert-manager/certificates"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "certificate": {
                     "certificate": certificate_fixture(),
                     "issuingCaCertificate": issuer_fixture(),
-                    "certificateChain": oversized_chain,
+                    "certificateChain": "not a certificate chain",
                     "privateKey": private_key_fixture(),
                     "serialNumber": "A1B2",
                     "certificateId": CERTIFICATE_ID
@@ -1581,7 +1526,7 @@ mod tests {
         let client = InfisicalClient::new(settings(&server)).unwrap();
         assert_eq!(
             client
-                .issue_certificate(&project_id(), &managed_issuance(), true)
+                .issue_certificate(&project_id(), &managed_issuance())
                 .await
                 .unwrap_err(),
             ResourceError::CertificateIssuanceResponseUnverified {
@@ -1623,7 +1568,7 @@ mod tests {
         let CertificateIssuanceOutcome::Pending {
             request_id, status, ..
         } = client
-            .issue_certificate(&project_id(), &issuance, true)
+            .issue_certificate(&project_id(), &issuance)
             .await
             .unwrap()
         else {

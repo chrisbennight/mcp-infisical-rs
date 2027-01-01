@@ -21,19 +21,14 @@ use crate::{
     ObservableReadOperation, Page, PageRequest, ResourceError, SecretValue,
     certificate::{certificate_bundle_der, certificate_serial_matches, normalize_pem},
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_bounded_text, is_uuid, utc_timestamp_millis},
+    resources::{is_bounded_text, is_text, is_uuid, utc_timestamp_millis},
 };
 
+// Infisical's own limits (`signer-routers`).
 const MAX_SIGNER_NAME_BYTES: usize = 64;
 const MAX_SIGNER_DESCRIPTION_BYTES: usize = 256;
 const MAX_SIGNER_TEXT_BYTES: usize = 256;
-const MAX_SIGNER_FAILURE_BYTES: usize = 1_024;
-const MAX_SIGNER_SEARCH_BYTES: usize = 255;
 const MAX_SIGNER_DATA_BYTES: usize = 128;
-const MAX_SIGNATURE_BYTES: usize = 4_096;
-const MAX_PUBLIC_KEY_BYTES: usize = 8_192;
-const MAX_CERTIFICATE_PEM_BYTES: usize = 64 * 1024;
-const MAX_SERIAL_NUMBER_BYTES: usize = 128;
 const MAX_CLIENT_TOOL_BYTES: usize = 128;
 const MAX_CLIENT_HOSTNAME_BYTES: usize = 256;
 const MAX_CLIENT_IP_BYTES: usize = 64;
@@ -52,7 +47,7 @@ pub enum CodeSignerInputError {
     InvalidDescription,
     #[error("code-signer text fields must be trimmed, control-free, and at most 256 bytes")]
     InvalidText,
-    #[error("code-signer search must be trimmed, control-free, and at most 255 bytes")]
+    #[error("code-signer search must be trimmed and control-free")]
     InvalidSearch,
     #[error("code-signer certificate TTL must be between 1 and 3650 days")]
     InvalidCertificateTtl,
@@ -412,10 +407,7 @@ impl CodeSignerListRequest {
         search: Option<String>,
     ) -> Result<Self, CodeSignerInputError> {
         if search.as_deref().is_some_and(|value| {
-            value.is_empty()
-                || value.trim() != value
-                || value.len() > MAX_SIGNER_SEARCH_BYTES
-                || value.chars().any(char::is_control)
+            value.is_empty() || value.trim() != value || value.chars().any(char::is_control)
         }) {
             return Err(CodeSignerInputError::InvalidSearch);
         }
@@ -953,16 +945,9 @@ fn validate_certificate_settings(
     Ok(())
 }
 
-fn decode_canonical_base64(
-    value: &str,
-    max_bytes: usize,
-    allow_empty: bool,
-) -> Result<Vec<u8>, ()> {
+fn decode_canonical_base64(value: &str, allow_empty: bool) -> Result<Vec<u8>, ()> {
     let decoded = STANDARD.decode(value).map_err(|_| ())?;
-    if (!allow_empty && decoded.is_empty())
-        || decoded.len() > max_bytes
-        || STANDARD.encode(&decoded) != value
-    {
+    if (!allow_empty && decoded.is_empty()) || STANDARD.encode(&decoded) != value {
         return Err(());
     }
     Ok(decoded)
@@ -1033,7 +1018,7 @@ fn signer_from_wire(
         || wire
             .certificate_failure_reason
             .as_deref()
-            .is_some_and(|value| !is_bounded_text(value, MAX_SIGNER_FAILURE_BYTES))
+            .is_some_and(|value| !is_text(value))
         || !supported_code_signer_key_algorithm(wire.key_algorithm)
         || wire
             .certificate_key_algorithm
@@ -1097,9 +1082,7 @@ fn signer_from_wire(
 }
 
 fn valid_serial(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= MAX_SERIAL_NUMBER_BYTES
-        && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn existing_signer_certificate_is_usable(
@@ -1412,9 +1395,8 @@ fn validated_exported_certificate(
     response: &ExportCertificateWire,
     signer: &CodeSigner,
 ) -> Result<(String, Vec<u8>), ResourceError> {
-    let normalized = normalize_pem(&response.certificate_pem)
-        .filter(|pem| pem.len() <= MAX_CERTIFICATE_PEM_BYTES)
-        .ok_or(ResourceError::InvalidCodeSignerResponse)?;
+    let normalized =
+        normalize_pem(&response.certificate_pem).ok_or(ResourceError::InvalidCodeSignerResponse)?;
     let certificates = certificate_bundle_der(&normalized)
         .filter(|certificates| certificates.len() == 1)
         .ok_or(ResourceError::InvalidCodeSignerResponse)?;
@@ -1574,7 +1556,7 @@ fn signature_matches(
 ) -> bool {
     response.signer_id == signer_id.as_str()
         && response.signing_algorithm == signing_algorithm
-        && decode_canonical_base64(&response.signature, MAX_SIGNATURE_BYTES, false).is_ok()
+        && decode_canonical_base64(&response.signature, false).is_ok()
 }
 
 impl InfisicalClient {
@@ -1663,16 +1645,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, state, typed client, or response-contract error.
+    /// Returns a scope, state, typed client, or response-contract error.
     pub async fn create_code_signer(
         &self,
         project_id: &CertificateAuthorityProjectId,
         creation: CodeSignerCreation,
-        confirm: bool,
     ) -> Result<CodeSigner, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerCreateNotConfirmed);
-        }
         self.ensure_certificate_manager_project(project_id).await?;
         let expected_name = creation.name.as_str().to_owned();
         let expected_description = creation.description.clone();
@@ -1739,17 +1717,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, state, typed client, or response-contract error.
+    /// Returns a scope, state, typed client, or response-contract error.
     pub async fn update_code_signer(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         change: CodeSignerChange,
-        confirm: bool,
     ) -> Result<CodeSigner, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerUpdateNotConfirmed);
-        }
         let before = self.get_code_signer(project_id, signer_id).await?;
         let requested_renew = match change.certificate_renew_before_days {
             Some(CodeSignerRenewBeforeChange::Set(value)) => Some(value),
@@ -1780,20 +1754,16 @@ impl InfisicalClient {
         Ok(signer)
     }
 
-    /// Permanently delete one exact signer after confirmation and ownership preflight.
+    /// Permanently delete one exact signer after ownership preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     pub async fn delete_code_signer(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
-        confirm: bool,
     ) -> Result<CodeSigner, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerDeleteNotConfirmed);
-        }
         self.get_code_signer(project_id, signer_id).await?;
         let response = self
             .execute_mutation::<DeleteSigner>(&DeleteSignerRequest {
@@ -1803,21 +1773,17 @@ impl InfisicalClient {
         signer_from_wire(response, project_id, Some(signer_id))
     }
 
-    /// Enable or disable one signer after confirmation and ownership preflight.
+    /// Enable or disable one signer after ownership preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, state, typed client, or response-contract error.
+    /// Returns a scope, state, typed client, or response-contract error.
     pub async fn update_code_signer_status(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         status: CodeSignerDesiredStatus,
-        confirm: bool,
     ) -> Result<CodeSigner, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerStatusUpdateNotConfirmed);
-        }
         let before = self.get_code_signer(project_id, signer_id).await?;
         let expected = match status {
             CodeSignerDesiredStatus::Active => CodeSignerStatus::Active,
@@ -1843,17 +1809,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, state, typed client, or response-contract error.
+    /// Returns a scope, state, typed client, or response-contract error.
     pub async fn reissue_code_signer_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         reissue: CodeSignerCertificateReissue,
-        confirm: bool,
     ) -> Result<CodeSigner, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerCertificateMutationNotConfirmed);
-        }
         let before = self.get_code_signer(project_id, signer_id).await?;
         self.preflight_internal_signer_ca(project_id, &reissue.ca_id)
             .await?;
@@ -1925,7 +1887,7 @@ impl InfisicalClient {
                 signer_id: signer_id.clone(),
             })
             .await?;
-        let public_key = decode_canonical_base64(&response.public_key, MAX_PUBLIC_KEY_BYTES, false)
+        let public_key = decode_canonical_base64(&response.public_key, false)
             .map_err(|()| ResourceError::InvalidCodeSignerResponse)?;
         validate_public_key_response(&signer, &response, &public_key)?;
         let certificate_response = self
@@ -1950,7 +1912,7 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, state, typed client, or reflected-response error.
+    /// Returns a scope, state, typed client, or reflected-response error.
     #[allow(clippy::too_many_arguments)]
     pub async fn code_signer_sign(
         &self,
@@ -1960,11 +1922,7 @@ impl InfisicalClient {
         signing_algorithm: CodeSigningAlgorithm,
         is_digest: bool,
         client_metadata: Option<CodeSigningClientMetadata>,
-        confirm: bool,
     ) -> Result<CodeSignerSignature, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSigningNotConfirmed);
-        }
         if !signing_input_is_valid(data.1, signing_algorithm, is_digest) {
             return Err(ResourceError::InvalidCodeSigningInput);
         }
@@ -2361,12 +2319,11 @@ mod tests {
             assert!(validate_certificate_settings(ttl, renew, key).is_err());
         }
 
-        assert_eq!(decode_canonical_base64("", 1, true), Ok(Vec::new()));
-        assert_eq!(decode_canonical_base64("AQ==", 1, false), Ok(vec![1]));
-        assert!(decode_canonical_base64("", 1, false).is_err());
-        assert!(decode_canonical_base64("AQ==", 0, false).is_err());
-        assert!(decode_canonical_base64("not-base64", 128, false).is_err());
-        assert!(decode_canonical_base64("AB==", 128, false).is_err());
+        assert_eq!(decode_canonical_base64("", true), Ok(Vec::new()));
+        assert_eq!(decode_canonical_base64("AQ==", false), Ok(vec![1]));
+        assert!(decode_canonical_base64("", false).is_err());
+        assert!(decode_canonical_base64("not-base64", false).is_err());
+        assert!(decode_canonical_base64("AB==", false).is_err());
 
         assert!(valid_timestamp(CREATED_AT));
         assert!(!valid_timestamp("not-a-timestamp"));
@@ -2378,7 +2335,6 @@ mod tests {
         assert!(valid_serial("01ab"));
         assert!(!valid_serial(""));
         assert!(!valid_serial("0g"));
-        assert!(!valid_serial(&"a".repeat(129)));
     }
 
     #[test]
@@ -2424,8 +2380,6 @@ mod tests {
         for (field, invalid) in [
             ("certificateTtlDays", json!(3_651)),
             ("certificateRenewBeforeDays", json!(31)),
-            ("certificateSerialNumber", json!("a".repeat(129))),
-            ("approvalPolicyName", json!("a".repeat(257))),
         ] {
             let mut value = signer_value(None, "active");
             value[field] = invalid;
@@ -3422,76 +3376,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn confirmations_fail_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let source = CodeSignerCertificateSource::Existing {
-            certificate_id: CodeSignerCertificateId::new(CERTIFICATE_ID).unwrap(),
-        };
-        let creation =
-            CodeSignerCreation::new(CodeSignerName::new("release-signer").unwrap(), None, source)
-                .unwrap();
-        assert!(matches!(
-            client
-                .create_code_signer(&project_id(), creation, false)
-                .await,
-            Err(ResourceError::CodeSignerCreateNotConfirmed)
-        ));
-        let change =
-            CodeSignerChange::new(None, Some(CodeSignerDescriptionChange::Clear), None).unwrap();
-        assert!(matches!(
-            client
-                .update_code_signer(&project_id(), &signer_id(), change, false)
-                .await,
-            Err(ResourceError::CodeSignerUpdateNotConfirmed)
-        ));
-        assert!(matches!(
-            client
-                .delete_code_signer(&project_id(), &signer_id(), false)
-                .await,
-            Err(ResourceError::CodeSignerDeleteNotConfirmed)
-        ));
-        assert!(matches!(
-            client
-                .update_code_signer_status(
-                    &project_id(),
-                    &signer_id(),
-                    CodeSignerDesiredStatus::Disabled,
-                    false,
-                )
-                .await,
-            Err(ResourceError::CodeSignerStatusUpdateNotConfirmed)
-        ));
-        let reissue = CodeSignerCertificateReissue::new(
-            CertificateAuthorityId::new(CA_ID).unwrap(),
-            None,
-            None,
-        )
-        .unwrap();
-        assert!(matches!(
-            client
-                .reissue_code_signer_certificate(&project_id(), &signer_id(), reissue, false,)
-                .await,
-            Err(ResourceError::CodeSignerCertificateMutationNotConfirmed)
-        ));
-        assert!(matches!(
-            client
-                .code_signer_sign(
-                    &project_id(),
-                    &signer_id(),
-                    CodeSigningData::new(SecretValue::new("AQID")).unwrap(),
-                    CodeSigningAlgorithm::RsaPkcs1V15Sha256,
-                    false,
-                    None,
-                    false,
-                )
-                .await,
-            Err(ResourceError::CodeSigningNotConfirmed)
-        ));
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
     async fn internal_ca_preflight_rejects_a_non_active_authority() {
         let server = MockServer::start().await;
         mount_login(&server, "signer-ca-token").await;
@@ -3552,9 +3436,7 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(
-            client
-                .create_code_signer(&project_id(), creation, true)
-                .await,
+            client.create_code_signer(&project_id(), creation).await,
             Err(ResourceError::InvalidCodeSignerCertificateState)
         ));
     }
@@ -3592,7 +3474,7 @@ mod tests {
         )
         .unwrap();
         let error = client
-            .create_code_signer(&project_id(), creation, true)
+            .create_code_signer(&project_id(), creation)
             .await
             .unwrap_err();
         assert_eq!(
@@ -3739,7 +3621,7 @@ mod tests {
         )
         .unwrap();
         client
-            .create_code_signer(&project_id(), creation, true)
+            .create_code_signer(&project_id(), creation)
             .await
             .unwrap();
         let page = client
@@ -3763,7 +3645,7 @@ mod tests {
         )
         .unwrap();
         client
-            .update_code_signer(&project_id(), &signer_id(), change, true)
+            .update_code_signer(&project_id(), &signer_id(), change)
             .await
             .unwrap();
         client
@@ -3771,7 +3653,6 @@ mod tests {
                 &project_id(),
                 &signer_id(),
                 CodeSignerDesiredStatus::Disabled,
-                true,
             )
             .await
             .unwrap();
@@ -3794,13 +3675,12 @@ mod tests {
                 CodeSigningAlgorithm::RsaPkcs1V15Sha256,
                 false,
                 None,
-                true,
             )
             .await
             .unwrap();
         assert_eq!(signature.signature, "BAUG");
         let deleted = client
-            .delete_code_signer(&project_id(), &signer_id(), true)
+            .delete_code_signer(&project_id(), &signer_id())
             .await
             .unwrap();
         assert_eq!(deleted.description.as_deref(), Some("changed concurrently"));

@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 mod app_automations;
@@ -29,6 +31,7 @@ mod pki_certificate_policies;
 mod pki_certificate_profiles;
 mod pki_certificate_requests;
 mod pki_certificates;
+mod pki_external_certificate_authorities;
 mod project_admin;
 mod project_memberships;
 mod projects;
@@ -99,7 +102,7 @@ pub use dynamic_secrets::{
 };
 pub use folders::{
     Folder, FolderBatch, FolderBatchUpdate, FolderCreation, FolderEnvironment, FolderParent,
-    FolderUpdate, MAX_FOLDER_BATCH_SIZE,
+    FolderUpdate,
 };
 pub use groups::{
     Group, GroupChanges, GroupIdentity, GroupIdentityReceipt, GroupMember, GroupMemberChange,
@@ -112,29 +115,23 @@ pub use identities::{
 pub use identity_kubernetes_auth::{
     KubernetesAuthChange, KubernetesAuthConfig, KubernetesAuthInputError, KubernetesAuthSettings,
     KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
-    KubernetesTokenReviewerJwtChange, MAX_KUBERNETES_AUTH_AUDIENCE_BYTES,
-    MAX_KUBERNETES_AUTH_CA_CERT_BYTES, MAX_KUBERNETES_AUTH_HOST_BYTES,
-    MAX_KUBERNETES_AUTH_LIFETIME_SECONDS, MAX_KUBERNETES_AUTH_POLICY_PATTERN_BYTES,
-    MAX_KUBERNETES_AUTH_POLICY_PATTERNS, MAX_KUBERNETES_AUTH_REVIEWER_JWT_BYTES,
+    KubernetesTokenReviewerJwtChange, MAX_KUBERNETES_AUTH_LIFETIME_SECONDS,
 };
 pub use identity_project_additional_privileges::{
     AdditionalPrivilegeChange, AdditionalPrivilegeCreation, AdditionalPrivilegeInputError,
     AdditionalPrivilegeLifetime, AdditionalPrivilegeSlug, AdditionalPrivilegeStartTime,
     IdentityProjectAdditionalPrivilege, IdentityProjectAdditionalPrivilegeSummary,
-    MAX_ADDITIONAL_PRIVILEGE_ACTIONS, MAX_ADDITIONAL_PRIVILEGE_CONDITION_BYTES,
-    MAX_ADDITIONAL_PRIVILEGE_DURATION_SECONDS, MAX_ADDITIONAL_PRIVILEGE_PERMISSIONS,
 };
 pub use identity_token_auth::{
     CreatedTokenAuthToken, MAX_TOKEN_AUTH_LIFETIME_SECONDS, MAX_TOKEN_AUTH_LIST_OFFSET,
-    MAX_TOKEN_AUTH_TOKEN_NAME_BYTES, TokenAuthChange, TokenAuthConfig, TokenAuthInputError,
-    TokenAuthSettings, TokenAuthToken, TokenAuthTokenCreation, TokenAuthTokenRevocation,
+    TokenAuthChange, TokenAuthConfig, TokenAuthInputError, TokenAuthSettings, TokenAuthToken,
+    TokenAuthTokenCreation, TokenAuthTokenRevocation,
 };
 pub use identity_universal_auth::{
-    CreatedUniversalAuthClientSecret, MAX_AUTH_LIFETIME_SECONDS,
-    MAX_CLIENT_SECRET_DESCRIPTION_BYTES, TrustedIp, TrustedIpRanges, UniversalAuthChange,
-    UniversalAuthClientSecret, UniversalAuthClientSecretCreation, UniversalAuthConfig,
-    UniversalAuthInputError, UniversalAuthLockoutClear, UniversalAuthLockoutPolicy,
-    UniversalAuthSettings,
+    CreatedUniversalAuthClientSecret, MAX_AUTH_LIFETIME_SECONDS, TrustedIp, TrustedIpRanges,
+    UniversalAuthChange, UniversalAuthClientSecret, UniversalAuthClientSecretCreation,
+    UniversalAuthConfig, UniversalAuthInputError, UniversalAuthLockoutClear,
+    UniversalAuthLockoutPolicy, UniversalAuthSettings,
 };
 pub use kms::{
     KmsBulkImportEntry, KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData,
@@ -148,7 +145,7 @@ pub use network::{
     PrivateHttpResolver, ResolutionPolicy, SystemResolver, url_resolution_policy,
     validate_private_resolution,
 };
-pub use pagination::{MAX_PAGE_OFFSET, MAX_PAGE_SIZE, Page, PageRequest, PaginationError};
+pub use pagination::{Page, PageRequest, PaginationError};
 pub use pki_certificate_authorities::{
     CertificateAuthorityId, CertificateAuthorityInputError, CertificateAuthorityName,
     CertificateAuthorityProjectId, CertificateAuthorityStatus, CertificateAuthoritySubject,
@@ -161,7 +158,7 @@ pub use pki_certificate_issuance::{
     CertificateIssuance, CertificateIssuanceAttributes, CertificateIssuanceBasicConstraints,
     CertificateIssuanceInputError, CertificateIssuanceMetadata, CertificateIssuanceMethod,
     CertificateIssuanceOutcome, CertificateIssuanceSan, CertificateIssuanceValidity,
-    IssuedCertificate, MAX_CERTIFICATE_ISSUANCE_MATERIAL_BYTES,
+    IssuedCertificate,
 };
 pub use pki_certificate_operations::{
     CertificateAuthorityCertificate, CertificateAuthorityCertificateGeneration,
@@ -204,15 +201,18 @@ pub use pki_certificates::{
     CertificateRenewalConfiguration, CertificateRenewalConfigurationChange, CertificateRevocation,
     CertificateRevocationReason, CertificateStatus, RenewedCertificate,
 };
+pub use pki_external_certificate_authorities::{
+    ExternalCertificateAuthority, ExternalCertificateAuthorityChange,
+    ExternalCertificateAuthorityProvider, ExternalCertificateAuthorityStatus,
+};
 pub use project_admin::{
     EnvironmentChange, EnvironmentCreation, ProjectChange, ProjectCreation, ProjectKind,
 };
 pub use project_memberships::{
-    MAX_PROJECT_MEMBERSHIP_BATCH_SIZE, MAX_PROJECT_MEMBERSHIP_ROLES, ProjectIdentityMembership,
-    ProjectMemberIdentity, ProjectMemberUser, ProjectMembershipInputError,
-    ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch, ProjectMembershipRole,
-    ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectRoleSlug, ProjectUserInvitation,
-    ProjectUserMembership,
+    ProjectIdentityMembership, ProjectMemberIdentity, ProjectMemberUser,
+    ProjectMembershipInputError, ProjectMembershipMutationReceipt,
+    ProjectMembershipMutationReceiptBatch, ProjectMembershipRole, ProjectMembershipRoleSet,
+    ProjectMembershipRoles, ProjectRoleSlug, ProjectUserInvitation, ProjectUserMembership,
 };
 pub use projects::{Environment, Project};
 pub use resources::{
@@ -239,9 +239,9 @@ pub use secret_rotation_sql::{
     SqlSecretRotationTarget,
 };
 pub use secrets::{
-    MAX_SECRET_BATCH_SIZE, RevealedSecret, SecretApproval, SecretBatchMutationReceipt,
-    SecretMetadata, SecretMetadataEntry, SecretMetadataTag, SecretMutationMetadata,
-    SecretMutationReceipt, SecretValueMutation,
+    RevealedSecret, SecretApproval, SecretBatchMutationReceipt, SecretMetadata,
+    SecretMetadataEntry, SecretMetadataTag, SecretMutationMetadata, SecretMutationReceipt,
+    SecretValueMutation,
 };
 pub use ssh_certificate_authorities::{
     SshCaKeyMaterial, SshCaKeySource, SshCaReplacement, SshCaStatus, SshCertificateAuthority,
@@ -294,6 +294,17 @@ impl SecretValue {
 impl fmt::Debug for SecretValue {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("SecretValue([REDACTED])")
+    }
+}
+
+/// A JSON object that can hold credentials, left out of debug output.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(transparent)]
+pub struct SensitiveObject(serde_json::Map<String, serde_json::Value>);
+
+impl fmt::Debug for SensitiveObject {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SensitiveObject([REDACTED])")
     }
 }
 

@@ -1007,10 +1007,10 @@
     "certificate-authorities/digicert/read.mdx": "GET /api/v1/cert-manager/ca/digicert/{id}",
     "certificate-authorities/digicert/update.mdx": "PATCH /api/v1/cert-manager/ca/digicert/{id}"
    },
-   "id": "external-certificate-authorities-omitted",
+   "id": "external-certificate-authorities-implemented",
    "mcpFamily": "certificateAuthorities.external",
-   "reason": "External CA provider administration is unavailable; the generic inventory retains value-free metadata for every provider.",
-   "status": "intentionally_omitted"
+   "reason": "The pinned routes are identical for every provider, so one provider parameter covers them; Infisical validates the configuration.",
+   "status": "implemented"
   },
   {
    "capability": "externalMigrations.admin",

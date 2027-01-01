@@ -140,8 +140,8 @@ def render(policy: dict, capabilities: dict, workflows: list[dict] | None = None
         "## Executor classes", "", "| Executor | Operations |", "| --- | ---: |",
     ]
     lines.extend(f"| `{name}` | {executors[name]} |" for name in EXECUTORS)
-    lines += ["", "Audited reads, mutation classes, destructive effects, credential disclosure,",
-              "and confirmation fields are separate policy facts. A class is not caller",
+    lines += ["", "Audited reads, mutation classes, destructive effects, and credential",
+              "disclosure are separate policy facts. A class is not caller",
               "authorization and does not prove every action changes durable configuration.",
               "", "## Startup profile membership", "", "| Profile | Enabled operations |", "| --- | ---: |"]
     lines.extend(f"| `{name}` | {profiles[name]} |" for name in PROFILES)

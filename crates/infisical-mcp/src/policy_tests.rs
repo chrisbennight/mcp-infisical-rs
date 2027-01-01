@@ -177,7 +177,7 @@ async fn metadata_gateway_denies_reveal_and_wrong_scope_without_forwarding() {
         "secrets.reveal",
     ] {
         let envelope = json!({"operation_id":"secrets.reveal","arguments":{
-            "projectId":"project-1", "environment":"prod", "secretPath":"/", "secretName":"policy-canary", "confirm":true
+            "projectId":"project-1", "environment":"prod", "secretPath":"/", "secretName":"policy-canary"
         }});
         assert!(!metadata_gateway_accepts(
             &manifest,
@@ -230,6 +230,7 @@ fn credential_outputs_have_reviewed_envelope_bounds() {
         "kms.keys.privateKey.reveal",
         "kms.keys.privateKeys.bulkReveal",
         "dynamicSecretLeases.create",
+        "secretImports.values.read",
     ]
     .into_iter()
     .collect::<std::collections::BTreeSet<_>>();

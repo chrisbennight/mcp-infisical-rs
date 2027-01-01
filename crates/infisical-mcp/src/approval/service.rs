@@ -203,6 +203,8 @@ fn target_summary(
         "name",
         "folderId",
         "certificateId",
+        "provider",
+        "caId",
         "identityId",
         "groupId",
         "roleId",
@@ -226,9 +228,6 @@ fn target_summary(
     for container in containers {
         let prefix = container.trim_start_matches('/').replace('/', ".");
         for field in fields {
-            if summary.len() == 16 {
-                return summary;
-            }
             if let Some(value) = arguments
                 .pointer(container)
                 .and_then(|value| value[field].as_str())
@@ -238,7 +237,7 @@ fn target_summary(
                 } else {
                     format!("{prefix}.{field}")
                 };
-                summary.insert(label, bounded_preview(field, value));
+                summary.insert(label, value.to_owned());
             }
         }
     }
@@ -249,7 +248,7 @@ fn target_summary(
         .as_str()
         .or_else(|| arguments["change"]["role"].as_str())
     {
-        summary.insert("role".into(), bounded_preview("role", role));
+        summary.insert("role".into(), role.to_owned());
     }
     let group_field = match operation {
         "groups.create" | "groups.update" => Some("slug"),
@@ -259,7 +258,7 @@ fn target_summary(
     if let Some(key) = group_field
         && let Some(value) = arguments[key].as_str()
     {
-        summary.insert(key.into(), bounded_preview(key, value));
+        summary.insert(key.into(), value.to_owned());
     }
     if matches!(
         operation,
@@ -269,26 +268,10 @@ fn target_summary(
             | "projectGroupMemberships.update"
     ) && arguments["roles"].is_array()
     {
-        summary.insert(
-            "roles".into(),
-            bounded_preview("roles", &arguments["roles"].to_string()),
-        );
+        summary.insert("roles".into(), arguments["roles"].to_string());
     }
     role_summary(&mut summary, operation, arguments);
     summary
-}
-
-fn bounded_preview(field: &str, value: &str) -> String {
-    // A 255-character name or ten serialized 128-byte role slugs can exceed 512 bytes.
-    let max_bytes = match field {
-        "name" | "username" | "roles" => 2048,
-        _ => 512,
-    };
-    if value.len() <= max_bytes {
-        value.to_owned()
-    } else {
-        "[long coordinate omitted]".to_owned()
-    }
 }
 
 fn role_summary(
@@ -325,7 +308,7 @@ fn role_summary(
         };
         summary.insert("permissions".into(), label);
         if let Some(rules) = rules {
-            for (index, rule) in rules.iter().take(10).enumerate() {
+            for (index, rule) in rules.iter().enumerate() {
                 let effect = if rule["inverted"] == true {
                     "Deny"
                 } else {
@@ -337,15 +320,7 @@ fn role_summary(
                     write!(description, " where {}", rule["conditions"])
                         .expect("writing to a string");
                 }
-                let description = if description.len() > 512 {
-                    "[Long rule omitted. Review the complete request before approval.]".to_owned()
-                } else {
-                    description
-                };
-                summary.insert(format!("rule {:02}", index + 1), description);
-            }
-            if rules.len() > 10 {
-                summary.insert("warning".into(),"Only the first 10 rules are shown. Review the complete request before approval.".to_owned());
+                summary.insert(format!("rule {:03}", index + 1), description);
             }
         }
     }

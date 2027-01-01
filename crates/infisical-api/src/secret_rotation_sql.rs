@@ -12,15 +12,14 @@ use crate::{
     app_automations::{RawSecretRotation, project_environments},
     client::{ApiVersion, DeserializedSecret, Endpoint, sealed},
     dynamic_secret_sql::validate_sql_template,
-    resources::{is_bounded_text, is_uuid},
+    resources::{is_text, is_uuid},
 };
 
+// Infisical's own limits (`secret-rotation-v2-schemas.ts`).
 const MAX_ROTATION_NAME_BYTES: usize = 64;
 const MAX_DESCRIPTION_BYTES: usize = 256;
-const MAX_SQL_USERNAME_BYTES: usize = 256;
-const MAX_GENERATED_PASSWORD_BYTES: usize = 16_384;
 
-/// Validation or confirmation failures for the pinned SQL credential-rotation contract.
+/// Validation failures for the pinned SQL credential-rotation contract.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum SqlSecretRotationInputError {
     /// The rotation name was not a canonical Infisical slug.
@@ -35,7 +34,7 @@ pub enum SqlSecretRotationInputError {
     #[error("SQL secret-rotation connection and rotation identifiers must be UUIDs")]
     InvalidIdentifier,
     /// A SQL principal name was empty, padded, control-bearing, or oversized.
-    #[error("SQL rotation usernames must contain 1 to 256 unpadded bytes")]
+    #[error("SQL rotation usernames must be non-empty and have no surrounding whitespace")]
     InvalidUsername,
     /// Both alternating database principals had the same name.
     #[error("SQL rotation usernames must identify two distinct principals")]
@@ -469,8 +468,8 @@ pub struct SqlGeneratedCredentials {
 pub enum SqlMappedSecretCleanup {
     /// Preserve the two mapped Infisical secrets.
     Preserve,
-    /// Delete both mapped secrets; the caller has already confirmed this effect.
-    DeleteConfirmed,
+    /// Delete both mapped secrets.
+    Delete,
 }
 
 /// Explicit provider-credential cleanup selected for rotation deletion.
@@ -478,8 +477,8 @@ pub enum SqlMappedSecretCleanup {
 pub enum SqlGeneratedCredentialCleanup {
     /// Preserve generated database principals at the provider.
     Preserve,
-    /// Revoke generated principals; the caller has already confirmed this effect.
-    RevokeConfirmed,
+    /// Revoke generated principals.
+    Revoke,
 }
 
 #[derive(Deserialize)]
@@ -820,16 +819,11 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns an error unless the external side effects are explicitly confirmed,
-    /// or for a typed client, permission, or response-contract failure.
+    /// Returns a typed client, permission, provider, or response-contract error.
     pub async fn create_sql_secret_rotation(
         &self,
         creation: SqlSecretRotationCreation,
-        confirm_create_credentials_and_secrets: bool,
     ) -> Result<SecretRotation, ResourceError> {
-        if !confirm_create_credentials_and_secrets {
-            return Err(ResourceError::SqlSecretRotationCreateNotConfirmed);
-        }
         let environments = self.rotation_environments(&creation.project_id).await?;
         let expected_parameters = serde_json::to_value(&creation.parameters)
             .map_err(|_| ResourceError::InvalidAppAutomationResponse)?;
@@ -865,17 +859,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns an error unless possible secret renames and scheduled rotation are
-    /// explicitly confirmed, or for a typed client, permission, or contract failure.
+    /// Returns a typed client, permission, provider, or response-contract error.
     pub async fn update_sql_secret_rotation(
         &self,
         target: SqlSecretRotationTarget,
         change: SqlSecretRotationChange,
-        confirm_update_effects: bool,
     ) -> Result<SecretRotation, ResourceError> {
-        if !confirm_update_effects {
-            return Err(ResourceError::SqlSecretRotationUpdateNotConfirmed);
-        }
         if target.provider != change.provider {
             return Err(ResourceError::SqlSecretRotationProviderMismatch);
         }
@@ -894,24 +883,19 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns an error unless deletion and each selected cleanup effect has its
-    /// own confirmation, or for a typed client, permission, or contract failure.
+    /// Returns a typed client, permission, provider, or response-contract error.
     pub async fn delete_sql_secret_rotation(
         &self,
         target: SqlSecretRotationTarget,
         mapped_secret_cleanup: SqlMappedSecretCleanup,
         generated_credential_cleanup: SqlGeneratedCredentialCleanup,
-        confirm_delete: bool,
     ) -> Result<SecretRotation, ResourceError> {
-        if !confirm_delete {
-            return Err(ResourceError::SqlSecretRotationDeleteNotConfirmed);
-        }
         let (_, environments) = self.preflight_sql_secret_rotation(&target).await?;
         let wire = DeleteSqlSecretRotationWire {
             target,
-            delete_secrets: mapped_secret_cleanup == SqlMappedSecretCleanup::DeleteConfirmed,
+            delete_secrets: mapped_secret_cleanup == SqlMappedSecretCleanup::Delete,
             revoke_generated_credentials: generated_credential_cleanup
-                == SqlGeneratedCredentialCleanup::RevokeConfirmed,
+                == SqlGeneratedCredentialCleanup::Revoke,
         };
         let response = self
             .execute_mutation::<DeleteSqlSecretRotation>(&wire)
@@ -924,16 +908,11 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns an error unless reveal is explicitly confirmed, or for a typed
-    /// client, permission, secret-bound, or response-contract failure.
+    /// Returns a typed client, permission, provider, or response-contract error.
     pub async fn get_sql_generated_credentials(
         &self,
         target: &SqlSecretRotationTarget,
-        confirm_reveal: bool,
     ) -> Result<SqlGeneratedCredentials, ResourceError> {
-        if !confirm_reveal {
-            return Err(ResourceError::SqlSecretRotationRevealNotConfirmed);
-        }
         self.get_sql_secret_rotation(target).await?;
         let response = self
             .execute_observable_read::<GetSqlGeneratedCredentials>(target)
@@ -945,8 +924,7 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns an error unless the move and any destination overwrite are
-    /// explicitly confirmed, or for a typed client, permission, or contract failure.
+    /// Returns a typed client, permission, provider, or response-contract error.
     #[allow(clippy::too_many_arguments)]
     pub async fn move_sql_secret_rotation(
         &self,
@@ -954,15 +932,7 @@ impl InfisicalClient {
         destination_environment: EnvironmentSlug,
         destination_secret_path: SecretPath,
         overwrite_destination: bool,
-        confirm_move: bool,
-        confirm_overwrite_destination: bool,
     ) -> Result<SecretRotation, ResourceError> {
-        if !confirm_move {
-            return Err(ResourceError::SqlSecretRotationMoveNotConfirmed);
-        }
-        if overwrite_destination && !confirm_overwrite_destination {
-            return Err(ResourceError::SqlSecretRotationOverwriteNotConfirmed);
-        }
         let (_, environments) = self.preflight_sql_secret_rotation(&target).await?;
         let wire = MoveSqlSecretRotationWire {
             target,
@@ -986,16 +956,11 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns an error unless rotation is explicitly confirmed, or for a typed
-    /// client, permission, provider, or response-contract failure.
+    /// Returns a typed client, permission, provider, or response-contract error.
     pub async fn rotate_sql_secret_rotation(
         &self,
         target: SqlSecretRotationTarget,
-        confirm_rotate: bool,
     ) -> Result<SecretRotation, ResourceError> {
-        if !confirm_rotate {
-            return Err(ResourceError::SqlSecretRotationRotateNotConfirmed);
-        }
         let (_, environments) = self.preflight_sql_secret_rotation(&target).await?;
         let wire = SqlSecretRotationActionWire { target };
         let response = self
@@ -1009,16 +974,11 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns an error unless the external check is explicitly confirmed, or
-    /// for a typed client, permission, provider, or response-contract failure.
+    /// Returns a typed client, permission, provider, or response-contract error.
     pub async fn check_sql_secret_rotation_credentials(
         &self,
         target: SqlSecretRotationTarget,
-        confirm_check: bool,
     ) -> Result<(), ResourceError> {
-        if !confirm_check {
-            return Err(ResourceError::SqlSecretRotationCheckNotConfirmed);
-        }
         self.get_sql_secret_rotation(&target).await?;
         self.execute_mutation::<CheckSqlSecretRotation>(&SqlSecretRotationActionWire { target })
             .await?;
@@ -1126,10 +1086,7 @@ fn validate_generated_credentials(
         .into_iter()
         .map(|credential| {
             if !sql_username_is_valid(&credential.username)
-                || !is_bounded_text(
-                    credential.password.0.expose_secret(),
-                    MAX_GENERATED_PASSWORD_BYTES,
-                )
+                || !is_text(credential.password.0.expose_secret())
             {
                 return Err(ResourceError::InvalidAppAutomationResponse);
             }
@@ -1184,9 +1141,7 @@ fn validate_description(value: Option<&str>) -> Result<(), SqlSecretRotationInpu
 }
 
 fn sql_username_is_valid(value: &str) -> bool {
-    is_bounded_text(value, MAX_SQL_USERNAME_BYTES)
-        && value.trim() == value
-        && !value.chars().any(char::is_control)
+    is_text(value) && value.trim() == value && !value.chars().any(char::is_control)
 }
 
 const fn rotation_time_is_valid(value: RotationTimeOfDay) -> bool {
@@ -1285,8 +1240,7 @@ mod tests {
         for invalid in ["", " padded", "padded ", "control\n"] {
             assert!(!sql_username_is_valid(invalid), "{invalid:?}");
         }
-        assert!(sql_username_is_valid(&"u".repeat(256)));
-        assert!(!sql_username_is_valid(&"u".repeat(257)));
+        assert!(sql_username_is_valid("app_user"));
         assert!(validate_description(None).is_ok());
         assert!(validate_description(Some(&"d".repeat(256))).is_ok());
         for invalid in [" padded", "padded ", "control\n"] {
@@ -1421,27 +1375,12 @@ mod tests {
         let server = MockServer::start().await;
         let error = InfisicalClient::new(settings(&server))
             .unwrap()
-            .update_sql_secret_rotation(target(), mismatched_change, true)
+            .update_sql_secret_rotation(target(), mismatched_change)
             .await
             .unwrap_err();
         assert!(matches!(
             error,
             ResourceError::SqlSecretRotationProviderMismatch
-        ));
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn create_requires_confirmation_before_authentication() {
-        let server = MockServer::start().await;
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .create_sql_secret_rotation(creation(), false)
-            .await
-            .unwrap_err();
-        assert!(matches!(
-            error,
-            ResourceError::SqlSecretRotationCreateNotConfirmed
         ));
         assert!(server.received_requests().await.unwrap().is_empty());
     }
@@ -1480,7 +1419,7 @@ mod tests {
 
         let rotation = InfisicalClient::new(settings(&server))
             .unwrap()
-            .create_sql_secret_rotation(creation(), true)
+            .create_sql_secret_rotation(creation())
             .await
             .unwrap();
         assert_eq!(rotation.id, ROTATION_ID);
@@ -1504,7 +1443,7 @@ mod tests {
 
             let result = InfisicalClient::new(settings(&server))
                 .unwrap()
-                .create_sql_secret_rotation(creation(), true)
+                .create_sql_secret_rotation(creation())
                 .await;
             assert!(
                 matches!(result, Err(ResourceError::InvalidAppAutomationResponse)),
@@ -1553,7 +1492,6 @@ mod tests {
                     None,
                 )
                 .unwrap(),
-                true,
             )
             .await
             .unwrap();
@@ -1584,9 +1522,8 @@ mod tests {
             .unwrap()
             .delete_sql_secret_rotation(
                 target(),
-                super::SqlMappedSecretCleanup::DeleteConfirmed,
+                super::SqlMappedSecretCleanup::Delete,
                 super::SqlGeneratedCredentialCleanup::Preserve,
-                true,
             )
             .await
             .unwrap();
@@ -1623,7 +1560,7 @@ mod tests {
 
         let credentials = InfisicalClient::new(settings(&server))
             .unwrap()
-            .get_sql_generated_credentials(&target(), true)
+            .get_sql_generated_credentials(&target())
             .await
             .unwrap();
         assert_eq!(credentials.active_index, 1);
@@ -1673,7 +1610,7 @@ mod tests {
             .unwrap();
         assert_eq!(named.id, ROTATION_ID);
         client
-            .check_sql_secret_rotation_credentials(target(), true)
+            .check_sql_secret_rotation_credentials(target())
             .await
             .unwrap();
         let requests = server.received_requests().await.unwrap();
@@ -1737,7 +1674,7 @@ mod tests {
 
         let rotated = InfisicalClient::new(settings(&server))
             .unwrap()
-            .rotate_sql_secret_rotation(target(), true)
+            .rotate_sql_secret_rotation(target())
             .await
             .unwrap();
         assert_eq!(rotated.id, ROTATION_ID);
@@ -1750,37 +1687,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn move_requires_both_confirmations_and_binds_the_exact_destination() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert!(matches!(
-            client
-                .move_sql_secret_rotation(
-                    target(),
-                    EnvironmentSlug::new("prod").unwrap(),
-                    SecretPath::new("/moved").unwrap(),
-                    false,
-                    false,
-                    false,
-                )
-                .await,
-            Err(ResourceError::SqlSecretRotationMoveNotConfirmed)
-        ));
-        assert!(matches!(
-            client
-                .move_sql_secret_rotation(
-                    target(),
-                    EnvironmentSlug::new("prod").unwrap(),
-                    SecretPath::new("/moved").unwrap(),
-                    true,
-                    true,
-                    false,
-                )
-                .await,
-            Err(ResourceError::SqlSecretRotationOverwriteNotConfirmed)
-        ));
-        assert!(server.received_requests().await.unwrap().is_empty());
-
+    async fn move_binds_the_exact_destination() {
         for (field, response, succeeds) in move_response_cases() {
             let server = MockServer::start().await;
             mount_login(&server, "rotation-token").await;
@@ -1808,8 +1715,6 @@ mod tests {
                     target(),
                     EnvironmentSlug::new("prod").unwrap(),
                     SecretPath::new("/moved").unwrap(),
-                    true,
-                    true,
                     true,
                 )
                 .await;
@@ -2190,7 +2095,7 @@ mod tests {
         username["generatedCredentials"][0]["username"] = json!("");
         cases.push(("username", username));
         let mut password = base;
-        password["generatedCredentials"][0]["password"] = json!("p".repeat(16_385));
+        password["generatedCredentials"][0]["password"] = json!("");
         cases.push(("password", password));
         cases
     }

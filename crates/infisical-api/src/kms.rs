@@ -17,23 +17,16 @@ use crate::{
     resources::{is_bounded_text, is_uuid},
 };
 
-/// Maximum decoded data accepted by one MCP KMS operation.
-///
-/// Infisical accepts one MiB, but the server's one-MiB MCP ingress envelope also
-/// contains JSON and base64 expansion. This narrower bound remains usable while
-/// ensuring one request always fits the authenticated ingress contract.
-pub const MAX_KMS_PAYLOAD_BYTES: usize = 512 * 1024;
+// Limits of Infisical's own KMS routes (`cmek-router.ts`).
+/// Largest decoded payload of one encrypt, sign or verify request.
+pub const MAX_KMS_PAYLOAD_BYTES: usize = 1024 * 1024;
 const MAX_KMS_CIPHERTEXT_BYTES: usize = MAX_KMS_PAYLOAD_BYTES + 1024;
 const MAX_KMS_SIGNATURE_BYTES: usize = 8192;
-const MAX_KMS_KEY_MATERIAL_BYTES: usize = 64 * 1024;
-const MAX_KMS_PRIVATE_KEY_BYTES: usize = 256 * 1024;
-const MAX_KMS_PUBLIC_KEY_BYTES: usize = 128 * 1024;
 const MAX_KMS_KEY_NAME_BYTES: usize = 32;
 const MAX_KMS_DESCRIPTION_BYTES: usize = 500;
-const MAX_KMS_SEARCH_BYTES: usize = 256;
-const KMS_IMPORT_REJECTION_MESSAGE: &str = "Infisical rejected this key import";
-/// Maximum keys accepted by one import or private-key export request.
+/// Most keys in one import or private-key export request.
 pub const MAX_KMS_BULK_KEYS: usize = 100;
+/// How many key checks run side by side; more keys only wait, none are refused.
 const MAX_CONCURRENT_KMS_PREFLIGHTS: usize = 8;
 
 /// Input validation failures for the closed KMS contract.
@@ -57,7 +50,7 @@ pub enum KmsInputError {
     EmptyChange,
     #[error("KMS data must use canonical padded base64")]
     InvalidBase64,
-    #[error("KMS data exceeds the local authenticated-ingress bound")]
+    #[error("KMS data exceeds the 1 MiB Infisical accepts in one request")]
     PayloadTooLarge,
     #[error("KMS signing algorithm is incompatible with the selected key algorithm")]
     SigningAlgorithmMismatch,
@@ -69,7 +62,7 @@ pub enum KmsInputError {
     InvalidBulkSize,
     #[error("KMS bulk requests must not contain duplicate key IDs or names")]
     DuplicateBulkKey,
-    #[error("KMS search text must contain at most 256 bytes without control characters")]
+    #[error("KMS search text must have no surrounding whitespace or control characters")]
     InvalidSearch,
 }
 
@@ -397,11 +390,10 @@ impl KmsKeyListRequest {
         descending: bool,
         search: Option<String>,
     ) -> Result<Self, KmsInputError> {
-        if search.as_deref().is_some_and(|value| {
-            value.trim() != value
-                || value.len() > MAX_KMS_SEARCH_BYTES
-                || value.chars().any(char::is_control)
-        }) {
+        if search
+            .as_deref()
+            .is_some_and(|value| value.trim() != value || value.chars().any(char::is_control))
+        {
             return Err(KmsInputError::InvalidSearch);
         }
         Ok(Self {
@@ -424,7 +416,8 @@ impl KmsData {
     ///
     /// Returns an error for non-base64 or oversized decoded data.
     pub fn new(value: SecretValue) -> Result<Self, KmsInputError> {
-        let decoded_bytes = validate_base64(value.expose_secret(), MAX_KMS_PAYLOAD_BYTES, true)?;
+        let decoded_bytes =
+            validate_base64(value.expose_secret(), Some(MAX_KMS_PAYLOAD_BYTES), true)?;
         Ok(Self(value, decoded_bytes))
     }
 }
@@ -446,7 +439,7 @@ pub struct KmsDecryptedData {
 
 /// Base64 key material accepted only at the import boundary.
 #[derive(Debug)]
-pub struct KmsKeyMaterial(SecretValue, usize, KmsKeyAlgorithm);
+pub struct KmsKeyMaterial(SecretValue, KmsKeyAlgorithm);
 
 impl KmsKeyMaterial {
     /// Validate bounded base64 key material for the selected algorithm.
@@ -456,7 +449,7 @@ impl KmsKeyMaterial {
     /// Returns an error for empty, malformed, oversized, or wrongly-sized
     /// symmetric key material.
     pub fn new(value: SecretValue, algorithm: KmsKeyAlgorithm) -> Result<Self, KmsInputError> {
-        let decoded = validate_base64(value.expose_secret(), MAX_KMS_KEY_MATERIAL_BYTES, false)?;
+        let decoded = validate_base64(value.expose_secret(), None, false)?;
         let valid_size = match algorithm {
             KmsKeyAlgorithm::Aes256Gcm => decoded == 32,
             KmsKeyAlgorithm::Aes128Gcm => decoded == 16,
@@ -465,7 +458,7 @@ impl KmsKeyMaterial {
         if !valid_size {
             return Err(KmsInputError::EmptyKeyMaterial);
         }
-        Ok(Self(value, decoded, algorithm))
+        Ok(Self(value, algorithm))
     }
 }
 
@@ -493,7 +486,7 @@ impl KmsBulkImportEntry {
         if algorithm.usage() != key_usage {
             return Err(KmsInputError::AlgorithmUsageMismatch);
         }
-        if algorithm != key_material.2 {
+        if algorithm != key_material.1 {
             return Err(KmsInputError::KeyMaterialAlgorithmMismatch);
         }
         Ok(Self {
@@ -593,20 +586,16 @@ fn validate_description(value: Option<&str>) -> Result<(), KmsInputError> {
 
 fn validate_base64(
     value: &str,
-    max_decoded_bytes: usize,
+    max_decoded_bytes: Option<usize>,
     allow_empty: bool,
 ) -> Result<usize, KmsInputError> {
     if !allow_empty && value.is_empty() {
         return Err(KmsInputError::EmptyKeyMaterial);
     }
-    let max_encoded_bytes = max_decoded_bytes.div_ceil(3) * 4;
-    if value.len() > max_encoded_bytes {
-        return Err(KmsInputError::PayloadTooLarge);
-    }
     let decoded = STANDARD
         .decode(value)
         .map_err(|_| KmsInputError::InvalidBase64)?;
-    if decoded.len() > max_decoded_bytes {
+    if max_decoded_bytes.is_some_and(|maximum| decoded.len() > maximum) {
         return Err(KmsInputError::PayloadTooLarge);
     }
     if STANDARD.encode(&decoded) != value {
@@ -783,7 +772,7 @@ struct BulkImportResponse {
 #[derive(Deserialize)]
 struct KmsImportErrorWire {
     name: String,
-    message: DeserializedSecret,
+    message: String,
 }
 
 #[derive(Deserialize)]
@@ -1227,11 +1216,7 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         creation: KmsKeyCreation,
-        confirm: bool,
     ) -> Result<KmsKey, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::KmsOperationNotConfirmed);
-        }
         self.ensure_kms_project(project_id).await?;
         let request = CreateKmsKeyRequest {
             project_id: project_id.as_str().to_owned(),
@@ -1244,21 +1229,17 @@ impl InfisicalClient {
         created_kms_key_from_wire(response.key, project_id, &creation)
     }
 
-    /// Update one exact KMS key after confirmation and scope preflight.
+    /// Update one exact KMS key after scope preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     pub async fn update_kms_key(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
         change: KmsKeyChange,
-        confirm: bool,
     ) -> Result<KmsKey, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::KmsOperationNotConfirmed);
-        }
         self.preflight_kms_key(project_id, key_id, None).await?;
         let request = UpdateKmsKeyRequest {
             key_id: key_id.clone(),
@@ -1270,20 +1251,16 @@ impl InfisicalClient {
         updated_kms_key_from_wire(response.key, project_id, key_id, &change)
     }
 
-    /// Delete one exact KMS key after confirmation and scope preflight.
+    /// Delete one exact KMS key after scope preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     pub async fn delete_kms_key(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
-        confirm: bool,
     ) -> Result<KmsKey, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::KmsKeyDeletionNotConfirmed);
-        }
         self.preflight_kms_key(project_id, key_id, None).await?;
         let response = self
             .execute_mutation::<DeleteKmsKey>(&DeleteKmsKeyRequest {
@@ -1297,17 +1274,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, usage, typed client, or bounded-response error.
+    /// Returns a scope, usage, typed client, or bounded-response error.
     pub async fn kms_encrypt(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
         data: KmsData,
-        confirm: bool,
     ) -> Result<KmsCiphertext, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::KmsOperationNotConfirmed);
-        }
         self.preflight_active_kms_key(project_id, key_id, Some(KmsKeyUsage::EncryptDecrypt))
             .await?;
         let response = self
@@ -1316,7 +1289,7 @@ impl InfisicalClient {
                 plaintext: data.0,
             })
             .await?;
-        validate_base64(&response.ciphertext, MAX_KMS_CIPHERTEXT_BYTES, false)
+        validate_base64(&response.ciphertext, Some(MAX_KMS_CIPHERTEXT_BYTES), false)
             .map_err(|_| ResourceError::InvalidKmsResponse)?;
         Ok(KmsCiphertext {
             key_id: key_id.as_str().to_owned(),
@@ -1328,19 +1301,19 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, usage, typed client, or bounded-response error.
+    /// Returns a scope, usage, typed client, or bounded-response error.
     pub async fn kms_decrypt(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
         ciphertext: SecretValue,
-        confirm_reveal: bool,
     ) -> Result<KmsDecryptedData, ResourceError> {
-        if !confirm_reveal {
-            return Err(ResourceError::KmsSecretRevealNotConfirmed);
-        }
-        validate_base64(ciphertext.expose_secret(), MAX_KMS_CIPHERTEXT_BYTES, false)
-            .map_err(|_| ResourceError::InvalidKmsCryptographicInput)?;
+        validate_base64(
+            ciphertext.expose_secret(),
+            Some(MAX_KMS_CIPHERTEXT_BYTES),
+            false,
+        )
+        .map_err(|_| ResourceError::InvalidKmsCryptographicInput)?;
         self.preflight_active_kms_key(project_id, key_id, Some(KmsKeyUsage::EncryptDecrypt))
             .await?;
         let response = self
@@ -1351,7 +1324,7 @@ impl InfisicalClient {
             .await?;
         validate_base64(
             response.plaintext.0.expose_secret(),
-            MAX_KMS_PAYLOAD_BYTES,
+            Some(MAX_KMS_PAYLOAD_BYTES),
             true,
         )
         .map_err(|_| ResourceError::InvalidKmsResponse)?;
@@ -1378,7 +1351,7 @@ impl InfisicalClient {
                 key_id: key_id.clone(),
             })
             .await?;
-        validate_base64(&response.public_key, MAX_KMS_PUBLIC_KEY_BYTES, false)
+        validate_base64(&response.public_key, None, false)
             .map_err(|_| ResourceError::InvalidKmsResponse)?;
         Ok(KmsPublicKey {
             key_id: key_id.as_str().to_owned(),
@@ -1390,16 +1363,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or bounded-response error.
+    /// Returns a scope, typed client, or bounded-response error.
     pub async fn reveal_kms_private_key(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
-        confirm_reveal: bool,
     ) -> Result<KmsPrivateKey, ResourceError> {
-        if !confirm_reveal {
-            return Err(ResourceError::KmsSecretRevealNotConfirmed);
-        }
         self.preflight_active_kms_key(project_id, key_id, None)
             .await?;
         let response = self
@@ -1407,12 +1376,8 @@ impl InfisicalClient {
                 key_id: key_id.clone(),
             })
             .await?;
-        validate_base64(
-            response.private_key.0.expose_secret(),
-            MAX_KMS_PRIVATE_KEY_BYTES,
-            false,
-        )
-        .map_err(|_| ResourceError::InvalidKmsResponse)?;
+        validate_base64(response.private_key.0.expose_secret(), None, false)
+            .map_err(|_| ResourceError::InvalidKmsResponse)?;
         Ok(KmsPrivateKey {
             key_id: key_id.as_str().to_owned(),
             private_key: response.private_key.0,
@@ -1423,16 +1388,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, bounded-input, typed client, or response error.
+    /// Returns a scope, bounded-input, typed client, or response error.
     pub async fn bulk_import_kms_keys(
         &self,
         project_id: &ProjectId,
         entries: Vec<KmsBulkImportEntry>,
-        confirm: bool,
     ) -> Result<KmsBulkImportResult, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::KmsOperationNotConfirmed);
-        }
         validate_bulk_import_entries(&entries).map_err(|_| ResourceError::InvalidKmsBulkRequest)?;
         let expected_names = entries
             .iter()
@@ -1486,10 +1447,9 @@ impl InfisicalClient {
                 {
                     return Err(ResourceError::InvalidKmsResponse);
                 }
-                let _redacted_upstream_message = error.message;
                 Ok(KmsImportError {
                     name: name.as_str().to_owned(),
-                    message: KMS_IMPORT_REJECTION_MESSAGE.to_owned(),
+                    message: error.message,
                 })
             })
             .collect::<Result<Vec<_>, ResourceError>>()?;
@@ -1545,18 +1505,14 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, duplicate, partial-preflight, typed client, or
+    /// Returns a duplicate, partial-preflight, typed client, or
     /// response error. A partial-preflight error means the bulk request was not
     /// sent; completed and cancelled reads may have created upstream access events.
     pub async fn bulk_reveal_kms_private_keys(
         &self,
         project_id: &ProjectId,
         key_ids: Vec<KmsKeyId>,
-        confirm_reveal: bool,
     ) -> Result<Vec<KmsBulkPrivateKey>, ResourceError> {
-        if !confirm_reveal {
-            return Err(ResourceError::KmsSecretRevealNotConfirmed);
-        }
         validate_bulk_key_ids(&key_ids).map_err(|_| ResourceError::InvalidKmsBulkRequest)?;
         let observed = self.preflight_bulk_kms_keys(project_id, &key_ids).await?;
         let expected = key_ids
@@ -1598,14 +1554,10 @@ impl InfisicalClient {
                 {
                     return Err(ResourceError::InvalidKmsResponse);
                 }
-                validate_base64(
-                    key.private_key.0.expose_secret(),
-                    MAX_KMS_PRIVATE_KEY_BYTES,
-                    false,
-                )
-                .map_err(|_| ResourceError::InvalidKmsResponse)?;
+                validate_base64(key.private_key.0.expose_secret(), None, false)
+                    .map_err(|_| ResourceError::InvalidKmsResponse)?;
                 if let Some(public_key) = key.public_key.as_deref() {
-                    validate_base64(public_key, MAX_KMS_PUBLIC_KEY_BYTES, false)
+                    validate_base64(public_key, None, false)
                         .map_err(|_| ResourceError::InvalidKmsResponse)?;
                 }
                 Ok((
@@ -1666,7 +1618,7 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, usage, typed client, or reflected-response error.
+    /// Returns a scope, usage, typed client, or reflected-response error.
     pub async fn kms_sign(
         &self,
         project_id: &ProjectId,
@@ -1674,11 +1626,7 @@ impl InfisicalClient {
         data: KmsData,
         signing_algorithm: KmsSigningAlgorithm,
         is_digest: bool,
-        confirm: bool,
     ) -> Result<KmsSignature, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::KmsOperationNotConfirmed);
-        }
         signing_algorithm
             .validate_digest(data.1, is_digest)
             .map_err(|_| ResourceError::InvalidKmsCryptographicInput)?;
@@ -1699,7 +1647,7 @@ impl InfisicalClient {
         if response.key_id != key_id.as_str() || response.signing_algorithm != signing_algorithm {
             return Err(ResourceError::InvalidKmsResponse);
         }
-        validate_base64(&response.signature, MAX_KMS_SIGNATURE_BYTES, false)
+        validate_base64(&response.signature, Some(MAX_KMS_SIGNATURE_BYTES), false)
             .map_err(|_| ResourceError::InvalidKmsResponse)?;
         Ok(KmsSignature {
             key_id: response.key_id,
@@ -1712,7 +1660,7 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, usage, typed client, or reflected-response error.
+    /// Returns a scope, usage, typed client, or reflected-response error.
     #[allow(clippy::too_many_arguments)]
     pub async fn kms_verify(
         &self,
@@ -1722,12 +1670,8 @@ impl InfisicalClient {
         signature: String,
         signing_algorithm: KmsSigningAlgorithm,
         is_digest: bool,
-        confirm: bool,
     ) -> Result<KmsVerification, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::KmsOperationNotConfirmed);
-        }
-        validate_base64(&signature, MAX_KMS_SIGNATURE_BYTES, false)
+        validate_base64(&signature, Some(MAX_KMS_SIGNATURE_BYTES), false)
             .map_err(|_| ResourceError::InvalidKmsCryptographicInput)?;
         signing_algorithm
             .validate_digest(data.1, is_digest)
@@ -1769,15 +1713,6 @@ fn validate_bulk_import_entries(entries: &[KmsBulkImportEntry]) -> Result<(), Km
     {
         return Err(KmsInputError::DuplicateBulkKey);
     }
-    let material_bytes = entries
-        .iter()
-        .try_fold(0_usize, |total, entry| {
-            total.checked_add(entry.key_material.1)
-        })
-        .ok_or(KmsInputError::PayloadTooLarge)?;
-    if material_bytes > MAX_KMS_PAYLOAD_BYTES {
-        return Err(KmsInputError::PayloadTooLarge);
-    }
     Ok(())
 }
 
@@ -1811,10 +1746,8 @@ mod tests {
     };
 
     use super::{
-        KMS_IMPORT_REJECTION_MESSAGE, KmsKeyWire, MAX_KMS_CIPHERTEXT_BYTES,
-        MAX_KMS_KEY_MATERIAL_BYTES, MAX_KMS_PAYLOAD_BYTES, MAX_KMS_PRIVATE_KEY_BYTES,
-        MAX_KMS_PUBLIC_KEY_BYTES, MAX_KMS_SIGNATURE_BYTES, created_kms_key_from_wire,
-        kms_key_from_wire, updated_kms_key_from_wire, validate_base64,
+        KmsKeyWire, MAX_KMS_CIPHERTEXT_BYTES, MAX_KMS_PAYLOAD_BYTES, MAX_KMS_SIGNATURE_BYTES,
+        created_kms_key_from_wire, kms_key_from_wire, updated_kms_key_from_wire, validate_base64,
         validate_bulk_import_entries, validate_bulk_key_ids, validate_description,
     };
 
@@ -2014,7 +1947,6 @@ mod tests {
             .bulk_import_kms_keys(
                 &project_id(),
                 names.iter().map(|name| import_entry(name)).collect(),
-                true,
             )
             .await
     }
@@ -2050,7 +1982,6 @@ mod tests {
                     .iter()
                     .map(|(id, _, _)| KmsKeyId::new(*id).unwrap())
                     .collect(),
-                true,
             )
             .await
             .map(|_| ())
@@ -2120,7 +2051,6 @@ mod tests {
                 KmsData::new(SecretValue::new(STANDARD.encode("data"))).unwrap(),
                 KmsSigningAlgorithm::RsaPssSha256,
                 false,
-                true,
             )
             .await
             .map(|_| ())
@@ -2160,7 +2090,6 @@ mod tests {
                 STANDARD.encode("signature"),
                 KmsSigningAlgorithm::RsaPssSha256,
                 false,
-                true,
             )
             .await
             .map(|_| ())
@@ -2240,12 +2169,9 @@ mod tests {
 
     #[test]
     fn kms_byte_bounds_and_boundary_validation_are_exact() {
-        assert_eq!(MAX_KMS_PAYLOAD_BYTES / 1024, 512);
+        assert_eq!(MAX_KMS_PAYLOAD_BYTES / 1024, 1024);
         assert_eq!(MAX_KMS_CIPHERTEXT_BYTES - MAX_KMS_PAYLOAD_BYTES, 1024);
         assert_eq!(MAX_KMS_SIGNATURE_BYTES / 1024, 8);
-        assert_eq!(MAX_KMS_KEY_MATERIAL_BYTES / 1024, 64);
-        assert_eq!(MAX_KMS_PRIVATE_KEY_BYTES / 1024, 256);
-        assert_eq!(MAX_KMS_PUBLIC_KEY_BYTES / 1024, 128);
 
         assert_eq!(validate_description(None), Ok(()));
         assert_eq!(validate_description(Some(&"a".repeat(500))), Ok(()));
@@ -2262,28 +2188,24 @@ mod tests {
         }
 
         assert_eq!(
-            validate_base64("", 2, false),
+            validate_base64("", Some(2), false),
             Err(KmsInputError::EmptyKeyMaterial)
         );
-        assert_eq!(validate_base64("", 2, true), Ok(0));
+        assert_eq!(validate_base64("", Some(2), true), Ok(0));
         assert_eq!(
-            validate_base64("YQ", 1, false),
+            validate_base64("YQ", Some(1), false),
             Err(KmsInputError::InvalidBase64)
         );
         assert_eq!(
-            validate_base64(&STANDARD.encode([0_u8; 4]), 4, false),
+            validate_base64(&STANDARD.encode([0_u8; 4]), Some(4), false),
             Ok(4)
         );
         assert_eq!(
-            validate_base64("!!!!!!!!!!!!", 4, false),
-            Err(KmsInputError::PayloadTooLarge)
-        );
-        assert_eq!(
-            validate_base64(&STANDARD.encode([0_u8; 2]), 2, false),
+            validate_base64(&STANDARD.encode([0_u8; 2]), Some(2), false),
             Ok(2)
         );
         assert_eq!(
-            validate_base64(&STANDARD.encode([0_u8; 3]), 2, false),
+            validate_base64(&STANDARD.encode([0_u8; 3]), Some(2), false),
             Err(KmsInputError::PayloadTooLarge)
         );
     }
@@ -2383,29 +2305,6 @@ mod tests {
         );
         assert_eq!(validate_bulk_import_entries(&import_entries(1)), Ok(()));
         assert_eq!(validate_bulk_import_entries(&import_entries(100)), Ok(()));
-        let exact_material_bound = (0..8)
-            .map(|index| {
-                import_entry_with_material(
-                    &format!("large-key-{index}"),
-                    KmsKeyAlgorithm::Rsa4096,
-                    MAX_KMS_KEY_MATERIAL_BYTES,
-                )
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(validate_bulk_import_entries(&exact_material_bound), Ok(()));
-        let over_material_bound = (0..9)
-            .map(|index| {
-                import_entry_with_material(
-                    &format!("large-key-{index}"),
-                    KmsKeyAlgorithm::Rsa4096,
-                    MAX_KMS_KEY_MATERIAL_BYTES,
-                )
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            validate_bulk_import_entries(&over_material_bound),
-            Err(KmsInputError::PayloadTooLarge)
-        );
         assert_eq!(
             validate_bulk_import_entries(&import_entries(101)),
             Err(KmsInputError::InvalidBulkSize)
@@ -2683,22 +2582,20 @@ mod tests {
             ResourceError::InvalidKmsResponse
         );
 
-        let secret_bearing_error_message = json!({
+        let rejected_entry = json!({
             "keys": [],
             "errors": [{
                 "name": "alpha-key",
-                "message": "private-key-canary\nprovider diagnostic"
+                "message": "Key already exists\nprovider diagnostic"
             }]
         });
-        let result = bulk_import_result(&["alpha-key"], secret_bearing_error_message)
+        let result = bulk_import_result(&["alpha-key"], rejected_entry)
             .await
             .unwrap();
         assert_eq!(result.errors.len(), 1);
-        assert_eq!(result.errors[0].message, KMS_IMPORT_REJECTION_MESSAGE);
-        assert!(
-            !serde_json::to_string(&result)
-                .unwrap()
-                .contains("private-key-canary")
+        assert_eq!(
+            result.errors[0].message,
+            "Key already exists\nprovider diagnostic"
         );
     }
 
@@ -2851,7 +2748,6 @@ mod tests {
                         STANDARD.encode("signature"),
                         signing_algorithm,
                         true,
-                        true,
                     )
                     .await
                     .unwrap_err(),
@@ -2880,7 +2776,6 @@ mod tests {
                     KmsData::new(SecretValue::new(STANDARD.encode("data"))).unwrap(),
                     KmsSigningAlgorithm::EcdsaSha256,
                     false,
-                    true,
                 )
                 .await
                 .unwrap_err(),
@@ -3031,7 +2926,6 @@ mod tests {
                     KmsKeyAlgorithm::Aes256Gcm,
                 )
                 .unwrap(),
-                true,
             )
             .await
             .unwrap();
@@ -3045,89 +2939,14 @@ mod tests {
                     Some(true),
                 )
                 .unwrap(),
-                true,
             )
             .await
             .unwrap();
         assert_eq!(updated.name, "renamed-key");
         client
-            .delete_kms_key(&project_id(), &key_id(), true)
+            .delete_kms_key(&project_id(), &key_id())
             .await
             .unwrap();
-    }
-
-    #[tokio::test]
-    async fn all_confirmation_failures_happen_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
-            client
-                .create_kms_key(
-                    &project_id(),
-                    KmsKeyCreation::new(
-                        KmsKeyName::new("application-key").unwrap(),
-                        None,
-                        KmsKeyUsage::EncryptDecrypt,
-                        KmsKeyAlgorithm::Aes256Gcm,
-                    )
-                    .unwrap(),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::KmsOperationNotConfirmed
-        );
-        assert_eq!(
-            client
-                .update_kms_key(
-                    &project_id(),
-                    &key_id(),
-                    KmsKeyChange::new(None, None, Some(true)).unwrap(),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::KmsOperationNotConfirmed
-        );
-        assert_eq!(
-            client
-                .delete_kms_key(&project_id(), &key_id(), false)
-                .await
-                .unwrap_err(),
-            ResourceError::KmsKeyDeletionNotConfirmed
-        );
-        assert_eq!(
-            client
-                .kms_encrypt(
-                    &project_id(),
-                    &key_id(),
-                    KmsData::new(SecretValue::new(STANDARD.encode("plaintext"))).unwrap(),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::KmsOperationNotConfirmed
-        );
-        assert_eq!(
-            client
-                .kms_decrypt(
-                    &project_id(),
-                    &key_id(),
-                    SecretValue::new(STANDARD.encode("ciphertext")),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::KmsSecretRevealNotConfirmed
-        );
-        assert_eq!(
-            client
-                .reveal_kms_private_key(&project_id(), &key_id(), false)
-                .await
-                .unwrap_err(),
-            ResourceError::KmsSecretRevealNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -3170,7 +2989,6 @@ mod tests {
                 &project_id(),
                 &key_id(),
                 KmsData::new(SecretValue::new(plaintext)).unwrap(),
-                true,
             )
             .await
             .unwrap();
@@ -3179,7 +2997,6 @@ mod tests {
                 &project_id(),
                 &key_id(),
                 SecretValue::new(encrypted.ciphertext),
-                true,
             )
             .await
             .unwrap();
@@ -3299,7 +3116,7 @@ mod tests {
             public_key
         );
         let private = client
-            .reveal_kms_private_key(&project_id(), &signing_key_id, true)
+            .reveal_kms_private_key(&project_id(), &signing_key_id)
             .await
             .unwrap();
         assert!(!format!("{private:?}").contains("private-key-canary"));
@@ -3325,7 +3142,6 @@ mod tests {
                 KmsData::new(SecretValue::new(data.clone())).unwrap(),
                 KmsSigningAlgorithm::RsaPssSha256,
                 false,
-                true,
             )
             .await
             .unwrap();
@@ -3339,7 +3155,6 @@ mod tests {
                     signature,
                     KmsSigningAlgorithm::RsaPssSha256,
                     false,
-                    true,
                 )
                 .await
                 .unwrap()

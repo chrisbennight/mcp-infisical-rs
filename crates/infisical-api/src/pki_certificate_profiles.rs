@@ -25,20 +25,12 @@ use crate::{
         normalize_pem, verify_certificate_signature_with_algorithm_fallback,
     },
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_bounded_text, is_uuid, utc_timestamp_millis},
+    resources::{is_text, is_uuid, utc_timestamp_millis},
 };
 
+// Infisical's own limits (`certificate-profiles-router.ts`).
 const MAX_PROFILE_SLUG_BYTES: usize = 255;
 const MAX_PROFILE_DESCRIPTION_BYTES: usize = 1_000;
-const MAX_PROFILE_TEXT_BYTES: usize = 256;
-const MAX_PROFILE_SEARCH_BYTES: usize = 255;
-const MAX_PROFILE_SECRET_BYTES: usize = 4_096;
-const MAX_CERTIFICATE_PEM_BYTES: usize = 64 * 1024;
-const MAX_CERTIFICATE_CHAIN_PEM_BYTES: usize = 512 * 1024;
-const MAX_SERIAL_NUMBER_BYTES: usize = 128;
-const MAX_URL_BYTES: usize = 2_048;
-const MAX_TTL_DAYS: u32 = 36_500;
-const MAX_APPLICATION_PROFILE_RELATIONSHIPS: usize = 10_000;
 
 macro_rules! slh_private_key_matches_public_key {
     ($module:ident, $expected:expr, $private_key:expr) => {{
@@ -82,11 +74,11 @@ pub enum CertificateProfileInputError {
         "certificate-profile description must be trimmed, control-free, and at most 1000 bytes"
     )]
     InvalidDescription,
-    #[error("certificate-profile text fields must be trimmed, control-free, and at most 256 bytes")]
+    #[error("certificate-profile text fields must be trimmed, and control-free")]
     InvalidText,
-    #[error("certificate-profile search must be trimmed, control-free, and at most 255 bytes")]
+    #[error("certificate-profile search must be trimmed, and control-free")]
     InvalidSearch,
-    #[error("certificate-profile TTL must be between 1 and 36500 days")]
+    #[error("certificate-profile TTL must be at least 1 day")]
     InvalidTtl,
     #[error("certificate-profile basic-constraints path length must be between 0 and 100")]
     InvalidPathLength,
@@ -100,17 +92,17 @@ pub enum CertificateProfileInputError {
     InvalidSelfSignedEnrollment,
     #[error("certificate-profile renewal days must be between 1 and 30 and require auto-renewal")]
     InvalidRenewal,
-    #[error("EST passphrase must contain 1 to 4096 bytes")]
+    #[error("EST passphrase must not be empty")]
     InvalidEstPassphrase,
     #[error("EST CA chain must be a bounded PEM CA certificate bundle")]
     InvalidEstCaChain,
     #[error("ACME cannot skip both EAB binding and DNS ownership verification")]
     InvalidAcmeConfiguration,
-    #[error("SCEP static challenges require an 8 to 4096 byte password")]
+    #[error("SCEP static challenges require a password of at least 8 bytes")]
     InvalidScepPassword,
     #[error("SCEP dynamic-challenge limits are outside the pinned bounds")]
     InvalidScepLimits,
-    #[error("Azure AD CS template must contain 1 to 256 bounded text bytes")]
+    #[error("Azure AD CS template must be non-empty text")]
     InvalidExternalTemplate,
     #[error("Azure AD CS templates require an Azure AD CS-backed CA issuer")]
     InvalidExternalProvider,
@@ -352,7 +344,7 @@ impl CertificateProfileDefaults {
         state: Option<String>,
         locality: Option<String>,
     ) -> Result<Self, CertificateProfileInputError> {
-        if ttl_days.is_some_and(|days| days == 0 || days > MAX_TTL_DAYS) {
+        if ttl_days.is_some_and(|days| days == 0) {
             return Err(CertificateProfileInputError::InvalidTtl);
         }
         for value in [
@@ -632,10 +624,10 @@ impl CertificateProfileEnrollmentChange {
                 {
                     return Err(CertificateProfileInputError::EmptyChange);
                 }
-                if challenge_password.as_ref().is_some_and(|password| {
-                    password.expose_secret().len() < 8
-                        || password.expose_secret().len() > MAX_PROFILE_SECRET_BYTES
-                }) {
+                if challenge_password
+                    .as_ref()
+                    .is_some_and(|password| password.expose_secret().len() < 8)
+                {
                     return Err(CertificateProfileInputError::InvalidScepPassword);
                 }
                 if dynamic_challenge_expiry_minutes
@@ -1050,11 +1042,7 @@ fn validate_description(value: Option<&str>) -> Result<(), CertificateProfileInp
 }
 
 fn validate_profile_text(value: &str) -> Result<(), CertificateProfileInputError> {
-    if value.is_empty()
-        || value.len() > MAX_PROFILE_TEXT_BYTES
-        || value.trim() != value
-        || value.chars().any(char::is_control)
-    {
+    if value.is_empty() || value.trim() != value || value.chars().any(char::is_control) {
         return Err(CertificateProfileInputError::InvalidText);
     }
     Ok(())
@@ -1062,10 +1050,7 @@ fn validate_profile_text(value: &str) -> Result<(), CertificateProfileInputError
 
 fn validate_search(value: Option<&str>) -> Result<(), CertificateProfileInputError> {
     if value.is_some_and(|value| {
-        value.is_empty()
-            || value.len() > MAX_PROFILE_SEARCH_BYTES
-            || value.trim() != value
-            || value.chars().any(char::is_control)
+        value.is_empty() || value.trim() != value || value.chars().any(char::is_control)
     }) {
         return Err(CertificateProfileInputError::InvalidSearch);
     }
@@ -1078,7 +1063,7 @@ fn validate_secret(
     error: CertificateProfileInputError,
 ) -> Result<(), CertificateProfileInputError> {
     let length = value.expose_secret().len();
-    if length < minimum || length > MAX_PROFILE_SECRET_BYTES {
+    if length < minimum {
         return Err(error);
     }
     Ok(())
@@ -1846,7 +1831,7 @@ fn authority_from_wire(
     if expected_id != Some(&id) {
         return Err(ResourceError::InvalidCertificateProfileScope);
     }
-    if !is_bounded_text(&wire.name, MAX_PROFILE_TEXT_BYTES)
+    if !is_text(&wire.name)
         || wire.external_type == Some(CertificateAuthorityType::Internal)
         || wire.is_external.unwrap_or(false) != wire.external_type.is_some()
     {
@@ -1865,9 +1850,6 @@ fn application_profile_ids(
     response: ApplicationProfilesResponse,
     expected_application_id: &CertificateProfileApplicationId,
 ) -> Result<HashSet<String>, ResourceError> {
-    if response.profiles.len() > MAX_APPLICATION_PROFILE_RELATIONSHIPS {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
     let mut profile_ids = HashSet::with_capacity(response.profiles.len());
     for relationship in response.profiles {
         let application_id = CertificateProfileApplicationId::new(relationship.application_id)
@@ -2047,8 +2029,7 @@ fn validate_config_id(value: &str, expected: &str) -> Result<(), ResourceError> 
 
 fn validate_http_url(value: &str) -> Result<(), ResourceError> {
     let url = Url::parse(value).map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    if value.len() > MAX_URL_BYTES
-        || !matches!(url.scheme(), "http" | "https")
+    if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url_has_explicit_credential_free_authority(value)
     {
@@ -2072,13 +2053,11 @@ fn url_has_explicit_credential_free_authority(value: &str) -> bool {
 
 fn normalized_est_ca_chain(value: &str) -> Option<String> {
     let normalized = normalize_pem(value)?;
-    (normalized.len() <= MAX_CERTIFICATE_CHAIN_PEM_BYTES
-        && is_valid_ca_signing_certificate_bundle(&normalized))
-    .then_some(normalized)
+    (is_valid_ca_signing_certificate_bundle(&normalized)).then_some(normalized)
 }
 
 pub(crate) fn is_valid_single_certificate(value: &str) -> bool {
-    if value.is_empty() || value.len() > MAX_CERTIFICATE_PEM_BYTES || value.trim() != value {
+    if value.is_empty() || value.trim() != value {
         return false;
     }
     certificate_bundle_der(value).is_some_and(|certificates| {
@@ -2089,7 +2068,7 @@ pub(crate) fn is_valid_single_certificate(value: &str) -> bool {
 }
 
 fn private_key_der(value: &str) -> Option<Zeroizing<Vec<u8>>> {
-    if value.is_empty() || value.len() > MAX_CERTIFICATE_PEM_BYTES || value.trim() != value {
+    if value.is_empty() || value.trim() != value {
         return None;
     }
     let (label, der) = pem_rfc7468::decode_vec(value.as_bytes()).ok()?;
@@ -2247,7 +2226,7 @@ fn certificate_chain_matches_leaf(
     if value.is_empty() {
         return leaf.issuer() == leaf.subject() && certificate_signature_is_valid(leaf, leaf);
     }
-    if value.len() > MAX_CERTIFICATE_CHAIN_PEM_BYTES || value.trim() != value {
+    if value.trim() != value {
         return false;
     }
     let Some(chain_der) = certificate_bundle_der(value) else {
@@ -2285,12 +2264,12 @@ fn certificate_from_wire(
     wire: ProfileCertificateWire,
 ) -> Result<CertificateProfileCertificate, ResourceError> {
     if !is_uuid(&wire.id)
-        || !is_bounded_text(&wire.serial_number, MAX_SERIAL_NUMBER_BYTES)
+        || !is_text(&wire.serial_number)
         || !wire
             .serial_number
             .bytes()
             .all(|byte| byte.is_ascii_hexdigit())
-        || !is_bounded_text(&wire.common_name, MAX_PROFILE_TEXT_BYTES)
+        || !is_text(&wire.common_name)
         || utc_timestamp_millis(&wire.not_before).is_none()
         || utc_timestamp_millis(&wire.not_after).is_none()
         || utc_timestamp_millis(&wire.not_after) <= utc_timestamp_millis(&wire.not_before)
@@ -2850,7 +2829,7 @@ fn bundle_from_wire_at(
                     &parsed_certificate,
                     private_key.expose_secret(),
                 )
-                || !is_bounded_text(&serial_number, MAX_SERIAL_NUMBER_BYTES)
+                || !is_text(&serial_number)
                 || !serial_number.bytes().all(|byte| byte.is_ascii_hexdigit())
                 || !certificate_serial_matches(&parsed_certificate, &serial_number)
             {
@@ -2872,10 +2851,7 @@ fn eab_from_wire(
     profile_id: &CertificateProfileId,
     response: EabWire,
 ) -> Result<CertificateProfileEabSecret, ResourceError> {
-    if !is_bounded_text(&response.eab_kid, MAX_PROFILE_TEXT_BYTES)
-        || response.eab_secret.expose_secret().is_empty()
-        || response.eab_secret.expose_secret().len() > MAX_PROFILE_SECRET_BYTES
-    {
+    if !is_text(&response.eab_kid) || response.eab_secret.expose_secret().is_empty() {
         return Err(ResourceError::InvalidCertificateProfileResponse);
     }
     Ok(CertificateProfileEabSecret {
@@ -3031,16 +3007,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     pub async fn create_certificate_profile(
         &self,
         project_id: &CertificateAuthorityProjectId,
         creation: CertificateProfileCreation,
-        confirm: bool,
     ) -> Result<CertificateProfile, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateProfileCreateNotConfirmed);
-        }
         self.ensure_certificate_manager_project(project_id).await?;
         self.ensure_profile_policy_scope(project_id, &creation.certificate_policy_id)
             .await?;
@@ -3088,21 +3060,17 @@ impl InfisicalClient {
         Ok(profile)
     }
 
-    /// Apply one same-family profile change after confirmation and ownership preflight.
+    /// Apply one same-family profile change after ownership preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, state, scope, typed client, or response-contract error.
+    /// Returns a state, scope, typed client, or response-contract error.
     pub async fn update_certificate_profile(
         &self,
         project_id: &CertificateAuthorityProjectId,
         profile_id: &CertificateProfileId,
         change: CertificateProfileChange,
-        confirm: bool,
     ) -> Result<CertificateProfile, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateProfileUpdateNotConfirmed);
-        }
         let authorities = if change.sets_azure_template() {
             Some(self.list_certificate_authorities(project_id).await?)
         } else {
@@ -3182,20 +3150,16 @@ impl InfisicalClient {
         Ok(profile)
     }
 
-    /// Permanently delete one exact profile after confirmation and ownership preflight.
+    /// Permanently delete one exact profile after ownership preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     pub async fn delete_certificate_profile(
         &self,
         project_id: &CertificateAuthorityProjectId,
         profile_id: &CertificateProfileId,
-        confirm: bool,
     ) -> Result<CertificateProfile, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateProfileDeleteNotConfirmed);
-        }
         let before = self.get_certificate_profile(project_id, profile_id).await?;
         let response = self
             .execute_mutation::<DeleteProfile>(&DeleteProfileRequest {
@@ -3264,16 +3228,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, state, typed client, or response-contract error.
+    /// Returns a scope, state, typed client, or response-contract error.
     pub async fn reveal_certificate_profile_latest_bundle(
         &self,
         project_id: &CertificateAuthorityProjectId,
         profile_id: &CertificateProfileId,
-        confirm_reveal: bool,
     ) -> Result<Option<CertificateProfileBundle>, ResourceError> {
-        if !confirm_reveal {
-            return Err(ResourceError::CertificateProfileSecretRevealNotConfirmed);
-        }
         self.get_certificate_profile(project_id, profile_id).await?;
         let response = self
             .execute_observable_read::<GetLatestBundle>(&ExactProfileQuery {
@@ -3287,16 +3247,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, state, typed client, or response-contract error.
+    /// Returns a scope, state, typed client, or response-contract error.
     pub async fn reveal_certificate_profile_eab_secret(
         &self,
         project_id: &CertificateAuthorityProjectId,
         profile_id: &CertificateProfileId,
-        confirm_reveal: bool,
     ) -> Result<CertificateProfileEabSecret, ResourceError> {
-        if !confirm_reveal {
-            return Err(ResourceError::CertificateProfileSecretRevealNotConfirmed);
-        }
         let profile = self.get_certificate_profile(project_id, profile_id).await?;
         if profile.enrollment_type != CertificateProfileEnrollmentType::Acme {
             return Err(ResourceError::InvalidCertificateProfileState);
@@ -3350,10 +3306,8 @@ mod tests {
         CertificateProfileExternalConfigChange, CertificateProfileId, CertificateProfileInputError,
         CertificateProfileIssuer, CertificateProfileIssuerType, CertificateProfileListRequest,
         CertificateProfileScepChallengeType, CertificateProfileSlug, EabWire, EstConfigWire,
-        EstUpdateRequest, MAX_APPLICATION_PROFILE_RELATIONSHIPS, MAX_CERTIFICATE_CHAIN_PEM_BYTES,
-        MAX_CERTIFICATE_PEM_BYTES, MAX_PROFILE_DESCRIPTION_BYTES, MAX_PROFILE_SEARCH_BYTES,
-        MAX_PROFILE_SECRET_BYTES, MAX_PROFILE_TEXT_BYTES, MAX_URL_BYTES, ProfileWire,
-        ScepConfigWire, ScepUpdateRequest, UpdateProfileRequest, application_profile_ids,
+        EstUpdateRequest, MAX_PROFILE_DESCRIPTION_BYTES, ProfileWire, ScepConfigWire,
+        ScepUpdateRequest, UpdateProfileRequest, application_profile_ids,
         azure_template_matches_provider, bundle_from_wire, bundle_from_wire_at,
         certificate_bundle_der, create_enrollment_reflected, create_request,
         create_response_reflects, eab_from_wire, enrollment_from_wire, enrollment_update_reflected,
@@ -3437,23 +3391,6 @@ mod tests {
             private_key: key.map(crate::SecretValue::new),
             serial_number: serial.map(str::to_owned),
         }
-    }
-
-    fn valid_ca_chain_with_length(length: usize) -> String {
-        let certificate_count = length / (CA_CERT.len() + 1);
-        let chain = vec![CA_CERT; certificate_count].join("\n");
-        let mut crlf_replacements = length - chain.len();
-        let mut adjusted = String::with_capacity(length);
-        for character in chain.chars() {
-            if character == '\n' && crlf_replacements > 0 {
-                adjusted.push('\r');
-                crlf_replacements -= 1;
-            }
-            adjusted.push(character);
-        }
-        assert_eq!(crlf_replacements, 0);
-        assert_eq!(adjusted.len(), length);
-        adjusted
     }
 
     fn profile_value(
@@ -3614,16 +3551,6 @@ mod tests {
             Err(ResourceError::InvalidCertificateProfileResponse)
         );
         value["certificateAuthority"]["isExternal"] = json!(false);
-        value["certificateAuthority"]["name"] = json!("x".repeat(MAX_PROFILE_TEXT_BYTES + 1));
-        assert_eq!(
-            profile_from_wire(
-                serde_json::from_value::<ProfileWire>(value.clone()).unwrap(),
-                &project_id,
-                None,
-                None,
-            ),
-            Err(ResourceError::InvalidCertificateProfileResponse)
-        );
 
         value["certificateAuthority"]["name"] = json!("root-ca");
         value["certificateAuthority"]["id"] = json!(OTHER_ID);
@@ -3692,16 +3619,6 @@ mod tests {
     #[test]
     fn response_rebinding_application_relationships_are_bounded_unique_and_scoped() {
         let application_id = CertificateProfileApplicationId::new(APPLICATION_ID).unwrap();
-        let profiles = (0..MAX_APPLICATION_PROFILE_RELATIONSHIPS)
-            .map(|index| ApplicationProfileWire {
-                application_id: APPLICATION_ID.to_owned(),
-                profile_id: format!("00000000-0000-4000-8000-{index:012x}"),
-            })
-            .collect();
-        let ids =
-            application_profile_ids(ApplicationProfilesResponse { profiles }, &application_id)
-                .unwrap();
-        assert_eq!(ids.len(), MAX_APPLICATION_PROFILE_RELATIONSHIPS);
 
         let duplicate = ApplicationProfileWire {
             application_id: APPLICATION_ID.to_owned(),
@@ -3733,19 +3650,6 @@ mod tests {
                 &application_id,
             ),
             Err(ResourceError::InvalidCertificateProfileScope)
-        );
-        let too_many = (0..=MAX_APPLICATION_PROFILE_RELATIONSHIPS)
-            .map(|_| ApplicationProfileWire {
-                application_id: String::new(),
-                profile_id: String::new(),
-            })
-            .collect();
-        assert_eq!(
-            application_profile_ids(
-                ApplicationProfilesResponse { profiles: too_many },
-                &application_id,
-            ),
-            Err(ResourceError::InvalidCertificateProfileResponse)
         );
     }
 
@@ -3852,9 +3756,6 @@ mod tests {
     #[test]
     // The pinned limits and every independent text predicate are externally observable input contracts.
     fn profile_input_boundaries_reject_each_invalid_dimension() {
-        assert_eq!(MAX_CERTIFICATE_PEM_BYTES, 65_536);
-        assert_eq!(MAX_CERTIFICATE_CHAIN_PEM_BYTES, 524_288);
-
         assert_eq!(validate_description(None), Ok(()));
         assert_eq!(validate_description(Some("")), Ok(()));
         assert_eq!(
@@ -3873,12 +3774,9 @@ mod tests {
             );
         }
 
-        for text in ["a".to_owned(), "a".repeat(MAX_PROFILE_TEXT_BYTES)] {
-            assert_eq!(validate_profile_text(&text), Ok(()));
-        }
+        assert_eq!(validate_profile_text("a"), Ok(()));
         for text in [
             String::new(),
-            format!("{}a", "a".repeat(MAX_PROFILE_TEXT_BYTES)),
             " leading".to_owned(),
             "trailing ".to_owned(),
             "control\ncharacter".to_owned(),
@@ -3891,20 +3789,12 @@ mod tests {
 
         assert_eq!(validate_search(None), Ok(()));
         assert_eq!(validate_search(Some("a")), Ok(()));
-        assert_eq!(
-            validate_search(Some(&"a".repeat(MAX_PROFILE_SEARCH_BYTES))),
-            Ok(())
-        );
         for search in ["", " leading", "trailing ", "control\ncharacter"] {
             assert_eq!(
                 validate_search(Some(search)),
                 Err(CertificateProfileInputError::InvalidSearch)
             );
         }
-        assert_eq!(
-            validate_search(Some(&"a".repeat(MAX_PROFILE_SEARCH_BYTES + 1))),
-            Err(CertificateProfileInputError::InvalidSearch)
-        );
     }
 
     #[test]
@@ -3922,22 +3812,12 @@ mod tests {
         );
         assert_eq!(
             validate_secret(
-                &secret(&"a".repeat(MAX_PROFILE_SECRET_BYTES)),
+                &secret(""),
                 1,
                 CertificateProfileInputError::InvalidEstPassphrase,
             ),
-            Ok(())
+            Err(CertificateProfileInputError::InvalidEstPassphrase)
         );
-        for invalid in [String::new(), "a".repeat(MAX_PROFILE_SECRET_BYTES + 1)] {
-            assert_eq!(
-                validate_secret(
-                    &secret(&invalid),
-                    1,
-                    CertificateProfileInputError::InvalidEstPassphrase,
-                ),
-                Err(CertificateProfileInputError::InvalidEstPassphrase)
-            );
-        }
 
         for (auto_renew, days) in [
             (false, None),
@@ -3972,15 +3852,6 @@ mod tests {
             ),
             Ok(())
         );
-        assert_eq!(
-            validate_scep(
-                CertificateProfileScepChallengeType::Static,
-                Some(&secret(&"a".repeat(MAX_PROFILE_SECRET_BYTES))),
-                1_440,
-                1_000,
-            ),
-            Ok(())
-        );
         for (expiry, maximum_pending) in [(0, 1), (1_441, 1), (1, 0), (1, 1_001)] {
             assert_eq!(
                 validate_scep(
@@ -3992,11 +3863,7 @@ mod tests {
                 Err(CertificateProfileInputError::InvalidScepLimits)
             );
         }
-        for password in [
-            None,
-            Some(secret("1234567")),
-            Some(secret(&"a".repeat(4_097))),
-        ] {
+        for password in [None, Some(secret("1234567"))] {
             assert_eq!(
                 validate_scep(
                     CertificateProfileScepChallengeType::Static,
@@ -4079,8 +3946,6 @@ mod tests {
             passphrase: crate::SecretValue::new("passphrase"),
             ca_chain,
         };
-        let exact_chain = valid_ca_chain_with_length(MAX_CERTIFICATE_CHAIN_PEM_BYTES);
-        assert_eq!(est_configuration(Some(exact_chain)).validate(), Ok(()));
         for invalid_chain in [
             String::new(),
             format!(" {CA_CERT}"),
@@ -4088,7 +3953,6 @@ mod tests {
             "not-a-certificate".to_owned(),
             profile_certificate_fixture().to_owned(),
             ca_without_key_cert_sign_fixture().to_owned(),
-            valid_ca_chain_with_length(MAX_CERTIFICATE_CHAIN_PEM_BYTES + 1),
         ] {
             assert_eq!(
                 est_configuration(Some(invalid_chain)).validate(),
@@ -4101,13 +3965,6 @@ mod tests {
             passphrase: None,
             ca_chain,
         };
-        assert_eq!(
-            est_change(Some(valid_ca_chain_with_length(
-                MAX_CERTIFICATE_CHAIN_PEM_BYTES,
-            )))
-            .validate(),
-            Ok(())
-        );
         for invalid_chain in [
             String::new(),
             format!("{CA_CERT} "),
@@ -4115,7 +3972,6 @@ mod tests {
             "not-a-certificate".to_owned(),
             profile_certificate_fixture().to_owned(),
             ca_without_key_cert_sign_fixture().to_owned(),
-            valid_ca_chain_with_length(MAX_CERTIFICATE_CHAIN_PEM_BYTES + 1),
         ] {
             assert_eq!(
                 est_change(Some(invalid_chain)).validate(),
@@ -4140,16 +3996,6 @@ mod tests {
             CertificateProfileEnrollmentChange::Scep {
                 challenge_type: None,
                 challenge_password: Some(crate::SecretValue::new("12345678")),
-                include_ca_cert_in_response: None,
-                allow_cert_based_renewal: None,
-                dynamic_challenge_expiry_minutes: None,
-                dynamic_challenge_max_pending: None,
-            },
-            CertificateProfileEnrollmentChange::Scep {
-                challenge_type: None,
-                challenge_password: Some(crate::SecretValue::new(
-                    "a".repeat(MAX_PROFILE_SECRET_BYTES),
-                )),
                 include_ca_cert_in_response: None,
                 allow_cert_based_renewal: None,
                 dynamic_challenge_expiry_minutes: None,
@@ -4209,16 +4055,6 @@ mod tests {
             },
             CertificateProfileEnrollmentChange::Scep {
                 challenge_type: None,
-                challenge_password: Some(crate::SecretValue::new(
-                    "a".repeat(MAX_PROFILE_SECRET_BYTES + 1),
-                )),
-                include_ca_cert_in_response: None,
-                allow_cert_based_renewal: None,
-                dynamic_challenge_expiry_minutes: None,
-                dynamic_challenge_max_pending: None,
-            },
-            CertificateProfileEnrollmentChange::Scep {
-                challenge_type: None,
                 challenge_password: None,
                 include_ca_cert_in_response: None,
                 allow_cert_based_renewal: None,
@@ -4263,14 +4099,6 @@ mod tests {
         assert_eq!(
             validate_http_url("https://pki.example.test/scep/@challenge"),
             Ok(())
-        );
-        let prefix = "https://pki.example.test/";
-        let maximum = format!("{prefix}{}", "a".repeat(MAX_URL_BYTES - prefix.len()));
-        assert_eq!(maximum.len(), MAX_URL_BYTES);
-        assert_eq!(validate_http_url(&maximum), Ok(()));
-        assert_eq!(
-            validate_http_url(&format!("{maximum}a")),
-            Err(ResourceError::InvalidCertificateProfileResponse)
         );
         for value in [
             "https://user:password@pki.example.test/scep",
@@ -5302,23 +5130,17 @@ mod tests {
     #[test]
     fn eab_response_contract_rejects_partial_or_malformed_values() {
         let profile_id = CertificateProfileId::new(PROFILE_ID).unwrap();
-        for secret in ["a".to_owned(), "a".repeat(MAX_PROFILE_SECRET_BYTES)] {
-            assert!(
-                eab_from_wire(
-                    &profile_id,
-                    EabWire {
-                        eab_kid: "kid".to_owned(),
-                        eab_secret: crate::SecretValue::new(secret),
-                    },
-                )
-                .is_ok()
-            );
-        }
-        for (kid, secret) in [
-            ("", "a".to_owned()),
-            ("kid", String::new()),
-            ("kid", "a".repeat(MAX_PROFILE_SECRET_BYTES + 1)),
-        ] {
+        assert!(
+            eab_from_wire(
+                &profile_id,
+                EabWire {
+                    eab_kid: "kid".to_owned(),
+                    eab_secret: crate::SecretValue::new("a"),
+                },
+            )
+            .is_ok()
+        );
+        for (kid, secret) in [("", "a".to_owned()), ("kid", String::new())] {
             assert!(
                 eab_from_wire(
                     &profile_id,
@@ -5330,65 +5152,6 @@ mod tests {
                 .is_err()
             );
         }
-    }
-
-    #[tokio::test]
-    async fn confirmations_fail_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let profile_id = CertificateProfileId::new(PROFILE_ID).unwrap();
-        let creation = CertificateProfileCreation::new(
-            CertificatePolicyId::new(POLICY_ID).unwrap(),
-            CertificateProfileSlug::new("api-profile").unwrap(),
-            None,
-            CertificateProfileIssuer::CertificateAuthority(
-                CertificateAuthorityId::new(CA_ID).unwrap(),
-            ),
-            CertificateProfileEnrollmentConfiguration::Api {
-                auto_renew: false,
-                renew_before_days: None,
-            },
-            None,
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            client
-                .create_certificate_profile(&project_id, creation, false)
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateProfileCreateNotConfirmed
-        );
-        let change = CertificateProfileChange::new(
-            None,
-            Some(CertificateProfileDescriptionChange::Clear),
-            None,
-            None,
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            client
-                .update_certificate_profile(&project_id, &profile_id, change, false)
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateProfileUpdateNotConfirmed
-        );
-        assert_eq!(
-            client
-                .delete_certificate_profile(&project_id, &profile_id, false)
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateProfileDeleteNotConfirmed
-        );
-        assert_eq!(
-            client
-                .reveal_certificate_profile_latest_bundle(&project_id, &profile_id, false)
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateProfileSecretRevealNotConfirmed
-        );
     }
 
     #[allow(clippy::too_many_lines)]
@@ -5490,7 +5253,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             client
-                .create_certificate_profile(&project_id, creation, true)
+                .create_certificate_profile(&project_id, creation)
                 .await
                 .unwrap_err(),
             ResourceError::InvalidCertificateProfileState
@@ -5510,7 +5273,6 @@ mod tests {
                     &project_id,
                     &CertificateProfileId::new(PROFILE_ID).unwrap(),
                     change,
-                    true,
                 )
                 .await
                 .unwrap_err(),
@@ -5625,7 +5387,7 @@ mod tests {
         )
         .unwrap();
         let created = client
-            .create_certificate_profile(&project_id, creation, true)
+            .create_certificate_profile(&project_id, creation)
             .await
             .unwrap();
         assert_eq!(created.id, PROFILE_ID);
@@ -5644,12 +5406,12 @@ mod tests {
         )
         .unwrap();
         let updated = client
-            .update_certificate_profile(&project_id, &profile_id, change, true)
+            .update_certificate_profile(&project_id, &profile_id, change)
             .await
             .unwrap();
         assert_eq!(updated.description.as_deref(), Some("updated"));
         let deleted = client
-            .delete_certificate_profile(&project_id, &profile_id, true)
+            .delete_certificate_profile(&project_id, &profile_id)
             .await
             .unwrap();
         assert_eq!(deleted.description.as_deref(), Some("updated"));
@@ -5973,7 +5735,7 @@ mod tests {
             .unwrap();
         assert_eq!(certificates.items[0].serial_number, "A1B2");
         let bundle = client
-            .reveal_certificate_profile_latest_bundle(&project_id, &profile_id, true)
+            .reveal_certificate_profile_latest_bundle(&project_id, &profile_id)
             .await
             .unwrap()
             .unwrap();
@@ -5983,7 +5745,7 @@ mod tests {
         );
         assert!(!format!("{bundle:?}").contains(profile_private_key_fixture()));
         let eab = client
-            .reveal_certificate_profile_eab_secret(&project_id, &profile_id, true)
+            .reveal_certificate_profile_eab_secret(&project_id, &profile_id)
             .await
             .unwrap();
         assert_eq!(eab.eab_secret.expose_secret(), "eab-secret-canary");

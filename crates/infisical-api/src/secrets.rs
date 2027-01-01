@@ -11,9 +11,6 @@ use crate::{
     resources::paginate_with,
 };
 
-/// Maximum number of secrets accepted by one bounded batch mutation.
-pub const MAX_SECRET_BATCH_SIZE: usize = 50;
-
 /// One explicitly revealed secret and its exact coordinates.
 ///
 /// The value remains redacted through standard formatting and is intentionally
@@ -530,7 +527,7 @@ impl From<SecretWire> for SecretMetadata {
     }
 }
 
-fn deserialize_secret_value<'de, D>(deserializer: D) -> Result<SecretValue, D::Error>
+pub(crate) fn deserialize_secret_value<'de, D>(deserializer: D) -> Result<SecretValue, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -699,9 +696,6 @@ impl InfisicalClient {
         page: PageRequest,
         tags: &[crate::TagSlug],
     ) -> Result<Page<SecretMetadata>, ResourceError> {
-        if tags.len() > 16 {
-            return Err(ResourceError::InvalidSecretTagFilter);
-        }
         let wanted: HashSet<_> = tags.iter().map(crate::TagSlug::as_str).collect();
         if wanted.len() != tags.len() {
             return Err(ResourceError::InvalidSecretTagFilter);
@@ -829,8 +823,7 @@ impl InfisicalClient {
     /// Delete one precisely identified current shared secret.
     ///
     /// Infisical v0.160.12 does not offer an atomic version precondition for
-    /// this route. `confirm` must be true before any upstream authentication or
-    /// mutation occurs.
+    /// this route.
     ///
     /// # Errors
     ///
@@ -839,11 +832,7 @@ impl InfisicalClient {
         &self,
         scope: &SecretScope,
         name: &SecretName,
-        confirm: bool,
     ) -> Result<SecretMutationReceipt, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::DeletionNotConfirmed);
-        }
         let response = self
             .execute_mutation::<DeleteSecret>(&DeleteSecretRequest {
                 secret_name: name.clone(),
@@ -917,7 +906,7 @@ impl InfisicalClient {
 
     /// Delete between one and fifty current shared secrets under one exact scope.
     ///
-    /// Confirmation, batch bounds, and duplicate-name checks all occur before
+    /// Batch bounds and duplicate names are checked before
     /// authentication or mutation. Infisical v0.160.12 exposes no atomic
     /// version precondition for this route.
     ///
@@ -928,11 +917,7 @@ impl InfisicalClient {
         &self,
         scope: &SecretScope,
         names: Vec<SecretName>,
-        confirm: bool,
     ) -> Result<SecretBatchMutationReceipt, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::DeletionNotConfirmed);
-        }
         validate_secret_batch(names.iter(), names.len())?;
         let response = self
             .execute_mutation::<DeleteSecretsBatch>(&BatchDeleteSecretRequest {
@@ -954,7 +939,7 @@ fn validate_secret_batch<'a>(
     names: impl IntoIterator<Item = &'a SecretName>,
     length: usize,
 ) -> Result<(), ResourceError> {
-    if !(1..=MAX_SECRET_BATCH_SIZE).contains(&length) {
+    if length == 0 {
         return Err(ResourceError::InvalidSecretBatchSize);
     }
     let mut unique = HashSet::with_capacity(length);
@@ -1104,15 +1089,6 @@ mod tests {
         assert!(matches!(
             client
                 .list_secret_metadata_filtered(&scope, page, &duplicate)
-                .await,
-            Err(ResourceError::InvalidSecretTagFilter)
-        ));
-        let excessive: Vec<_> = (0..17)
-            .map(|index| crate::TagSlug::new(format!("tag-{index}")).unwrap())
-            .collect();
-        assert!(matches!(
-            client
-                .list_secret_metadata_filtered(&scope, page, &excessive)
                 .await,
             Err(ResourceError::InvalidSecretTagFilter)
         ));
@@ -1292,7 +1268,7 @@ mod tests {
             .update_secret(&scope, &name, SecretValue::new("update-input-canary"))
             .await
             .unwrap();
-        let deleted = client.delete_secret(&scope, &name, true).await.unwrap();
+        let deleted = client.delete_secret(&scope, &name).await.unwrap();
         let serialized = serde_json::to_string(&[created, updated, deleted]).unwrap();
 
         assert!(serialized.contains("\"version\":1"));
@@ -1347,23 +1323,6 @@ mod tests {
             r#"{"status":"approvalRequired","approval":{"id":"11111111-1111-4111-8111-111111111111","slug":"approval-42","status":"open"}}"#
         );
         assert!(!serialized.contains("approval-input-canary"));
-    }
-
-    #[tokio::test]
-    async fn delete_requires_confirmation_before_authentication_or_mutation() {
-        let server = MockServer::start().await;
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .delete_secret(
-                &payments_scope(),
-                &SecretName::new("STRIPE_API_KEY").unwrap(),
-                false,
-            )
-            .await
-            .unwrap_err();
-
-        assert_eq!(error, crate::ResourceError::DeletionNotConfirmed);
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     async fn mount_batch_create(server: &MockServer) {
@@ -1472,7 +1431,6 @@ mod tests {
                     SecretName::new("STRIPE_API_KEY").unwrap(),
                     SecretName::new("STRIPE_WEBHOOK_SECRET").unwrap(),
                 ],
-                true,
             )
             .await
             .unwrap();
@@ -1546,16 +1504,6 @@ mod tests {
                 .unwrap_err(),
             crate::ResourceError::InvalidSecretBatchSize
         );
-        let oversized_names = (0..=crate::MAX_SECRET_BATCH_SIZE)
-            .map(|index| SecretName::new(format!("SECRET_{index}")).unwrap())
-            .collect();
-        assert_eq!(
-            client
-                .delete_secrets_batch(&scope, oversized_names, true)
-                .await
-                .unwrap_err(),
-            crate::ResourceError::InvalidSecretBatchSize
-        );
         assert_eq!(
             client
                 .update_secrets_batch(
@@ -1573,17 +1521,6 @@ mod tests {
                 .await
                 .unwrap_err(),
             crate::ResourceError::DuplicateSecretName
-        );
-        assert_eq!(
-            client
-                .delete_secrets_batch(
-                    &scope,
-                    vec![SecretName::new("STRIPE_API_KEY").unwrap()],
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            crate::ResourceError::DeletionNotConfirmed
         );
         assert!(server.received_requests().await.unwrap().is_empty());
     }

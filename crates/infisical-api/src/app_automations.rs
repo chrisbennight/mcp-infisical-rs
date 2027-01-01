@@ -11,16 +11,9 @@ use crate::{
     resources::{is_uuid, paginate, utc_timestamp_millis},
 };
 
+// Infisical's own limits (`secret-sync-schemas.ts`).
 const MAX_NAME_BYTES: usize = 256;
 const MAX_DESCRIPTION_BYTES: usize = 256;
-const MAX_JOINED_NAME_BYTES: usize = 256;
-const MAX_SECRET_PATH_BYTES: usize = 2_048;
-const MAX_GITHUB_HOST_BYTES: usize = 253;
-const MAX_GITHUB_CREDENTIAL_BYTES: usize = 16_384;
-const MAX_GITHUB_INSTALLATION_ID_BYTES: usize = 128;
-const MAX_GITHUB_DESTINATION_NAME_BYTES: usize = 256;
-const MAX_GITHUB_KEY_SCHEMA_BYTES: usize = 2_048;
-const MAX_GITHUB_SELECTED_REPOSITORIES: usize = 1_000;
 
 /// Validation failures for GitHub app-connection and secret-sync inputs.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -37,10 +30,10 @@ pub enum AppAutomationInputError {
     #[error("app-connection and secret-sync descriptions must contain at most 256 unpadded bytes")]
     InvalidDescription,
     /// A GitHub credential was empty or exceeded its bound.
-    #[error("GitHub credentials must contain 1 to 16384 bytes")]
+    #[error("GitHub credentials must not be empty")]
     InvalidCredential,
     /// A GitHub App installation identifier was invalid.
-    #[error("GitHub App installation IDs must contain 1 to 128 unpadded bytes")]
+    #[error("GitHub App installation IDs must be non-empty and have no surrounding whitespace")]
     InvalidInstallationId,
     /// A GitHub Enterprise Server host was not a plain host name or address.
     #[error("GitHub Enterprise Server hosts must be plain host names or IP addresses")]
@@ -55,7 +48,7 @@ pub enum AppAutomationInputError {
     #[error("GitHub secret-sync destination configuration is invalid")]
     InvalidDestination,
     /// Selected repository identifiers were empty, duplicated, zero, or excessive.
-    #[error("selected GitHub repository IDs must contain 1 to 1000 unique positive values")]
+    #[error("selected GitHub repository IDs must be unique positive values")]
     InvalidSelectedRepositories,
     /// A secret-sync key schema was malformed or used unsupported placeholders.
     #[error(
@@ -126,7 +119,7 @@ impl GitHubAppConnectionCredentials {
     ) -> Result<Self, AppAutomationInputError> {
         let installation_id = installation_id.into();
         validate_github_secret(&code)?;
-        if !bounded_unpadded(&installation_id, MAX_GITHUB_INSTALLATION_ID_BYTES) {
+        if !is_unpadded_text(&installation_id) {
             return Err(AppAutomationInputError::InvalidInstallationId);
         }
         validate_github_instance(&instance)?;
@@ -1869,7 +1862,7 @@ impl RawAutomationConnection {
         expected_provider: AppConnectionProvider,
     ) -> Result<AutomationConnection, ResourceError> {
         validate_uuid(&self.id)?;
-        validate_text(&self.name, MAX_JOINED_NAME_BYTES, false)?;
+        validate_text(&self.name, MAX_NAME_BYTES, false)?;
         if self.id != expected_id || self.app != expected_provider {
             return Err(ResourceError::InvalidAppAutomationResponse);
         }
@@ -1887,7 +1880,7 @@ impl RawAutomationEnvironment {
         project_environments: &[crate::Environment],
     ) -> Result<AutomationEnvironment, ResourceError> {
         validate_uuid(&self.id)?;
-        validate_text(&self.name, MAX_JOINED_NAME_BYTES, false)?;
+        validate_text(&self.name, MAX_NAME_BYTES, false)?;
         validate_slug(&self.slug)?;
         if !project_environments.iter().any(|environment| {
             environment.id == self.id
@@ -2097,11 +2090,8 @@ fn validate_optional_text(value: Option<&str>, max_bytes: usize) -> Result<(), R
     value.map_or(Ok(()), |value| validate_text(value, max_bytes, true))
 }
 
-fn bounded_unpadded(value: &str, max_bytes: usize) -> bool {
-    !value.is_empty()
-        && value.len() <= max_bytes
-        && value.trim() == value
-        && !value.chars().any(char::is_control)
+fn is_unpadded_text(value: &str) -> bool {
+    !value.is_empty() && value.trim() == value && !value.chars().any(char::is_control)
 }
 
 fn validate_automation_name(value: &str) -> Result<(), AppAutomationInputError> {
@@ -2133,16 +2123,15 @@ fn validate_input_description(value: Option<&str>) -> Result<(), AppAutomationIn
 }
 
 fn validate_github_secret(value: &SecretValue) -> Result<(), AppAutomationInputError> {
-    if (1..=MAX_GITHUB_CREDENTIAL_BYTES).contains(&value.expose_secret().len()) {
-        Ok(())
-    } else {
+    if value.expose_secret().is_empty() {
         Err(AppAutomationInputError::InvalidCredential)
+    } else {
+        Ok(())
     }
 }
 
 fn github_host_is_valid(value: &str) -> bool {
     !value.is_empty()
-        && value.len() <= MAX_GITHUB_HOST_BYTES
         && value.is_ascii()
         && !value.contains('_')
         && ServerName::try_from(value).is_ok()
@@ -2175,20 +2164,17 @@ fn validate_github_destination(
     destination: &GitHubSecretSyncDestination,
 ) -> Result<(), AppAutomationInputError> {
     let names_valid = match destination {
-        GitHubSecretSyncDestination::Organization { org, .. } => {
-            bounded_unpadded(org, MAX_GITHUB_DESTINATION_NAME_BYTES)
-        }
+        GitHubSecretSyncDestination::Organization { org, .. } => is_unpadded_text(org),
         GitHubSecretSyncDestination::Repository { owner, repo }
         | GitHubSecretSyncDestination::RepositoryEnvironment { owner, repo, .. } => {
-            bounded_unpadded(owner, MAX_GITHUB_DESTINATION_NAME_BYTES)
-                && bounded_unpadded(repo, MAX_GITHUB_DESTINATION_NAME_BYTES)
+            is_unpadded_text(owner) && is_unpadded_text(repo)
         }
     };
     if !names_valid
         || matches!(
             destination,
             GitHubSecretSyncDestination::RepositoryEnvironment { env, .. }
-                if !bounded_unpadded(env, MAX_GITHUB_DESTINATION_NAME_BYTES)
+                if !is_unpadded_text(env)
         )
     {
         return Err(AppAutomationInputError::InvalidDestination);
@@ -2201,10 +2187,7 @@ fn validate_github_destination(
     {
         match (visibility, selected_repository_ids.as_deref()) {
             (GitHubSyncVisibility::Selected, Some(ids)) => {
-                if ids.is_empty()
-                    || ids.len() > MAX_GITHUB_SELECTED_REPOSITORIES
-                    || ids.contains(&0)
-                {
+                if ids.is_empty() || ids.contains(&0) {
                     return Err(AppAutomationInputError::InvalidSelectedRepositories);
                 }
                 let mut sorted = ids.to_vec();
@@ -2226,7 +2209,7 @@ fn validate_github_destination(
 }
 
 fn validate_github_key_schema(value: &str) -> Result<(), AppAutomationInputError> {
-    if value.is_empty() || value.len() > MAX_GITHUB_KEY_SCHEMA_BYTES {
+    if value.is_empty() {
         return Err(AppAutomationInputError::InvalidKeySchema);
     }
     let mut secret_key_count = 0_u8;
@@ -2279,7 +2262,7 @@ fn validate_secret_path(value: &str) -> Result<(), ResourceError> {
                         && !segment.chars().any(char::is_control)
                 })
         });
-    if value.len() <= MAX_SECRET_PATH_BYTES && valid {
+    if valid {
         Ok(())
     } else {
         Err(ResourceError::InvalidAppAutomationResponse)
@@ -2322,7 +2305,7 @@ pub(crate) fn project_environments(
     }
     for environment in &project.environments {
         validate_uuid(&environment.id)?;
-        validate_text(&environment.name, MAX_JOINED_NAME_BYTES, false)?;
+        validate_text(&environment.name, MAX_NAME_BYTES, false)?;
         validate_slug(&environment.slug)?;
     }
     Ok(project.environments)
@@ -2454,11 +2437,7 @@ impl InfisicalClient {
         &self,
         connection_id: &str,
         change: GitHubAppConnectionChange,
-        confirm_credential_replacement: bool,
     ) -> Result<GitHubAppConnection, ResourceError> {
-        if change.credentials.is_some() && !confirm_credential_replacement {
-            return Err(ResourceError::AppConnectionCredentialReplacementNotConfirmed);
-        }
         if !is_uuid(connection_id) {
             return Err(ResourceError::InvalidAppAutomationScope);
         }
@@ -2513,19 +2492,15 @@ impl InfisicalClient {
         Ok(connection)
     }
 
-    /// Delete one exact GitHub app connection after confirmation.
+    /// Delete one exact GitHub app connection.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, input, typed client, or response-contract error.
+    /// Returns an input, typed client, or response-contract error.
     pub async fn delete_github_app_connection(
         &self,
         connection_id: &str,
-        confirm: bool,
     ) -> Result<GitHubAppConnection, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::AppConnectionDeletionNotConfirmed);
-        }
         if !is_uuid(connection_id) {
             return Err(ResourceError::InvalidAppAutomationScope);
         }
@@ -2537,21 +2512,17 @@ impl InfisicalClient {
         .into_validated(Some(connection_id), None)
     }
 
-    /// Rotate the credentials of one exact GitHub app connection after confirmation.
+    /// Rotate the credentials of one exact GitHub app connection.
     ///
     /// The action is non-replayable and returns only value-free connection metadata.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, input, typed client, or response-contract error.
+    /// Returns an input, typed client, or response-contract error.
     pub async fn rotate_github_app_connection_credentials(
         &self,
         connection_id: &str,
-        confirm: bool,
     ) -> Result<GitHubAppConnection, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::AppConnectionCredentialRotationNotConfirmed);
-        }
         if !is_uuid(connection_id) {
             return Err(ResourceError::InvalidAppAutomationScope);
         }
@@ -2604,22 +2575,18 @@ impl InfisicalClient {
             .map(|(sync, _)| sync)
     }
 
-    /// Create one typed GitHub secret sync after confirming the initial overwrite.
+    /// Create one typed GitHub secret sync and overwrite its destination keys.
     ///
     /// The project environment is validated before the single mutation.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, typed client, scope, or response-contract error.
+    /// Returns a typed client, scope, or response-contract error.
     pub async fn create_github_secret_sync(
         &self,
         project_id: &ProjectId,
         creation: GitHubSecretSyncCreation,
-        confirm_initial_overwrite: bool,
     ) -> Result<GitHubSecretSync, ResourceError> {
-        if !confirm_initial_overwrite {
-            return Err(ResourceError::SecretSyncInitialOverwriteNotConfirmed);
-        }
         let environments = self
             .get_project(project_id)
             .await?
@@ -2668,17 +2635,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, input, typed client, scope, or response-contract error.
+    /// Returns an input, typed client, scope, or response-contract error.
     pub async fn update_github_secret_sync(
         &self,
         project_id: &ProjectId,
         sync_id: &str,
         change: GitHubSecretSyncChange,
-        confirm: bool,
     ) -> Result<GitHubSecretSync, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SecretSyncUpdateNotConfirmed);
-        }
         let (_, environments) = self
             .github_secret_sync_with_environments(project_id, sync_id)
             .await?;
@@ -2744,26 +2707,17 @@ impl InfisicalClient {
 
     /// Delete one exact GitHub secret sync, optionally removing destination secrets.
     ///
-    /// Remote removal requires a second independent confirmation. The provider
-    /// sync is scope-checked before the single delete attempt.
+    /// The provider sync is scope-checked before the single delete attempt.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, input, typed client, scope, or response-contract error.
+    /// Returns an input, typed client, scope, or response-contract error.
     pub async fn delete_github_secret_sync(
         &self,
         project_id: &ProjectId,
         sync_id: &str,
         remove_secrets: bool,
-        confirm_delete: bool,
-        confirm_remote_removal: bool,
     ) -> Result<GitHubSecretSync, ResourceError> {
-        if !confirm_delete {
-            return Err(ResourceError::SecretSyncDeletionNotConfirmed);
-        }
-        if remove_secrets && !confirm_remote_removal {
-            return Err(ResourceError::SecretSyncRemoteRemovalNotConfirmed);
-        }
         let (_, environments) = self
             .github_secret_sync_with_environments(project_id, sync_id)
             .await?;
@@ -2776,20 +2730,16 @@ impl InfisicalClient {
         .into_validated(project_id, &environments, Some(sync_id))
     }
 
-    /// Trigger one manual outbound GitHub secret sync after explicit confirmation.
+    /// Trigger one manual outbound GitHub secret sync.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, input, typed client, scope, or response-contract error.
+    /// Returns an input, typed client, scope, or response-contract error.
     pub async fn run_github_secret_sync(
         &self,
         project_id: &ProjectId,
         sync_id: &str,
-        confirm: bool,
     ) -> Result<GitHubSecretSync, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SecretSyncRunNotConfirmed);
-        }
         let (_, environments) = self
             .github_secret_sync_with_environments(project_id, sync_id)
             .await?;
@@ -2801,20 +2751,16 @@ impl InfisicalClient {
         .into_validated(project_id, &environments, Some(sync_id))
     }
 
-    /// Remove previously synchronized GitHub destination secrets after confirmation.
+    /// Remove previously synchronized GitHub destination secrets.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, input, typed client, scope, or response-contract error.
+    /// Returns an input, typed client, scope, or response-contract error.
     pub async fn remove_github_secret_sync_secrets(
         &self,
         project_id: &ProjectId,
         sync_id: &str,
-        confirm: bool,
     ) -> Result<GitHubSecretSync, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SecretSyncRemoteRemovalNotConfirmed);
-        }
         let (_, environments) = self
             .github_secret_sync_with_environments(project_id, sync_id)
             .await?;
@@ -3277,7 +3223,6 @@ mod tests {
             String::new(),
             " padded".to_owned(),
             "line\nbreak".to_owned(),
-            "x".repeat(super::MAX_GITHUB_INSTALLATION_ID_BYTES + 1),
         ] {
             assert_eq!(
                 GitHubAppConnectionCredentials::github_app(
@@ -3293,18 +3238,6 @@ mod tests {
 
     #[test]
     fn github_input_text_and_route_predicates_enforce_each_boundary() {
-        for (value, valid) in [
-            ("value", true),
-            ("", false),
-            (" padded", false),
-            ("padded ", false),
-            ("line\nbreak", false),
-        ] {
-            assert_eq!(super::bounded_unpadded(value, 32), valid, "{value:?}");
-        }
-        assert!(super::bounded_unpadded(&"x".repeat(32), 32));
-        assert!(!super::bounded_unpadded(&"x".repeat(33), 32));
-
         for (name, valid) in [
             ("github-primary", true),
             ("", false),
@@ -3394,10 +3327,6 @@ mod tests {
             organization(GitHubSyncVisibility::Selected, Some(Vec::new())),
             organization(GitHubSyncVisibility::Selected, Some(vec![0])),
             organization(GitHubSyncVisibility::Selected, Some(vec![1, 1])),
-            organization(
-                GitHubSyncVisibility::Selected,
-                Some(vec![1; super::MAX_GITHUB_SELECTED_REPOSITORIES + 1]),
-            ),
         ] {
             assert_eq!(
                 super::validate_github_destination(&invalid).unwrap_err(),
@@ -3407,14 +3336,8 @@ mod tests {
     }
 
     #[test]
-    fn github_key_schema_accepts_the_limit_and_rejects_each_invalid_class() {
-        let at_limit = format!(
-            "{{{{secretKey}}}}{}",
-            "x".repeat(super::MAX_GITHUB_KEY_SCHEMA_BYTES - "{{secretKey}}".len())
-        );
-        assert!(super::validate_github_key_schema(&at_limit).is_ok());
+    fn github_key_schema_rejects_each_invalid_class() {
         assert!(super::validate_github_key_schema("").is_err());
-        assert!(super::validate_github_key_schema(&format!("{at_limit}x")).is_err());
         for invalid in [
             "{{environment}}",
             "{{secretKey}}/{{secretKey}}",
@@ -3564,13 +3487,12 @@ mod tests {
                     Some(AppConnectionRoute::Gateway(GATEWAY_ID.to_owned())),
                 )
                 .unwrap(),
-                true,
             )
             .await
             .unwrap();
         assert_eq!(updated.connection.gateway_id.as_deref(), Some(GATEWAY_ID));
         let deleted = client
-            .delete_github_app_connection(CONNECTION_ID, true)
+            .delete_github_app_connection(CONNECTION_ID)
             .await
             .unwrap();
         assert_eq!(deleted.connection.id, CONNECTION_ID);
@@ -3600,7 +3522,7 @@ mod tests {
 
         let rotated = InfisicalClient::new(settings(&server))
             .unwrap()
-            .rotate_github_app_connection_credentials(CONNECTION_ID, true)
+            .rotate_github_app_connection_credentials(CONNECTION_ID)
             .await
             .unwrap();
         assert_eq!(rotated.connection.id, CONNECTION_ID);
@@ -3702,7 +3624,7 @@ mod tests {
             assert_eq!(
                 InfisicalClient::new(settings(&server))
                     .unwrap()
-                    .update_github_app_connection(CONNECTION_ID, change, false)
+                    .update_github_app_connection(CONNECTION_ID, change)
                     .await
                     .unwrap_err(),
                 ResourceError::InvalidAppAutomationResponse,
@@ -3752,7 +3674,7 @@ mod tests {
         assert_eq!(
             InfisicalClient::new(settings(&server))
                 .unwrap()
-                .update_github_app_connection(CONNECTION_ID, change, true)
+                .update_github_app_connection(CONNECTION_ID, change)
                 .await
                 .unwrap_err(),
             ResourceError::InvalidAppAutomationResponse
@@ -3795,7 +3717,7 @@ mod tests {
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let project_id = ProjectId::new(PROJECT_ID).unwrap();
         let created = client
-            .create_github_secret_sync(&project_id, github_sync_creation(), true)
+            .create_github_secret_sync(&project_id, github_sync_creation())
             .await
             .unwrap();
         assert_eq!(created.sync.id, SYNC_ID);
@@ -3811,7 +3733,7 @@ mod tests {
         assert_eq!(
             InfisicalClient::new(settings(&server))
                 .unwrap()
-                .create_github_secret_sync(&project_id, github_sync_creation_for("staging"), true,)
+                .create_github_secret_sync(&project_id, github_sync_creation_for("staging"),)
                 .await
                 .unwrap_err(),
             ResourceError::InvalidAppAutomationScope
@@ -3871,7 +3793,7 @@ mod tests {
         assert_eq!(
             InfisicalClient::new(settings(&server))
                 .unwrap()
-                .create_github_secret_sync(&project_id, github_sync_creation(), true)
+                .create_github_secret_sync(&project_id, github_sync_creation())
                 .await
                 .unwrap_err(),
             ResourceError::InvalidAppAutomationResponse
@@ -3920,7 +3842,6 @@ mod tests {
                     None,
                 )
                 .unwrap(),
-                true,
             )
             .await
             .unwrap();
@@ -3977,7 +3898,6 @@ mod tests {
                         &ProjectId::new(PROJECT_ID).unwrap(),
                         SYNC_ID,
                         change,
-                        true,
                     )
                     .await
                     .unwrap_err(),
@@ -4025,15 +3945,15 @@ mod tests {
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let project_id = ProjectId::new(PROJECT_ID).unwrap();
         client
-            .run_github_secret_sync(&project_id, SYNC_ID, true)
+            .run_github_secret_sync(&project_id, SYNC_ID)
             .await
             .unwrap();
         client
-            .remove_github_secret_sync_secrets(&project_id, SYNC_ID, true)
+            .remove_github_secret_sync_secrets(&project_id, SYNC_ID)
             .await
             .unwrap();
         client
-            .delete_github_secret_sync(&project_id, SYNC_ID, true, true, true)
+            .delete_github_secret_sync(&project_id, SYNC_ID, true)
             .await
             .unwrap();
 
@@ -4044,87 +3964,6 @@ mod tests {
         }) {
             assert!(request.body.is_empty(), "action unexpectedly sent a body");
         }
-    }
-
-    #[tokio::test]
-    async fn destructive_github_automation_actions_fail_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = ProjectId::new(PROJECT_ID).unwrap();
-        assert_eq!(
-            client
-                .rotate_github_app_connection_credentials(CONNECTION_ID, false)
-                .await
-                .unwrap_err(),
-            ResourceError::AppConnectionCredentialRotationNotConfirmed
-        );
-        assert_eq!(
-            client
-                .update_github_app_connection(
-                    CONNECTION_ID,
-                    GitHubAppConnectionChange::new(
-                        None,
-                        AutomationDescriptionChange::Keep,
-                        Some(
-                            GitHubAppConnectionCredentials::personal_access_token(
-                                SecretValue::new("replacement-pat"),
-                                GitHubInstance::Cloud { host: None },
-                            )
-                            .unwrap(),
-                        ),
-                        None,
-                    )
-                    .unwrap(),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::AppConnectionCredentialReplacementNotConfirmed
-        );
-        assert_eq!(
-            client
-                .create_github_secret_sync(&project_id, github_sync_creation(), false)
-                .await
-                .unwrap_err(),
-            ResourceError::SecretSyncInitialOverwriteNotConfirmed
-        );
-        assert_eq!(
-            client
-                .delete_github_secret_sync(&project_id, SYNC_ID, true, true, false)
-                .await
-                .unwrap_err(),
-            ResourceError::SecretSyncRemoteRemovalNotConfirmed
-        );
-        assert_eq!(
-            client
-                .run_github_secret_sync(&project_id, SYNC_ID, false)
-                .await
-                .unwrap_err(),
-            ResourceError::SecretSyncRunNotConfirmed
-        );
-        assert_eq!(
-            client
-                .update_github_secret_sync(
-                    &project_id,
-                    SYNC_ID,
-                    GitHubSecretSyncChange::new(
-                        None,
-                        AutomationDescriptionChange::Keep,
-                        None,
-                        None,
-                        None,
-                        Some(false),
-                        None,
-                        None,
-                    )
-                    .unwrap(),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::SecretSyncUpdateNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     #[test]
@@ -4226,8 +4065,6 @@ mod tests {
                 "unexpected path validation for {value:?}"
             );
         }
-        let oversized_path = format!("/{}", "a".repeat(super::MAX_SECRET_PATH_BYTES));
-        assert!(super::validate_secret_path(&oversized_path).is_err());
 
         let created_at = "2026-07-20T12:00:00.000Z";
         let updated_at = "2026-07-20T12:00:01.000Z";

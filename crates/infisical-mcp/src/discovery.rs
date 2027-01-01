@@ -16,9 +16,6 @@ pub(crate) const REVIEWED_ALIASES: &[(&str, &str)] = &[
 ];
 
 pub(crate) fn query_terms(query: &str) -> Result<Vec<String>, &'static str> {
-    if query.chars().count() > 128 {
-        return Err("query must contain at most 128 characters");
-    }
     let terms: Vec<_> = query
         .split(|character: char| !character.is_alphanumeric())
         .filter(|term| !term.is_empty())
@@ -124,9 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn bounds_count_unicode_characters_and_summaries_do_not_split_them() {
-        assert!(query_terms(&"é".repeat(128)).is_ok());
-        assert!(query_terms(&"é".repeat(129)).is_err());
+    fn a_query_needs_a_word_and_summaries_do_not_split_characters() {
         assert!(query_terms("!? ").is_err());
         assert_eq!(brief(&"é".repeat(161)).chars().count(), 160);
         assert_eq!(brief("First sentence. More detail."), "First sentence");

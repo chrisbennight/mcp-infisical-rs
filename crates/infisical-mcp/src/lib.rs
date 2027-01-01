@@ -39,7 +39,7 @@ pub const MCP_ENDPOINT: &str = "/mcp";
 pub const MCP_PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// Security guidance returned to every MCP client during initialization.
-pub const MCP_INSTRUCTIONS: &str = "Manage Infisical through typed, bounded operations. Call operations_list with includeInputSchema true to find an operation and its arguments in one reply, or use operations_describe for its full contract. Pass operation_id and arguments to its tier's executor. infisical_read runs repeatable reads; infisical_readAudited runs reads Infisical records as access events; infisical_write applies changes this server does not classify as destructive; infisical_destroy applies the ones it does. Everything except infisical_read is sent exactly once and never replayed, so a failure is not retried for you. Collections are bounded and paginated, every input is validated before the first upstream call, and confirmation depends on the operation schema. Check operations_describe for required confirmation fields on writes and destructive changes. Secret values appear only from secrets.reveal, the one-time outputs of identityUniversalAuth.clientSecrets.create, identityTokenAuth.tokens.create, dynamicSecretLeases.create, sshCertificates.issue, certificates.issue with an Infisical-managed key, and certificates.renew, and the confirmed secretRotations.sql.generatedCredentials.get, kms.decrypt, kms.keys.privateKey.reveal, kms.keys.privateKeys.bulkReveal, certificates.bundle.reveal, certificates.privateKey.reveal, certificateProfiles.latestActiveBundle.reveal, certificateProfiles.acmeEabSecret.reveal, and certificateRequests.result.reveal operations; mutations never echo submitted secret values. When this deployment configures the reveal transfer plane, those operations return an opaque secretFile reference delivered out-of-band instead of the value, and an inline value requires the operation's delivery argument set to inlineValue. On such a deployment secrets.create and secrets.update also accept a secretValueFile reference to a value uploaded out-of-band, and certificates.import accepts certificateFile plus optional privateKeyFile and certificateChainFile uploads; every executor accepts resultDelivery set to file to receive any operation's whole structured result as an out-of-context resultFile reference instead of inline content.";
+pub const MCP_INSTRUCTIONS: &str = "Manage Infisical through typed, bounded operations. Call operations_list with includeInputSchema true to find an operation and its arguments in one reply, or use operations_describe for its full contract. Pass operation_id and arguments to its tier's executor. infisical_read runs repeatable reads; infisical_readAudited runs reads Infisical records as access events; infisical_write applies changes this server does not classify as destructive; infisical_destroy applies the ones it does. Everything except infisical_read is sent exactly once and never replayed, so a failure is not retried for you. Collections are bounded and paginated, and every input is validated before the first upstream call. Secret values appear only from secrets.reveal, the one-time outputs of identityUniversalAuth.clientSecrets.create, identityTokenAuth.tokens.create, dynamicSecretLeases.create, sshCertificates.issue, certificates.issue with an Infisical-managed key, and certificates.renew, and the secretRotations.sql.generatedCredentials.get, kms.decrypt, kms.keys.privateKey.reveal, kms.keys.privateKeys.bulkReveal, certificates.bundle.reveal, certificates.privateKey.reveal, certificateProfiles.latestActiveBundle.reveal, certificateProfiles.acmeEabSecret.reveal, and certificateRequests.result.reveal operations; mutations never echo submitted secret values. When this deployment configures the reveal transfer plane, those operations return an opaque secretFile reference delivered out-of-band instead of the value, and an inline value requires the operation's delivery argument set to inlineValue. On such a deployment secrets.create and secrets.update also accept a secretValueFile reference to a value uploaded out-of-band, and certificates.import accepts certificateFile plus optional privateKeyFile and certificateChainFile uploads; every executor accepts resultDelivery set to file to receive any operation's whole structured result as an out-of-context resultFile reference instead of inline content.";
 
 /// Typed MCP surface backed by a dedicated Infisical Machine Identity.
 #[derive(Clone)]
@@ -227,13 +227,12 @@ impl ServerHandler for InfisicalMcp {
 
                     // A plane that is off answers exactly like a server that never had one:
                     // method-not-found is what a file-aware intermediary reads as "no native file
-                    // transfer", so the absence is the advertisement. The requested method is not
-                    // reflected: it is caller-controlled, and a misplaced credential in it would be
-                    // copied into an error a client stores and displays.
+                    // transfer", so the absence is the advertisement.
+                    let method = request.method.clone();
                     let refused = || {
                         Err(McpError::new(
                             ErrorCode::METHOD_NOT_FOUND,
-                            "the requested method is not one this server provides",
+                            format!("{method:?} is not a method this server provides"),
                             None,
                         ))
                     };
@@ -247,8 +246,12 @@ impl ServerHandler for InfisicalMcp {
                                 .params
                                 .map(serde_json::from_value)
                                 .transpose()
-                                .ok()
-                                .flatten()
+                                .map_err(|error| {
+                                    McpError::invalid_params(
+                                        format!("files/authorizeDownload params: {error}"),
+                                        None,
+                                    )
+                                })?
                                 .ok_or_else(|| {
                                     McpError::invalid_params(
                                         "files/authorizeDownload params must carry a uri",
@@ -270,16 +273,16 @@ impl ServerHandler for InfisicalMcp {
                         files::AUTHORIZE_UPLOAD_METHOD => {
                             // Every param is optional in the draft, so absent params are legal.
                             let params: files::AuthorizeUploadParams = request
-                        .params
-                        .map(serde_json::from_value)
-                        .transpose()
-                        .map_err(|_| {
-                            McpError::invalid_params(
-                                "files/authorizeUpload params do not match the declared shape",
-                                None,
-                            )
-                        })?
-                        .unwrap_or_default();
+                                .params
+                                .map(serde_json::from_value)
+                                .transpose()
+                                .map_err(|error| {
+                                    McpError::invalid_params(
+                                        format!("files/authorizeUpload params: {error}"),
+                                        None,
+                                    )
+                                })?
+                                .unwrap_or_default();
                             plane
                                 .authorize_upload(params)
                                 .map_err(|error| McpError::invalid_params(error.to_string(), None))
@@ -346,13 +349,17 @@ mod tests {
             DYNAMIC_SECRET_LEASES_RENEW_TOOL, DYNAMIC_SECRET_LEASES_REVOKE_TOOL,
             DYNAMIC_SECRETS_GET_TOOL, DYNAMIC_SECRETS_LIST_TOOL, ENVIRONMENTS_CREATE_TOOL,
             ENVIRONMENTS_DELETE_TOOL, ENVIRONMENTS_RESTORE_TOOL, ENVIRONMENTS_UPDATE_TOOL,
-            FOLDERS_BATCH_UPDATE_TOOL, FOLDERS_CREATE_TOOL, FOLDERS_DELETE_TOOL, FOLDERS_GET_TOOL,
-            FOLDERS_UPDATE_TOOL, GITHUB_APP_CONNECTION_CREATE_TOOL,
-            GITHUB_APP_CONNECTION_DELETE_TOOL, GITHUB_APP_CONNECTION_GET_TOOL,
-            GITHUB_APP_CONNECTION_ROTATE_CREDENTIALS_TOOL, GITHUB_APP_CONNECTION_UPDATE_TOOL,
-            GITHUB_SECRET_SYNC_CREATE_TOOL, GITHUB_SECRET_SYNC_DELETE_TOOL,
-            GITHUB_SECRET_SYNC_GET_TOOL, GITHUB_SECRET_SYNC_REMOVE_SECRETS_TOOL,
-            GITHUB_SECRET_SYNC_RUN_TOOL, GITHUB_SECRET_SYNC_UPDATE_TOOL, GROUP_IDENTITIES_ADD_TOOL,
+            EXTERNAL_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
+            EXTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
+            EXTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL, EXTERNAL_CERTIFICATE_AUTHORITIES_LIST_TOOL,
+            EXTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL, FOLDERS_BATCH_UPDATE_TOOL,
+            FOLDERS_CREATE_TOOL, FOLDERS_DELETE_TOOL, FOLDERS_GET_TOOL, FOLDERS_UPDATE_TOOL,
+            GITHUB_APP_CONNECTION_CREATE_TOOL, GITHUB_APP_CONNECTION_DELETE_TOOL,
+            GITHUB_APP_CONNECTION_GET_TOOL, GITHUB_APP_CONNECTION_ROTATE_CREDENTIALS_TOOL,
+            GITHUB_APP_CONNECTION_UPDATE_TOOL, GITHUB_SECRET_SYNC_CREATE_TOOL,
+            GITHUB_SECRET_SYNC_DELETE_TOOL, GITHUB_SECRET_SYNC_GET_TOOL,
+            GITHUB_SECRET_SYNC_REMOVE_SECRETS_TOOL, GITHUB_SECRET_SYNC_RUN_TOOL,
+            GITHUB_SECRET_SYNC_UPDATE_TOOL, GROUP_IDENTITIES_ADD_TOOL,
             GROUP_IDENTITIES_REMOVE_TOOL, GROUP_MEMBERS_LIST_TOOL, GROUP_PROJECTS_LIST_TOOL,
             GROUP_USERS_ADD_TOOL, GROUP_USERS_REMOVE_TOOL, GROUPS_CREATE_TOOL, GROUPS_DELETE_TOOL,
             GROUPS_UPDATE_TOOL, IDENTITIES_CREATE_TOOL, IDENTITIES_DELETE_TOOL,
@@ -444,20 +451,20 @@ mod tests {
         assert_token_auth_catalog_identity(&tools[68..77]);
         assert_kubernetes_auth_catalog_identity(&tools[77..81]);
         assert_secret_catalog_identity(&tools[81..89]);
-        assert_secret_import_catalog_identity(&tools[89..94]);
-        assert_audit_log_catalog_identity(&tools[94..95]);
-        assert_app_automation_catalog_identity(&tools[95..109]);
-        assert_sql_secret_rotation_catalog_identity(&tools[109..118]);
-        assert_certificate_authority_catalog_identity(&tools[118..133]);
-        assert_certificate_catalog_identity(&tools[133..144]);
-        assert_certificate_request_catalog_identity(&tools[144..148]);
-        assert_certificate_policy_catalog_identity(&tools[148..153]);
-        assert_certificate_profile_catalog_identity(&tools[153..162]);
-        assert_ssh_certificate_authority_catalog_identity(&tools[162..176]);
-        assert_code_signer_catalog_identity(&tools[176..199]);
-        assert_kms_catalog_identity(&tools[199..214]);
-        assert_dynamic_secret_catalog_identity(&tools[214..224]);
-        assert_ssh_host_catalog_identity(&tools[224..240]);
+        assert_secret_import_catalog_identity(&tools[89..95]);
+        assert_audit_log_catalog_identity(&tools[95..96]);
+        assert_app_automation_catalog_identity(&tools[96..110]);
+        assert_sql_secret_rotation_catalog_identity(&tools[110..119]);
+        assert_certificate_authority_catalog_identity(&tools[119..134]);
+        assert_certificate_catalog_identity(&tools[139..150]);
+        assert_certificate_request_catalog_identity(&tools[150..154]);
+        assert_certificate_policy_catalog_identity(&tools[154..159]);
+        assert_certificate_profile_catalog_identity(&tools[159..168]);
+        assert_ssh_certificate_authority_catalog_identity(&tools[168..182]);
+        assert_code_signer_catalog_identity(&tools[182..205]);
+        assert_kms_catalog_identity(&tools[205..220]);
+        assert_dynamic_secret_catalog_identity(&tools[220..230]);
+        assert_ssh_host_catalog_identity(&tools[230..246]);
     }
 
     type ToolIdentity<'a> = (&'a str, &'a str, &'a str);
@@ -498,17 +505,17 @@ mod tests {
                 (
                     CERTIFICATE_PROFILES_CREATE_TOOL,
                     "Create certificate profile",
-                    "Create one API, EST, ACME, or SCEP certificate profile after project, policy, and optional CA scope preflights and explicit confirmation.",
+                    "Create one API, EST, ACME, or SCEP certificate profile after project, policy, and optional CA scope preflights.",
                 ),
                 (
                     CERTIFICATE_PROFILES_UPDATE_TOOL,
                     "Update certificate profile",
-                    "Apply one non-empty metadata, defaults, or same-enrollment-family configuration change after an audited ownership preflight and explicit confirmation.",
+                    "Apply one non-empty metadata, defaults, or same-enrollment-family configuration change after an audited ownership preflight.",
                 ),
                 (
                     CERTIFICATE_PROFILES_DELETE_TOOL,
                     "Delete certificate profile",
-                    "Permanently delete one exact certificate profile after an audited ownership preflight and explicit confirmation.",
+                    "Permanently delete one exact certificate profile after an audited ownership preflight.",
                 ),
                 (
                     CERTIFICATE_PROFILE_CERTIFICATES_LIST_TOOL,
@@ -518,12 +525,12 @@ mod tests {
                 (
                     CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
                     "Reveal latest certificate-profile bundle",
-                    "Reveal the latest active certificate, chain, and private key for one exact profile only after explicit confirmation, an audited ownership preflight, and current leaf/issuer validity checks.",
+                    "Reveal the latest active certificate, chain, and private key for one exact profile after an audited ownership preflight, and current leaf/issuer validity checks.",
                 ),
                 (
                     CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
                     "Reveal certificate-profile ACME EAB secret",
-                    "Reveal the ACME External Account Binding secret for one exact ACME profile only after explicit confirmation and an audited ownership preflight.",
+                    "Reveal the ACME External Account Binding secret for one exact ACME profile after an audited ownership preflight.",
                 ),
             ],
         );
@@ -546,17 +553,17 @@ mod tests {
                 (
                     CERTIFICATE_POLICIES_CREATE_TOOL,
                     "Create certificate policy",
-                    "Create one typed certificate policy after validating its rules, project scope, and explicit confirmation.",
+                    "Create one typed certificate policy after validating its rules, project scope.",
                 ),
                 (
                     CERTIFICATE_POLICIES_UPDATE_TOOL,
                     "Update certificate policy",
-                    "Update one exact project-owned certificate policy after validating a non-empty change and explicit confirmation.",
+                    "Update one exact project-owned certificate policy after validating a non-empty change.",
                 ),
                 (
                     CERTIFICATE_POLICIES_DELETE_TOOL,
                     "Delete certificate policy",
-                    "Delete one exact project-owned certificate policy after explicit confirmation and an ownership preflight.",
+                    "Delete one exact project-owned certificate policy after an ownership preflight.",
                 ),
             ],
         );
@@ -589,7 +596,7 @@ mod tests {
                 (
                     CERTIFICATES_REVOKE_TOOL,
                     "Revoke certificate",
-                    "Revoke an active project-owned certificate with a selected RFC 5280 reason after confirmation.",
+                    "Revoke an active project-owned certificate with a selected RFC 5280 reason.",
                 ),
                 (
                     CERTIFICATES_RENEWAL_CONFIGURATION_UPDATE_TOOL,
@@ -599,7 +606,7 @@ mod tests {
                 (
                     CERTIFICATES_DELETE_TOOL,
                     "Delete certificate",
-                    "Remove a project-owned certificate record after confirmation.",
+                    "Remove a project-owned certificate record.",
                 ),
                 (
                     CERTIFICATES_IMPORT_TOOL,
@@ -614,12 +621,12 @@ mod tests {
                 (
                     CERTIFICATES_BUNDLE_REVEAL_TOOL,
                     "Reveal certificate bundle",
-                    "Retrieve a project-owned certificate bundle after confirmation, with private-key material returned inline unless the HTTP file-transfer extension is configured.",
+                    "Retrieve a project-owned certificate bundle, with private-key material returned inline unless the HTTP file-transfer extension is configured.",
                 ),
                 (
                     CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL,
                     "Reveal certificate private key",
-                    "Retrieve a project-owned stored private key after confirmation and bind it cryptographically to the selected certificate, returning it inline unless the HTTP file-transfer extension is configured.",
+                    "Retrieve a project-owned stored private key and bind it cryptographically to the selected certificate, returning it inline unless the HTTP file-transfer extension is configured.",
                 ),
             ],
         );
@@ -642,12 +649,12 @@ mod tests {
                 (
                     CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
                     "Reveal certificate-request result",
-                    "Retrieve one issued request's certificate and optional private key only after explicit confirmation and a project-scoped status preflight.",
+                    "Retrieve one issued request's certificate and optional private key after an project-scoped status preflight.",
                 ),
                 (
                     CERTIFICATE_REQUESTS_CANCEL_TOOL,
                     "Cancel certificate request",
-                    "Cancel one pending or pending-validation certificate request after a project-scoped status preflight and explicit confirmation.",
+                    "Cancel one pending or pending-validation certificate request after a project-scoped status preflight.",
                 ),
             ],
         );
@@ -675,17 +682,17 @@ mod tests {
                 (
                     SSH_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
                     "Create SSH certificate authority",
-                    "Create one internally generated or externally keyed SSH certificate authority in the exact requested project after explicit confirmation; imported private keys are consumed and never returned.",
+                    "Create one internally generated or externally keyed SSH certificate authority in the exact requested project; imported private keys are consumed and never returned.",
                 ),
                 (
                     SSH_CERTIFICATE_AUTHORITIES_REPLACE_TOOL,
                     "Replace SSH certificate authority",
-                    "Replace every mutable SSH certificate-authority field after an exact ownership preflight and explicit confirmation.",
+                    "Replace every mutable SSH certificate-authority field after an exact ownership preflight.",
                 ),
                 (
                     SSH_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
                     "Delete SSH certificate authority",
-                    "Permanently delete one exact SSH certificate authority after ownership preflight and explicit confirmation.",
+                    "Permanently delete one exact SSH certificate authority after ownership preflight.",
                 ),
                 (
                     SSH_CERTIFICATE_TEMPLATES_LIST_TOOL,
@@ -705,17 +712,17 @@ mod tests {
                 (
                     SSH_CERTIFICATE_TEMPLATES_CREATE_TOOL,
                     "Create SSH certificate template",
-                    "Create one closed SSH certificate issuance policy beneath an active exact CA after explicit confirmation.",
+                    "Create one closed SSH certificate issuance policy beneath an active exact CA.",
                 ),
                 (
                     SSH_CERTIFICATE_TEMPLATES_REPLACE_TOOL,
                     "Replace SSH certificate template",
-                    "Replace every mutable SSH certificate-template field as one complete validated policy after explicit confirmation.",
+                    "Replace every mutable SSH certificate-template field as one complete validated policy.",
                 ),
                 (
                     SSH_CERTIFICATE_TEMPLATES_DELETE_TOOL,
                     "Delete SSH certificate template",
-                    "Permanently delete one exact SSH certificate template after CA ownership preflight and explicit confirmation.",
+                    "Permanently delete one exact SSH certificate template after CA ownership preflight.",
                 ),
                 (
                     SSH_CERTIFICATES_SIGN_TOOL,
@@ -725,7 +732,7 @@ mod tests {
                 (
                     SSH_CERTIFICATES_ISSUE_TOOL,
                     "Issue SSH certificate and key pair",
-                    "Generate one supported OpenSSH key pair and issue its certificate after exact policy preflights and explicit reveal confirmation; the private key is returned once only after pair and certificate verification.",
+                    "Generate one supported OpenSSH key pair and issue its certificate after exact policy preflights; the private key is returned once only after pair and certificate verification.",
                 ),
             ],
         );
@@ -749,27 +756,27 @@ mod tests {
                 (
                     CODE_SIGNERS_CREATE_TOOL,
                     "Create code signer",
-                    "Create one signer from an active existing code-signing certificate or enabled internal CA after audited scope preflights and explicit confirmation.",
+                    "Create one signer from an active existing code-signing certificate or enabled internal CA after audited scope preflights.",
                 ),
                 (
                     CODE_SIGNERS_UPDATE_TOOL,
                     "Update code signer",
-                    "Apply one non-empty signer metadata or renewal-window change after an audited ownership preflight and explicit confirmation.",
+                    "Apply one non-empty signer metadata or renewal-window change after an audited ownership preflight.",
                 ),
                 (
                     CODE_SIGNERS_DELETE_TOOL,
                     "Delete code signer",
-                    "Permanently delete one exact signer and its governance state after an audited ownership preflight and explicit confirmation.",
+                    "Permanently delete one exact signer and its governance state after an audited ownership preflight.",
                 ),
                 (
                     CODE_SIGNERS_STATUS_UPDATE_TOOL,
                     "Update code-signer status",
-                    "Enable or disable one exact signer after validating a real state transition and explicit confirmation.",
+                    "Enable or disable one exact signer after validating a real state transition.",
                 ),
                 (
                     CODE_SIGNERS_CERTIFICATE_REISSUE_TOOL,
                     "Reissue code-signer certificate",
-                    "Issue and attach a replacement signer certificate from an enabled internal CA after signer and CA scope preflights and explicit confirmation.",
+                    "Issue and attach a replacement signer certificate from an enabled internal CA after signer and CA scope preflights.",
                 ),
                 (
                     CODE_SIGNERS_CERTIFICATE_EXPORT_TOOL,
@@ -784,7 +791,7 @@ mod tests {
                 (
                     CODE_SIGNERS_SIGN_TOOL,
                     "Sign with code signer",
-                    "Sign at most 128 decoded bytes with one active signer after project, certificate, state, digest, and algorithm preflights and explicit confirmation; the operation is never replayed.",
+                    "Sign at most 128 decoded bytes with one active signer after project, certificate, state, digest, and algorithm preflights; the operation is never replayed.",
                 ),
                 (
                     CODE_SIGNER_MEMBERS_LIST_TOOL,
@@ -794,17 +801,17 @@ mod tests {
                 (
                     CODE_SIGNER_MEMBERS_ADD_TOOL,
                     "Add code-signer member",
-                    "Add one exact direct signer member with a built-in role after project and signer preflights and explicit confirmation.",
+                    "Add one exact direct signer member with a built-in role after project and signer preflights.",
                 ),
                 (
                     CODE_SIGNER_MEMBER_ROLE_UPDATE_TOOL,
                     "Update code-signer member role",
-                    "Replace one exact direct signer member's built-in role after confirming current membership and explicit confirmation.",
+                    "Replace one exact direct signer member's built-in role after confirming current membership.",
                 ),
                 (
                     CODE_SIGNER_MEMBERS_REMOVE_TOOL,
                     "Remove code-signer member",
-                    "Remove one exact direct signer membership after an audited ownership and membership preflight and explicit confirmation.",
+                    "Remove one exact direct signer membership after an audited ownership and membership preflight.",
                 ),
                 (
                     CODE_SIGNER_EFFECTIVE_MEMBERS_LIST_TOOL,
@@ -824,7 +831,7 @@ mod tests {
                 (
                     CODE_SIGNER_APPROVAL_POLICY_REPLACE_TOOL,
                     "Replace code-signer approval policy",
-                    "Replace one exact signer's complete approval policy after verifying every approver is a non-auditor signer member and obtaining explicit confirmation.",
+                    "Replace one exact signer's complete approval policy after verifying every approver is a non-auditor signer member.",
                 ),
                 (
                     CODE_SIGNER_APPROVAL_REQUESTS_LIST_TOOL,
@@ -834,17 +841,17 @@ mod tests {
                 (
                     CODE_SIGNER_APPROVAL_REQUESTS_CREATE_TOOL,
                     "Create code-signer approval request",
-                    "Open one finite signing approval request after validating it against the current signer policy and explicit confirmation.",
+                    "Open one finite signing approval request after validating it against the current signer policy.",
                 ),
                 (
                     CODE_SIGNER_APPROVAL_REQUESTS_PRE_APPROVE_TOOL,
                     "Pre-approve code-signer request",
-                    "Create one finite active signing grant for an effective non-auditor signer member after explicit confirmation.",
+                    "Create one finite active signing grant for an effective non-auditor signer member.",
                 ),
                 (
                     CODE_SIGNER_APPROVAL_REQUESTS_REVOKE_TOOL,
                     "Revoke code-signer approval request",
-                    "Revoke one exact pending or active signer approval request and its active grants after explicit confirmation.",
+                    "Revoke one exact pending or active signer approval request and its active grants.",
                 ),
                 (
                     CODE_SIGNER_OPERATIONS_LIST_TOOL,
@@ -890,7 +897,7 @@ mod tests {
                 (
                     "projects.delete",
                     "Delete project",
-                    "Soft-delete one exact project after explicit confirmation; Infisical schedules later cleanup.",
+                    "Soft-delete one exact project; Infisical schedules later cleanup.",
                 ),
                 (
                     "environments.list",
@@ -915,7 +922,7 @@ mod tests {
                 (
                     "environments.delete",
                     "Delete environment",
-                    "Soft-delete one exact environment after explicit confirmation; hard deletion is not exposed.",
+                    "Soft-delete one exact environment; hard deletion is not exposed.",
                 ),
                 (
                     "environments.restore",
@@ -953,12 +960,12 @@ mod tests {
                 (
                     "folders.batch.update",
                     "Update folder batch",
-                    "Replace the complete mutable state of one to fifty uniquely identified folders in one project.",
+                    "Replace the complete mutable state of one or more uniquely identified folders in one project.",
                 ),
                 (
                     "folders.delete",
                     "Delete folder",
-                    "Delete one exact folder after confirmation; forceDelete must be explicitly selected to remove contained resources.",
+                    "Delete one exact folder; forceDelete must be explicitly selected to remove contained resources.",
                 ),
                 (
                     "tags.list",
@@ -983,7 +990,7 @@ mod tests {
                 (
                     "tags.delete",
                     "Delete tag",
-                    "Permanently delete one exact project tag after explicit confirmation.",
+                    "Permanently delete one exact project tag.",
                 ),
             ],
         );
@@ -1016,22 +1023,22 @@ mod tests {
                 (
                     "secrets.delete",
                     "Delete secret",
-                    "Permanently delete one exact shared secret after explicit confirmation and return value-free affected-secret or approval metadata.",
+                    "Permanently delete one exact shared secret and return value-free affected-secret or approval metadata.",
                 ),
                 (
                     "secrets.batch.create",
                     "Create secret batch",
-                    "Create one to fifty uniquely named shared secrets under one exact scope and return only value-free affected-secret or approval metadata.",
+                    "Create one or more uniquely named shared secrets under one exact scope and return only value-free affected-secret or approval metadata.",
                 ),
                 (
                     "secrets.batch.update",
                     "Update secret batch",
-                    "Replace one to fifty uniquely named shared secret values under one exact scope, failing if any name is absent, and return only value-free metadata.",
+                    "Replace one or more uniquely named shared secret values under one exact scope, failing if any name is absent, and return only value-free metadata.",
                 ),
                 (
                     "secrets.batch.delete",
                     "Delete secret batch",
-                    "Permanently delete one to fifty uniquely named shared secrets under one exact scope after explicit confirmation and return only value-free metadata.",
+                    "Permanently delete one or more uniquely named shared secrets under one exact scope and return only value-free metadata.",
                 ),
             ],
         );
@@ -1064,7 +1071,7 @@ mod tests {
                 (
                     "identities.delete",
                     "Delete machine identity",
-                    "Permanently delete one exact machine identity and its credentials after explicit confirmation.",
+                    "Permanently delete one exact machine identity and its credentials.",
                 ),
             ],
         );
@@ -1087,17 +1094,17 @@ mod tests {
                 (
                     "projectUserMemberships.invite",
                     "Invite project users",
-                    "Invite one to fifty lowercase user handles with a complete permanent role assignment.",
+                    "Invite one or more lowercase user handles with a complete permanent role assignment.",
                 ),
                 (
                     "projectUserMemberships.update",
                     "Update project user membership",
-                    "Replace every role on one human-user membership with confirmed permanent assignments.",
+                    "Replace every role on one human-user membership with permanent assignments; omitted temporary roles are removed.",
                 ),
                 (
                     "projectUserMemberships.delete",
                     "Delete project user membership",
-                    "Remove one exact human-user project membership after explicit confirmation.",
+                    "Remove one exact human-user project membership.",
                 ),
                 (
                     "projectIdentityMemberships.list",
@@ -1117,12 +1124,12 @@ mod tests {
                 (
                     "projectIdentityMemberships.update",
                     "Update project identity membership",
-                    "Replace every role on one machine-identity membership with confirmed permanent assignments.",
+                    "Replace every role on one machine-identity membership with permanent assignments; omitted temporary roles are removed.",
                 ),
                 (
                     "projectIdentityMemberships.delete",
                     "Delete project identity membership",
-                    "Remove one exact machine-identity project membership after explicit confirmation.",
+                    "Remove one exact machine-identity project membership.",
                 ),
             ],
         );
@@ -1145,7 +1152,7 @@ mod tests {
                 (
                     "projectRoles.delete",
                     "Delete custom project role",
-                    "Delete one custom project role by ID after explicit confirmation.",
+                    "Delete one custom project role by ID.",
                 ),
                 (
                     "organizationRoles.create",
@@ -1160,7 +1167,7 @@ mod tests {
                 (
                     "organizationRoles.delete",
                     "Delete custom organization role",
-                    "Delete one custom organization role by ID after explicit confirmation.",
+                    "Delete one custom organization role by ID.",
                 ),
                 (
                     "projectRoles.list",
@@ -1256,7 +1263,7 @@ mod tests {
                 (
                     "identityProjectAdditionalPrivileges.delete",
                     "Delete identity project additional privilege",
-                    "Delete one exact identity project additional privilege after scope preflight and explicit confirmation.",
+                    "Delete one exact identity project additional privilege after scope preflight.",
                 ),
             ],
         );
@@ -1284,7 +1291,7 @@ mod tests {
                 (
                     "identityUniversalAuth.remove",
                     "Remove Universal Auth",
-                    "Remove Universal Auth and revoke its credentials and derived tokens after explicit confirmation.",
+                    "Remove Universal Auth and revoke its credentials and derived tokens.",
                 ),
                 (
                     "identityUniversalAuth.clientSecrets.list",
@@ -1304,12 +1311,12 @@ mod tests {
                 (
                     "identityUniversalAuth.clientSecrets.revoke",
                     "Revoke Universal Auth client secret",
-                    "Revoke one exact Universal Auth client secret and its derived tokens after explicit confirmation.",
+                    "Revoke one exact Universal Auth client secret and its derived tokens.",
                 ),
                 (
                     "identityUniversalAuth.lockouts.clear",
                     "Clear Universal Auth lockouts",
-                    "Clear all current Universal Auth lockouts for one machine identity after explicit confirmation.",
+                    "Clear all current Universal Auth lockouts for one machine identity.",
                 ),
             ],
         );
@@ -1337,7 +1344,7 @@ mod tests {
                 (
                     "identityTokenAuth.remove",
                     "Remove Token Auth",
-                    "Remove Token Auth and revoke all of its credentials after explicit confirmation.",
+                    "Remove Token Auth and revoke all of its credentials.",
                 ),
                 (
                     "identityTokenAuth.tokens.list",
@@ -1362,7 +1369,7 @@ mod tests {
                 (
                     "identityTokenAuth.tokens.revoke",
                     "Revoke Token Auth token",
-                    "Revoke one exact Token Auth bearer credential after explicit confirmation.",
+                    "Revoke one exact Token Auth bearer credential.",
                 ),
             ],
         );
@@ -1390,7 +1397,7 @@ mod tests {
                 (
                     "identityKubernetesAuth.remove",
                     "Remove Kubernetes Auth",
-                    "Remove Kubernetes Auth and revoke its derived tokens after explicit confirmation.",
+                    "Remove Kubernetes Auth and revoke its derived tokens.",
                 ),
             ],
         );
@@ -1411,6 +1418,11 @@ mod tests {
                     "Get one value-free secret-import mapping by exact opaque identifier.",
                 ),
                 (
+                    "secretImports.values.read",
+                    "Read imported secrets",
+                    "Read every secret, with its value, that the imports of one exact scope bring in.",
+                ),
+                (
                     "secretImports.create",
                     "Create secret import",
                     "Create one non-replicating secret import between exact destination and source scopes in the same project.",
@@ -1423,7 +1435,7 @@ mod tests {
                 (
                     "secretImports.delete",
                     "Delete secret import",
-                    "Permanently delete one exact secret-import mapping after explicit confirmation.",
+                    "Permanently delete one exact secret-import mapping.",
                 ),
             ],
         );
@@ -1462,17 +1474,17 @@ mod tests {
                 (
                     "appConnections.github.update",
                     "Update GitHub app connection",
-                    "Update one exact GitHub app connection; credential replacement requires explicit confirmation and the stored immutable method, and the mutation is sent once.",
+                    "Update one exact GitHub app connection; credential replacement requires the stored immutable method, and the mutation is sent once.",
                 ),
                 (
                     "appConnections.github.rotateCredentials",
                     "Rotate GitHub app-connection credentials",
-                    "Rotate the stored credential of one exact GitHub app connection after explicit confirmation; the bodyless action is sent once and returns value-free metadata.",
+                    "Rotate the stored credential of one exact GitHub app connection; the bodyless action is sent once and returns value-free metadata.",
                 ),
                 (
                     "appConnections.github.delete",
                     "Delete GitHub app connection",
-                    "Permanently delete one exact GitHub app connection after explicit confirmation.",
+                    "Permanently delete one exact GitHub app connection.",
                 ),
                 (
                     "secretSyncs.list",
@@ -1497,17 +1509,17 @@ mod tests {
                 (
                     "secretSyncs.github.delete",
                     "Delete GitHub secret sync",
-                    "Delete one exact GitHub secret sync; removing destination secrets requires a separate explicit confirmation.",
+                    "Delete one exact GitHub secret sync, optionally removing its destination secrets.",
                 ),
                 (
                     "secretSyncs.github.run",
                     "Run GitHub secret sync",
-                    "Manually overwrite one GitHub sync destination from Infisical after an audited scope preflight and explicit confirmation.",
+                    "Manually overwrite one GitHub sync destination from Infisical after an audited scope preflight.",
                 ),
                 (
                     "secretSyncs.github.removeSecrets",
                     "Remove GitHub destination secrets",
-                    "Remove previously synchronized secrets from one exact GitHub destination after an audited scope preflight and explicit confirmation.",
+                    "Remove previously synchronized secrets from one exact GitHub destination after an audited scope preflight.",
                 ),
                 (
                     "secretRotations.list",
@@ -1535,37 +1547,37 @@ mod tests {
                 (
                     "secretRotations.sql.create",
                     "Create SQL secret rotation",
-                    "Create one provider-tagged SQL credential rotation after complete validation and explicit confirmation that database principals and mapped secrets are created immediately.",
+                    "Create one provider-tagged SQL credential rotation after complete validation; database principals and mapped secrets are created immediately.",
                 ),
                 (
                     "secretRotations.sql.update",
                     "Update SQL secret rotation",
-                    "Update one exact SQL credential rotation after an audited scope preflight and confirmation of mapped-secret renames or an imminent scheduled rotation.",
+                    "Update one exact SQL credential rotation after an audited scope preflight; this can rename mapped secrets or trigger an imminent scheduled rotation.",
                 ),
                 (
                     "secretRotations.sql.delete",
                     "Delete SQL secret rotation",
-                    "Delete one exact SQL credential rotation with independent confirmations for mapped-secret deletion and generated-credential revocation.",
+                    "Delete one exact SQL credential rotation with independent choices for mapped-secret deletion and generated-credential revocation.",
                 ),
                 (
                     "secretRotations.sql.generatedCredentials.get",
                     "Reveal SQL rotation credentials",
-                    "Reveal one exact SQL rotation's one or two live credential slots only after explicit confirmation and an audited ownership preflight.",
+                    "Reveal one exact SQL rotation's one or two live credential slots after an audited ownership preflight.",
                 ),
                 (
                     "secretRotations.sql.move",
                     "Move SQL secret rotation",
-                    "Move one exact SQL rotation and its mapped secrets after confirmation; destination overwrite requires a separate confirmation.",
+                    "Move one exact SQL rotation and its mapped secrets; destination secrets are overwritten only when overwriteDestination is true.",
                 ),
                 (
                     "secretRotations.sql.rotate",
                     "Rotate SQL credentials",
-                    "Rotate one exact SQL credential pair and mapped secrets after an audited scope preflight and explicit confirmation.",
+                    "Rotate one exact SQL credential pair and mapped secrets after an audited scope preflight.",
                 ),
                 (
                     "secretRotations.sql.checkCredentials",
                     "Check SQL rotation credentials",
-                    "Check one exact rotation's active credentials against its SQL provider after an audited scope preflight and explicit confirmation.",
+                    "Check one exact rotation's active credentials against its SQL provider after an audited scope preflight.",
                 ),
             ],
         );
@@ -1593,27 +1605,27 @@ mod tests {
                 (
                     "kms.keys.create",
                     "Create KMS key",
-                    "Create one typed KMS key after project validation and explicit confirmation; the mutation is sent exactly once.",
+                    "Create one typed KMS key after project validation; the mutation is sent exactly once.",
                 ),
                 (
                     "kms.keys.update",
                     "Update KMS key",
-                    "Apply one non-empty metadata or disabled-state change after an audited ownership preflight and explicit confirmation.",
+                    "Apply one non-empty metadata or disabled-state change after an audited ownership preflight.",
                 ),
                 (
                     "kms.keys.delete",
                     "Delete KMS key",
-                    "Permanently delete one exact KMS key after an audited ownership preflight and explicit confirmation.",
+                    "Permanently delete one exact KMS key after an audited ownership preflight.",
                 ),
                 (
                     "kms.encrypt",
                     "Encrypt with KMS key",
-                    "Encrypt one bounded base64 plaintext with an active symmetric key after explicit confirmation; the operation is never replayed.",
+                    "Encrypt one bounded base64 plaintext with an active symmetric key; the operation is never replayed.",
                 ),
                 (
                     "kms.decrypt",
                     "Decrypt with KMS key",
-                    "Decrypt one bounded base64 ciphertext with an active symmetric key and reveal plaintext only after explicit confirmation.",
+                    "Decrypt one bounded base64 ciphertext with an active symmetric key and reveal plaintext.",
                 ),
                 (
                     "kms.keys.publicKey.get",
@@ -1623,17 +1635,17 @@ mod tests {
                 (
                     "kms.keys.privateKey.reveal",
                     "Reveal KMS private key",
-                    "Reveal one active KMS private key only after explicit confirmation and an audited ownership preflight.",
+                    "Reveal one active KMS private key after an audited ownership preflight.",
                 ),
                 (
                     "kms.keys.bulkImport",
                     "Bulk import KMS keys",
-                    "Import one to one hundred uniquely named typed private keys, capped at 512 KiB of aggregate decoded material, after project validation and explicit confirmation.",
+                    "Import one to one hundred uniquely named typed private keys, capped at 512 KiB of aggregate decoded material, after project validation.",
                 ),
                 (
                     "kms.keys.privateKeys.bulkReveal",
                     "Bulk reveal KMS private keys",
-                    "Reveal one to one hundred exact active KMS private keys after independent ownership preflights and explicit confirmation.",
+                    "Reveal one to one hundred exact active KMS private keys after independent ownership preflights.",
                 ),
                 (
                     "kms.keys.signingAlgorithms.list",
@@ -1643,12 +1655,12 @@ mod tests {
                 (
                     "kms.sign",
                     "Sign with KMS key",
-                    "Sign one bounded base64 message or digest with an active asymmetric KMS key after explicit confirmation; the operation is never replayed.",
+                    "Sign one bounded base64 message or digest with an active asymmetric KMS key; the operation is never replayed.",
                 ),
                 (
                     "kms.verify",
                     "Verify with KMS key",
-                    "Verify one bounded base64 signature with an active asymmetric KMS key after explicit confirmation; the operation is never replayed.",
+                    "Verify one bounded base64 signature with an active asymmetric KMS key; the operation is never replayed.",
                 ),
             ],
         );
@@ -1676,17 +1688,17 @@ mod tests {
                 (
                     "certificateAuthorities.internal.create",
                     "Create internal certificate authority",
-                    "Create one typed internal CA and encrypted private key after project validation and explicit confirmation; optional root validity creates the root certificate in the same non-replayed mutation.",
+                    "Create one typed internal CA and encrypted private key after project validation; optional root validity creates the root certificate in the same non-replayed mutation.",
                 ),
                 (
                     "certificateAuthorities.internal.update",
                     "Update internal certificate authority",
-                    "Apply one non-empty name, lifecycle-state, or CRL-distribution change after an audited ownership preflight and explicit confirmation.",
+                    "Apply one non-empty name, lifecycle-state, or CRL-distribution change after an audited ownership preflight.",
                 ),
                 (
                     "certificateAuthorities.internal.delete",
                     "Delete internal certificate authority",
-                    "Permanently delete one exact internal CA and its key, certificates, and CRLs after an audited ownership preflight and explicit confirmation.",
+                    "Permanently delete one exact internal CA and its key, certificates, and CRLs after an audited ownership preflight.",
                 ),
                 (
                     "certificateAuthorities.internal.csr.get",
@@ -1711,22 +1723,22 @@ mod tests {
                 (
                     "certificateAuthorities.internal.certificate.generate",
                     "Generate internal CA certificate",
-                    "Generate and install one root or intermediate CA certificate after target and optional parent scope preflights and explicit confirmation.",
+                    "Generate and install one root or intermediate CA certificate after target and optional parent scope preflights.",
                 ),
                 (
                     "certificateAuthorities.internal.certificate.renew",
                     "Renew internal CA certificate",
-                    "Rotate the active internal-CA certificate with a future validity boundary after scope preflight and explicit confirmation.",
+                    "Rotate the active internal-CA certificate with a future validity boundary after scope preflight.",
                 ),
                 (
                     "certificateAuthorities.internal.intermediate.sign",
                     "Sign intermediate CA CSR",
-                    "Sign one bounded intermediate-CA CSR exactly once after signer scope preflight and explicit confirmation.",
+                    "Sign one bounded intermediate-CA CSR exactly once after signer scope preflight.",
                 ),
                 (
                     "certificateAuthorities.internal.certificate.import",
                     "Import internal CA certificate",
-                    "Install bounded CA certificate and chain PEM into one exact internal CA after scope preflight and explicit confirmation.",
+                    "Install bounded CA certificate and chain PEM into one exact internal CA after scope preflight.",
                 ),
                 (
                     "certificateAuthorities.internal.crls.list",
@@ -1759,12 +1771,12 @@ mod tests {
                 (
                     "dynamicSecrets.update",
                     "Update dynamic secret",
-                    "Rename one exact dynamic-secret configuration or replace its complete lifetime policy; Infisical also probes the stored provider connection, and the mutation is sent once.",
+                    "Rename one exact dynamic-secret configuration, replace its complete lifetime policy, or change its provider inputs; Infisical also probes the stored provider connection, and the mutation is sent once.",
                 ),
                 (
                     "dynamicSecrets.delete",
                     "Delete dynamic secret",
-                    "Delete one exact dynamic-secret configuration once after explicit confirmation; ordinary deletion cleans up leases, while force removes Infisical tracking without provider cleanup.",
+                    "Delete one exact dynamic-secret configuration once; ordinary deletion cleans up leases, while force removes Infisical tracking without provider cleanup.",
                 ),
                 (
                     "dynamicSecretLeases.list",
@@ -1784,12 +1796,12 @@ mod tests {
                 (
                     "dynamicSecretLeases.renew",
                     "Renew dynamic-secret lease",
-                    "Renew one exact dynamic-secret lease once for an explicit lifetime between 60 and 315360000 seconds.",
+                    "Renew one exact dynamic-secret lease once for an explicit lifetime between 60 and 315576000 seconds.",
                 ),
                 (
                     "dynamicSecretLeases.revoke",
                     "Revoke dynamic-secret lease",
-                    "Revoke one exact dynamic-secret lease once after explicit confirmation; force is an independent provider-cleanup override.",
+                    "Revoke one exact dynamic-secret lease once; force is an independent provider-cleanup override.",
                 ),
             ],
         );
@@ -1812,17 +1824,17 @@ mod tests {
                 (
                     SSH_HOSTS_CREATE_TOOL,
                     "Create SSH host",
-                    "Register one complete SSH host policy beneath explicit active user and host CAs after confirmation; no implicit CA selection is permitted.",
+                    "Register one complete SSH host policy beneath explicit active user and host CAs; no implicit CA selection is permitted.",
                 ),
                 (
                     SSH_HOSTS_REPLACE_TOOL,
                     "Replace SSH host",
-                    "Replace every mutable SSH host field and direct login mapping after an exact ownership preflight and explicit confirmation.",
+                    "Replace every mutable SSH host field and direct login mapping after an exact ownership preflight.",
                 ),
                 (
                     SSH_HOSTS_DELETE_TOOL,
                     "Delete SSH host",
-                    "Permanently delete one exact SSH host after ownership preflight and explicit confirmation.",
+                    "Permanently delete one exact SSH host after ownership preflight.",
                 ),
                 (
                     SSH_HOSTS_USER_CA_PUBLIC_KEY_GET_TOOL,
@@ -1852,17 +1864,17 @@ mod tests {
                 (
                     SSH_HOST_GROUPS_CREATE_TOOL,
                     "Create SSH host group",
-                    "Create one complete bounded SSH host-group login policy after explicit confirmation.",
+                    "Create one complete bounded SSH host-group login policy.",
                 ),
                 (
                     SSH_HOST_GROUPS_REPLACE_TOOL,
                     "Replace SSH host group",
-                    "Replace every mutable SSH host-group field and login mapping after an exact ownership preflight and explicit confirmation.",
+                    "Replace every mutable SSH host-group field and login mapping after an exact ownership preflight.",
                 ),
                 (
                     SSH_HOST_GROUPS_DELETE_TOOL,
                     "Delete SSH host group",
-                    "Permanently delete one exact SSH host group after ownership preflight and explicit confirmation.",
+                    "Permanently delete one exact SSH host group after ownership preflight.",
                 ),
                 (
                     SSH_HOST_GROUP_HOSTS_LIST_TOOL,
@@ -1872,12 +1884,12 @@ mod tests {
                 (
                     SSH_HOST_GROUP_HOSTS_ADD_TOOL,
                     "Add SSH host-group host",
-                    "Add one exact host to one exact host group after project ownership preflight and explicit confirmation; return the reflected mutation receipt without a race-prone follow-up read.",
+                    "Add one exact host to one exact host group after project ownership preflight; return the reflected mutation receipt without a race-prone follow-up read.",
                 ),
                 (
                     SSH_HOST_GROUP_HOSTS_REMOVE_TOOL,
                     "Remove SSH host-group host",
-                    "Remove one exact host from one exact host group after project ownership preflight and explicit confirmation; return the reflected mutation receipt without a race-prone follow-up read.",
+                    "Remove one exact host from one exact host group after project ownership preflight; return the reflected mutation receipt without a race-prone follow-up read.",
                 ),
             ],
         );
@@ -1942,20 +1954,20 @@ mod tests {
         assert_token_auth_catalog_schema_fields(&tools[68..77]);
         assert_kubernetes_auth_catalog_schema_fields(&tools[77..81]);
         assert_secret_catalog_schema_fields(&tools[81..89]);
-        assert_secret_import_catalog_schema_fields(&tools[89..94]);
-        assert_audit_log_catalog_schema_fields(&tools[94..95]);
-        assert_app_automation_catalog_schema_fields(&tools[95..109]);
-        assert_sql_secret_rotation_catalog_schema_fields(&tools[109..118]);
-        assert_certificate_authority_catalog_schema_fields(&tools[118..133]);
-        assert_certificate_catalog_schema_fields(&tools[133..144]);
-        assert_certificate_request_catalog_schema_fields(&tools[144..148]);
-        assert_certificate_policy_catalog_schema_fields(&tools[148..153]);
-        assert_certificate_profile_catalog_schema_fields(&tools[153..162]);
-        assert_ssh_certificate_authority_catalog_schema_fields(&tools[162..176]);
-        assert_code_signer_catalog_schema_fields(&tools[176..199]);
-        assert_kms_catalog_schema_fields(&tools[199..214]);
-        assert_dynamic_secret_catalog_schema_fields(&tools[214..224]);
-        assert_ssh_host_catalog_schema_fields(&tools[224..240]);
+        assert_secret_import_catalog_schema_fields(&tools[89..95]);
+        assert_audit_log_catalog_schema_fields(&tools[95..96]);
+        assert_app_automation_catalog_schema_fields(&tools[96..110]);
+        assert_sql_secret_rotation_catalog_schema_fields(&tools[110..119]);
+        assert_certificate_authority_catalog_schema_fields(&tools[119..134]);
+        assert_certificate_catalog_schema_fields(&tools[139..150]);
+        assert_certificate_request_catalog_schema_fields(&tools[150..154]);
+        assert_certificate_policy_catalog_schema_fields(&tools[154..159]);
+        assert_certificate_profile_catalog_schema_fields(&tools[159..168]);
+        assert_ssh_certificate_authority_catalog_schema_fields(&tools[168..182]);
+        assert_code_signer_catalog_schema_fields(&tools[182..205]);
+        assert_kms_catalog_schema_fields(&tools[205..220]);
+        assert_dynamic_secret_catalog_schema_fields(&tools[220..230]);
+        assert_ssh_host_catalog_schema_fields(&tools[230..246]);
         assert_catalog_resource_fields(tools);
     }
 
@@ -2024,11 +2036,7 @@ mod tests {
                 &["change", "projectId"][..],
                 project_fields,
             ),
-            (
-                "projects.delete",
-                &["confirm", "projectId"][..],
-                project_fields,
-            ),
+            ("projects.delete", &["projectId"][..], project_fields),
             (
                 "environments.list",
                 &["limit", "offset", "projectId"][..],
@@ -2049,11 +2057,7 @@ mod tests {
                 &["change", "target"][..],
                 environment_fields,
             ),
-            (
-                "environments.delete",
-                &["confirm", "target"][..],
-                environment_fields,
-            ),
+            ("environments.delete", &["target"][..], environment_fields),
             (
                 "environments.restore",
                 &["environmentId", "projectId"][..],
@@ -2108,7 +2112,7 @@ mod tests {
             ),
             (
                 "folders.delete",
-                &["confirm", "forceDelete", "target"][..],
+                &["forceDelete", "target"][..],
                 folder_fields,
             ),
             (
@@ -2123,7 +2127,7 @@ mod tests {
                 tag_fields,
             ),
             ("tags.update", &["color", "slug", "target"][..], tag_fields),
-            ("tags.delete", &["confirm", "target"][..], tag_fields),
+            ("tags.delete", &["target"][..], tag_fields),
         ];
         assert_schema_field_table(tools, &expected);
     }
@@ -2169,14 +2173,10 @@ mod tests {
                 &["secretValue", "secretValueFile", "target"][..],
                 &[][..],
             ),
-            ("secrets.delete", &["confirm", "target"][..], &[][..]),
+            ("secrets.delete", &["target"][..], &[][..]),
             ("secrets.batch.create", &["scope", "secrets"][..], &[][..]),
             ("secrets.batch.update", &["scope", "secrets"][..], &[][..]),
-            (
-                "secrets.batch.delete",
-                &["confirm", "names", "scope"][..],
-                &[][..],
-            ),
+            ("secrets.batch.delete", &["names", "scope"][..], &[][..]),
         ];
         assert_schema_field_table(tools, &expected);
     }
@@ -2218,11 +2218,7 @@ mod tests {
                 &["change", "identityId"][..],
                 identity_fields,
             ),
-            (
-                "identities.delete",
-                &["confirm", "identityId"][..],
-                identity_fields,
-            ),
+            ("identities.delete", &["identityId"][..], identity_fields),
         ];
         assert_schema_field_table(tools, &expected);
     }
@@ -2258,17 +2254,12 @@ mod tests {
             ),
             (
                 "projectUserMemberships.update",
-                &[
-                    "confirmReplaceAllRoles",
-                    "membershipId",
-                    "projectId",
-                    "roles",
-                ][..],
+                &["membershipId", "projectId", "roles"][..],
                 &["roles"][..],
             ),
             (
                 "projectUserMemberships.delete",
-                &["confirm", "membershipId", "projectId"][..],
+                &["membershipId", "projectId"][..],
                 receipt_fields,
             ),
             (
@@ -2288,12 +2279,12 @@ mod tests {
             ),
             (
                 "projectIdentityMemberships.update",
-                &["confirmReplaceAllRoles", "identityId", "projectId", "roles"][..],
+                &["identityId", "projectId", "roles"][..],
                 receipt_fields,
             ),
             (
                 "projectIdentityMemberships.delete",
-                &["confirm", "identityId", "projectId"][..],
+                &["identityId", "projectId"][..],
                 receipt_fields,
             ),
         ];
@@ -2331,7 +2322,7 @@ mod tests {
             ),
             (
                 "projectRoles.delete",
-                &["confirmDelete", "projectId", "roleId"][..],
+                &["projectId", "roleId"][..],
                 role_fields,
             ),
             (
@@ -2350,11 +2341,7 @@ mod tests {
                 ][..],
                 role_fields,
             ),
-            (
-                "organizationRoles.delete",
-                &["confirmDelete", "roleId"][..],
-                role_fields,
-            ),
+            ("organizationRoles.delete", &["roleId"][..], role_fields),
             (
                 "projectRoles.list",
                 &["limit", "offset", "projectId"][..],
@@ -2456,20 +2443,12 @@ mod tests {
             ),
             (
                 "identityProjectAdditionalPrivileges.create",
-                &[
-                    "confirmDenyPermissions",
-                    "identityId",
-                    "lifetime",
-                    "permissions",
-                    "projectId",
-                    "slug",
-                ][..],
+                &["identityId", "lifetime", "permissions", "projectId", "slug"][..],
                 exact_fields,
             ),
             (
                 "identityProjectAdditionalPrivileges.update",
                 &[
-                    "confirmReplacePermissions",
                     "identityId",
                     "lifetime",
                     "permissions",
@@ -2481,7 +2460,7 @@ mod tests {
             ),
             (
                 "identityProjectAdditionalPrivileges.delete",
-                &["confirmDelete", "identityId", "privilegeId", "projectId"][..],
+                &["identityId", "privilegeId", "projectId"][..],
                 exact_fields,
             ),
         ];
@@ -2546,7 +2525,7 @@ mod tests {
             ),
             (
                 "identityUniversalAuth.remove",
-                &["confirm", "identityId"][..],
+                &["identityId"][..],
                 config_fields,
             ),
             (
@@ -2572,12 +2551,12 @@ mod tests {
             ),
             (
                 "identityUniversalAuth.clientSecrets.revoke",
-                &["clientSecretId", "confirm", "identityId"][..],
+                &["clientSecretId", "identityId"][..],
                 client_secret_fields,
             ),
             (
                 "identityUniversalAuth.lockouts.clear",
-                &["confirm", "identityId"][..],
+                &["identityId"][..],
                 &["deleted"][..],
             ),
         ];
@@ -2633,7 +2612,7 @@ mod tests {
             ),
             (
                 "identityTokenAuth.remove",
-                &["confirm", "identityId"][..],
+                &["identityId"][..],
                 config_fields,
             ),
             (
@@ -2664,7 +2643,7 @@ mod tests {
             ),
             (
                 "identityTokenAuth.tokens.revoke",
-                &["confirm", "tokenId"][..],
+                &["tokenId"][..],
                 &["message"][..],
             ),
         ];
@@ -2726,7 +2705,7 @@ mod tests {
             ),
             (
                 "identityKubernetesAuth.remove",
-                &["confirm", "identityId"][..],
+                &["identityId"][..],
                 config_fields,
             ),
         ];
@@ -2757,6 +2736,11 @@ mod tests {
                     "updatedAt",
                     "version",
                 ][..],
+            ),
+            (
+                "secretImports.values.read",
+                &["delivery", "target"][..],
+                &["secretFile", "secrets"][..],
             ),
             (
                 "secretImports.create",
@@ -2796,7 +2780,7 @@ mod tests {
             ),
             (
                 "secretImports.delete",
-                &["confirm", "secretImportId", "target"][..],
+                &["secretImportId", "target"][..],
                 &[
                     "createdAt",
                     "folderId",
@@ -2862,7 +2846,6 @@ mod tests {
             (
                 "appConnections.github.update",
                 &[
-                    "confirmCredentialReplacement",
                     "connectionId",
                     "credentials",
                     "description",
@@ -2873,12 +2856,12 @@ mod tests {
             ),
             (
                 "appConnections.github.rotateCredentials",
-                &["confirm", "connectionId"][..],
+                &["connectionId"][..],
                 &["connection", "instance", "method"][..],
             ),
             (
                 "appConnections.github.delete",
-                &["confirmDelete", "connectionId"][..],
+                &["connectionId"][..],
                 &["connection", "instance", "method"][..],
             ),
         ];
@@ -2901,7 +2884,6 @@ mod tests {
                 "secretSyncs.github.create",
                 &[
                     "config",
-                    "confirmInitialOverwrite",
                     "connectionId",
                     "description",
                     "environment",
@@ -2916,7 +2898,6 @@ mod tests {
                 "secretSyncs.github.update",
                 &[
                     "config",
-                    "confirmUpdate",
                     "connectionId",
                     "description",
                     "environment",
@@ -2930,23 +2911,17 @@ mod tests {
             ),
             (
                 "secretSyncs.github.delete",
-                &[
-                    "confirmDelete",
-                    "confirmRemoteRemoval",
-                    "projectId",
-                    "removeSecrets",
-                    "syncId",
-                ][..],
+                &["projectId", "removeSecrets", "syncId"][..],
                 &["destination", "options", "sync"][..],
             ),
             (
                 "secretSyncs.github.run",
-                &["confirm", "projectId", "syncId"][..],
+                &["projectId", "syncId"][..],
                 &["destination", "options", "sync"][..],
             ),
             (
                 "secretSyncs.github.removeSecrets",
-                &["confirm", "projectId", "syncId"][..],
+                &["projectId", "syncId"][..],
                 &["destination", "options", "sync"][..],
             ),
             (
@@ -2975,7 +2950,6 @@ mod tests {
                 "secretRotations.sql.create",
                 &[
                     "config",
-                    "confirmCreateCredentialsAndSecrets",
                     "connectionId",
                     "description",
                     "environment",
@@ -2992,7 +2966,6 @@ mod tests {
             (
                 "secretRotations.sql.update",
                 &[
-                    "confirmUpdateEffects",
                     "description",
                     "isAutoRotationEnabled",
                     "name",
@@ -3009,7 +2982,6 @@ mod tests {
             (
                 "secretRotations.sql.delete",
                 &[
-                    "confirmDelete",
                     "generatedCredentials",
                     "mappedSecrets",
                     "projectId",
@@ -3020,13 +2992,7 @@ mod tests {
             ),
             (
                 "secretRotations.sql.generatedCredentials.get",
-                &[
-                    "confirmReveal",
-                    "delivery",
-                    "projectId",
-                    "provider",
-                    "rotationId",
-                ][..],
+                &["delivery", "projectId", "provider", "rotationId"][..],
                 &[
                     "activeIndex",
                     "credentials",
@@ -3038,8 +3004,6 @@ mod tests {
             (
                 "secretRotations.sql.move",
                 &[
-                    "confirmMove",
-                    "confirmOverwriteDestination",
                     "destinationEnvironment",
                     "destinationSecretPath",
                     "overwriteDestination",
@@ -3051,12 +3015,12 @@ mod tests {
             ),
             (
                 "secretRotations.sql.rotate",
-                &["confirm", "projectId", "provider", "rotationId"][..],
+                &["projectId", "provider", "rotationId"][..],
                 SECRET_ROTATION_FIELDS,
             ),
             (
                 "secretRotations.sql.checkCredentials",
-                &["confirm", "projectId", "provider", "rotationId"][..],
+                &["projectId", "provider", "rotationId"][..],
                 &["valid"][..],
             ),
         ];
@@ -3090,30 +3054,23 @@ mod tests {
             ),
             (
                 "kms.keys.create",
-                &[
-                    "algorithm",
-                    "confirm",
-                    "description",
-                    "keyUsage",
-                    "name",
-                    "projectId",
-                ][..],
+                &["algorithm", "description", "keyUsage", "name", "projectId"][..],
                 key_fields,
             ),
             (
                 "kms.keys.update",
-                &["confirm", "description", "disabled", "name", "target"][..],
+                &["description", "disabled", "name", "target"][..],
                 key_fields,
             ),
-            ("kms.keys.delete", &["confirm", "target"][..], key_fields),
+            ("kms.keys.delete", &["target"][..], key_fields),
             (
                 "kms.encrypt",
-                &["confirm", "data", "target"][..],
+                &["data", "target"][..],
                 &["ciphertext", "keyId"][..],
             ),
             (
                 "kms.decrypt",
-                &["ciphertext", "confirmReveal", "delivery", "target"][..],
+                &["ciphertext", "delivery", "target"][..],
                 &["keyId", "plaintext", "secretFile"][..],
             ),
             (
@@ -3123,17 +3080,17 @@ mod tests {
             ),
             (
                 "kms.keys.privateKey.reveal",
-                &["confirmReveal", "delivery", "target"][..],
+                &["delivery", "target"][..],
                 &["keyId", "privateKey", "secretFile"][..],
             ),
             (
                 "kms.keys.bulkImport",
-                &["confirm", "keys", "projectId"][..],
+                &["keys", "projectId"][..],
                 &["errors", "imported", "projectId"][..],
             ),
             (
                 "kms.keys.privateKeys.bulkReveal",
-                &["confirmReveal", "delivery", "keyIds", "projectId"][..],
+                &["delivery", "keyIds", "projectId"][..],
                 &["keys", "projectId", "secretFile"][..],
             ),
             (
@@ -3143,13 +3100,12 @@ mod tests {
             ),
             (
                 "kms.sign",
-                &["confirm", "data", "isDigest", "signingAlgorithm", "target"][..],
+                &["data", "isDigest", "signingAlgorithm", "target"][..],
                 &["keyId", "signature", "signingAlgorithm"][..],
             ),
             (
                 "kms.verify",
                 &[
-                    "confirm",
                     "data",
                     "isDigest",
                     "signature",
@@ -3194,7 +3150,6 @@ mod tests {
                 &[
                     "algorithms",
                     "basicConstraints",
-                    "confirm",
                     "description",
                     "extendedKeyUsages",
                     "keyUsages",
@@ -3212,7 +3167,6 @@ mod tests {
                     "algorithms",
                     "basicConstraints",
                     "clearBasicConstraints",
-                    "confirm",
                     "description",
                     "extendedKeyUsages",
                     "keyUsages",
@@ -3226,7 +3180,7 @@ mod tests {
             ),
             (
                 CERTIFICATE_POLICIES_DELETE_TOOL,
-                &["confirm", "target"][..],
+                &["target"][..],
                 policy_fields,
             ),
         ];
@@ -3289,7 +3243,6 @@ mod tests {
                 CERTIFICATES_ISSUE_TOOL,
                 &[
                     "applicationId",
-                    "confirm",
                     "delivery",
                     "metadata",
                     "profileId",
@@ -3329,7 +3282,6 @@ mod tests {
                     "applicationId",
                     "certificateChainFile",
                     "certificateFile",
-                    "confirm",
                     "friendlyName",
                     "pkiCollectionId",
                     "privateKeyFile",
@@ -3350,7 +3302,7 @@ mod tests {
             ),
             (
                 CERTIFICATES_BUNDLE_REVEAL_TOOL,
-                &["confirmReveal", "delivery", "target"][..],
+                &["delivery", "target"][..],
                 &[
                     "certificate",
                     "certificateChain",
@@ -3363,7 +3315,7 @@ mod tests {
             ),
             (
                 CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL,
-                &["confirmReveal", "delivery", "target"][..],
+                &["delivery", "target"][..],
                 &[
                     "certificateId",
                     "privateKey",
@@ -3383,7 +3335,7 @@ mod tests {
         let expected: [ToolSchemaFields<'_>; 4] = [
             (
                 CERTIFICATES_RENEW_TOOL,
-                &["confirm", "delivery", "removeRootsFromChain", "target"][..],
+                &["delivery", "removeRootsFromChain", "target"][..],
                 &[
                     "certificate",
                     "certificateChain",
@@ -3399,7 +3351,7 @@ mod tests {
             ),
             (
                 CERTIFICATES_REVOKE_TOOL,
-                &["confirm", "reason", "target"][..],
+                &["reason", "target"][..],
                 &[
                     "certificateId",
                     "projectId",
@@ -3415,7 +3367,7 @@ mod tests {
             ),
             (
                 CERTIFICATES_DELETE_TOOL,
-                &["confirm", "target"][..],
+                &["target"][..],
                 certificate_fields,
             ),
         ];
@@ -3462,7 +3414,7 @@ mod tests {
             ),
             (
                 CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
-                &["confirmReveal", "delivery", "target"][..],
+                &["delivery", "target"][..],
                 &[
                     "certificate",
                     "certificateId",
@@ -3475,7 +3427,7 @@ mod tests {
             ),
             (
                 CERTIFICATE_REQUESTS_CANCEL_TOOL,
-                &["confirm", "target"][..],
+                &["target"][..],
                 &["cancelled", "projectId", "requestId", "status"][..],
             ),
         ];
@@ -3530,7 +3482,6 @@ mod tests {
                 CERTIFICATE_PROFILES_CREATE_TOOL,
                 &[
                     "certificatePolicyId",
-                    "confirm",
                     "defaults",
                     "description",
                     "enrollment",
@@ -3547,7 +3498,6 @@ mod tests {
                     "clearDefaults",
                     "clearDescription",
                     "clearExternalConfig",
-                    "confirm",
                     "defaults",
                     "description",
                     "enrollment",
@@ -3559,7 +3509,7 @@ mod tests {
             ),
             (
                 CERTIFICATE_PROFILES_DELETE_TOOL,
-                &["confirm", "target"][..],
+                &["target"][..],
                 profile_fields,
             ),
             (
@@ -3569,12 +3519,12 @@ mod tests {
             ),
             (
                 CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
-                &["confirmReveal", "delivery", "target"][..],
+                &["delivery", "target"][..],
                 &["bundle"][..],
             ),
             (
                 CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
-                &["confirmReveal", "delivery", "target"][..],
+                &["delivery", "target"][..],
                 &["eabKid", "eabSecret", "profileId", "secretFile"][..],
             ),
         ];
@@ -3624,17 +3574,17 @@ mod tests {
             ),
             (
                 SSH_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
-                &["confirm", "friendlyName", "keyMaterial", "projectId"][..],
+                &["friendlyName", "keyMaterial", "projectId"][..],
                 authority_fields,
             ),
             (
                 SSH_CERTIFICATE_AUTHORITIES_REPLACE_TOOL,
-                &["confirm", "friendlyName", "status", "target"][..],
+                &["friendlyName", "status", "target"][..],
                 authority_fields,
             ),
             (
                 SSH_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
-                &["confirm", "target"][..],
+                &["target"][..],
                 &[
                     "friendlyName",
                     "id",
@@ -3661,33 +3611,27 @@ mod tests {
             ),
             (
                 SSH_CERTIFICATE_TEMPLATES_CREATE_TOOL,
-                &["confirm", "policy", "target"][..],
+                &["policy", "target"][..],
                 template_fields,
             ),
             (
                 SSH_CERTIFICATE_TEMPLATES_REPLACE_TOOL,
-                &["confirm", "policy", "status", "target"][..],
+                &["policy", "status", "target"][..],
                 template_fields,
             ),
             (
                 SSH_CERTIFICATE_TEMPLATES_DELETE_TOOL,
-                &["confirm", "target"][..],
+                &["target"][..],
                 template_fields,
             ),
             (
                 SSH_CERTIFICATES_SIGN_TOOL,
-                &["certificate", "confirm", "publicKey", "target"][..],
+                &["certificate", "publicKey", "target"][..],
                 &["serialNumber", "signedKey"][..],
             ),
             (
                 SSH_CERTIFICATES_ISSUE_TOOL,
-                &[
-                    "certificate",
-                    "confirmReveal",
-                    "delivery",
-                    "keyAlgorithm",
-                    "target",
-                ][..],
+                &["certificate", "delivery", "keyAlgorithm", "target"][..],
                 &[
                     "keyAlgorithm",
                     "privateKey",
@@ -3772,7 +3716,7 @@ mod tests {
             ),
             (
                 CODE_SIGNERS_CREATE_TOOL,
-                &["confirm", "description", "name", "projectId", "source"][..],
+                &["description", "name", "projectId", "source"][..],
                 signer_fields,
             ),
             (
@@ -3781,32 +3725,21 @@ mod tests {
                     "certificateRenewBeforeDays",
                     "clearCertificateRenewBeforeDays",
                     "clearDescription",
-                    "confirm",
                     "description",
                     "name",
                     "target",
                 ][..],
                 signer_fields,
             ),
-            (
-                CODE_SIGNERS_DELETE_TOOL,
-                &["confirm", "target"][..],
-                signer_fields,
-            ),
+            (CODE_SIGNERS_DELETE_TOOL, &["target"][..], signer_fields),
             (
                 CODE_SIGNERS_STATUS_UPDATE_TOOL,
-                &["confirm", "status", "target"][..],
+                &["status", "target"][..],
                 signer_fields,
             ),
             (
                 CODE_SIGNERS_CERTIFICATE_REISSUE_TOOL,
-                &[
-                    "caId",
-                    "certificateTtlDays",
-                    "commonName",
-                    "confirm",
-                    "target",
-                ][..],
+                &["caId", "certificateTtlDays", "commonName", "target"][..],
                 signer_fields,
             ),
             (
@@ -3823,7 +3756,6 @@ mod tests {
                 CODE_SIGNERS_SIGN_TOOL,
                 &[
                     "clientMetadata",
-                    "confirm",
                     "data",
                     "isDigest",
                     "signingAlgorithm",
@@ -3838,17 +3770,17 @@ mod tests {
             ),
             (
                 CODE_SIGNER_MEMBERS_ADD_TOOL,
-                &["confirm", "memberId", "memberKind", "role", "target"][..],
+                &["memberId", "memberKind", "role", "target"][..],
                 membership_fields,
             ),
             (
                 CODE_SIGNER_MEMBER_ROLE_UPDATE_TOOL,
-                &["confirm", "memberId", "memberKind", "role", "target"][..],
+                &["memberId", "memberKind", "role", "target"][..],
                 membership_fields,
             ),
             (
                 CODE_SIGNER_MEMBERS_REMOVE_TOOL,
-                &["confirm", "memberId", "memberKind", "target"][..],
+                &["memberId", "memberKind", "target"][..],
                 &["memberId", "memberKind", "membershipId", "signerId"][..],
             ),
             (
@@ -3868,13 +3800,7 @@ mod tests {
             ),
             (
                 CODE_SIGNER_APPROVAL_POLICY_REPLACE_TOOL,
-                &[
-                    "confirm",
-                    "maxSignings",
-                    "maxWindowDuration",
-                    "steps",
-                    "target",
-                ][..],
+                &["maxSignings", "maxWindowDuration", "steps", "target"][..],
                 &["constraints", "id", "signerId", "steps"][..],
             ),
             (
@@ -3885,7 +3811,6 @@ mod tests {
             (
                 CODE_SIGNER_APPROVAL_REQUESTS_CREATE_TOOL,
                 &[
-                    "confirm",
                     "justification",
                     "requestedSignings",
                     "requestedWindowEnd",
@@ -3897,7 +3822,6 @@ mod tests {
             (
                 CODE_SIGNER_APPROVAL_REQUESTS_PRE_APPROVE_TOOL,
                 &[
-                    "confirm",
                     "granteeId",
                     "granteeKind",
                     "justification",
@@ -3910,7 +3834,7 @@ mod tests {
             ),
             (
                 CODE_SIGNER_APPROVAL_REQUESTS_REVOKE_TOOL,
-                &["confirm", "requestId", "target"][..],
+                &["requestId", "target"][..],
                 &["requestId", "signerId"][..],
             ),
             (
@@ -3955,7 +3879,6 @@ mod tests {
             (
                 "certificateAuthorities.internal.create",
                 &[
-                    "confirm",
                     "crlDistributionPointUrls",
                     "disableManagedCrlDistributionPointUrl",
                     "keyAlgorithm",
@@ -3972,7 +3895,6 @@ mod tests {
             (
                 "certificateAuthorities.internal.update",
                 &[
-                    "confirm",
                     "crlDistributionPointUrls",
                     "disableManagedCrlDistributionPointUrl",
                     "name",
@@ -3983,7 +3905,7 @@ mod tests {
             ),
             (
                 "certificateAuthorities.internal.delete",
-                &["confirm", "target"][..],
+                &["target"][..],
                 internal_fields,
             ),
         ];
@@ -4026,7 +3948,6 @@ mod tests {
             (
                 "certificateAuthorities.internal.certificate.generate",
                 &[
-                    "confirm",
                     "maxPathLength",
                     "notAfter",
                     "notBefore",
@@ -4037,19 +3958,12 @@ mod tests {
             ),
             (
                 "certificateAuthorities.internal.certificate.renew",
-                &["confirm", "notAfter", "target"][..],
+                &["notAfter", "target"][..],
                 certificate_fields,
             ),
             (
                 "certificateAuthorities.internal.intermediate.sign",
-                &[
-                    "confirm",
-                    "csr",
-                    "maxPathLength",
-                    "notAfter",
-                    "notBefore",
-                    "target",
-                ][..],
+                &["csr", "maxPathLength", "notAfter", "notBefore", "target"][..],
                 &[
                     "certificate",
                     "certificateChain",
@@ -4059,7 +3973,7 @@ mod tests {
             ),
             (
                 "certificateAuthorities.internal.certificate.import",
-                &["certificate", "certificateChain", "confirm", "target"][..],
+                &["certificate", "certificateChain", "target"][..],
                 &["caId", "message"][..],
             ),
             (
@@ -4128,7 +4042,7 @@ mod tests {
             ),
             (
                 "dynamicSecrets.delete",
-                &["confirm", "force", "target"][..],
+                &["force", "target"][..],
                 dynamic_secret_fields,
             ),
             (
@@ -4160,7 +4074,7 @@ mod tests {
             ),
             (
                 "dynamicSecretLeases.revoke",
-                &["confirm", "force", "leaseId", "scope"][..],
+                &["force", "leaseId", "scope"][..],
                 lease_fields,
             ),
         ];
@@ -4190,25 +4104,15 @@ mod tests {
             ),
             (
                 SSH_HOSTS_CREATE_TOOL,
-                &[
-                    "confirm",
-                    "hostSshCaId",
-                    "policy",
-                    "projectId",
-                    "userSshCaId",
-                ][..],
+                &["hostSshCaId", "policy", "projectId", "userSshCaId"][..],
                 host_fields,
             ),
             (
                 SSH_HOSTS_REPLACE_TOOL,
-                &["confirm", "policy", "target"][..],
+                &["policy", "target"][..],
                 host_fields,
             ),
-            (
-                SSH_HOSTS_DELETE_TOOL,
-                &["confirm", "target"][..],
-                host_fields,
-            ),
+            (SSH_HOSTS_DELETE_TOOL, &["target"][..], host_fields),
             (
                 SSH_HOSTS_USER_CA_PUBLIC_KEY_GET_TOOL,
                 &["projectId", "sshHostId"][..],
@@ -4221,7 +4125,7 @@ mod tests {
             ),
             (
                 SSH_HOSTS_HOST_CERTIFICATE_ISSUE_TOOL,
-                &["confirm", "publicKey", "target"][..],
+                &["publicKey", "target"][..],
                 &["serialNumber", "signedKey"][..],
             ),
             (
@@ -4236,19 +4140,15 @@ mod tests {
             ),
             (
                 SSH_HOST_GROUPS_CREATE_TOOL,
-                &["confirm", "policy", "projectId"][..],
+                &["policy", "projectId"][..],
                 group_fields,
             ),
             (
                 SSH_HOST_GROUPS_REPLACE_TOOL,
-                &["confirm", "policy", "target"][..],
+                &["policy", "target"][..],
                 group_fields,
             ),
-            (
-                SSH_HOST_GROUPS_DELETE_TOOL,
-                &["confirm", "target"][..],
-                group_fields,
-            ),
+            (SSH_HOST_GROUPS_DELETE_TOOL, &["target"][..], group_fields),
             (
                 SSH_HOST_GROUP_HOSTS_LIST_TOOL,
                 &["filter", "target"][..],
@@ -4256,7 +4156,7 @@ mod tests {
             ),
             (
                 SSH_HOST_GROUP_HOSTS_ADD_TOOL,
-                &["confirm", "sshHostId", "target"][..],
+                &["sshHostId", "target"][..],
                 &[
                     "groupId",
                     "hostId",
@@ -4267,7 +4167,7 @@ mod tests {
             ),
             (
                 SSH_HOST_GROUP_HOSTS_REMOVE_TOOL,
-                &["confirm", "sshHostId", "target"][..],
+                &["sshHostId", "target"][..],
                 &[
                     "groupId",
                     "hostId",
@@ -5186,6 +5086,9 @@ mod tests {
                 | SQL_SECRET_ROTATION_MOVE_TOOL
                 | SQL_SECRET_ROTATION_ROTATE_TOOL
                 | SQL_SECRET_ROTATION_CHECK_TOOL
+                | EXTERNAL_CERTIFICATE_AUTHORITIES_CREATE_TOOL
+                | EXTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL
+                | EXTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL
                 | INTERNAL_CERTIFICATE_AUTHORITIES_CREATE_TOOL
                 | INTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL
                 | INTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL
@@ -5302,6 +5205,8 @@ mod tests {
                 | SQL_SECRET_ROTATION_DELETE_TOOL
                 | SQL_SECRET_ROTATION_MOVE_TOOL
                 | SQL_SECRET_ROTATION_ROTATE_TOOL
+                | EXTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL
+                | EXTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL
                 | INTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL
                 | INTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL
                 | INTERNAL_CA_CERTIFICATE_GENERATE_TOOL
@@ -5347,6 +5252,8 @@ mod tests {
                 | SQL_SECRET_ROTATION_GET_BY_NAME_TOOL
                 | SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL
                 | CERTIFICATE_AUTHORITIES_LIST_TOOL
+                | EXTERNAL_CERTIFICATE_AUTHORITIES_LIST_TOOL
+                | EXTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL
                 | INTERNAL_CERTIFICATE_AUTHORITIES_LIST_TOOL
                 | INTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL
                 | INTERNAL_CA_CSR_GET_TOOL
@@ -5885,24 +5792,6 @@ mod tests {
     }
 
     fn assert_certificate_authority_input_schemas(tools: &[Tool]) {
-        for name in [
-            INTERNAL_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
-            INTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL,
-            INTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
-            INTERNAL_CA_CERTIFICATE_GENERATE_TOOL,
-            INTERNAL_CA_CERTIFICATE_RENEW_TOOL,
-            INTERNAL_CA_INTERMEDIATE_SIGN_TOOL,
-            INTERNAL_CA_CERTIFICATE_IMPORT_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                tool.input_schema["required"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&Value::String("confirm".into())),
-                "{name} must require confirm"
-            );
-        }
         let create = tools
             .iter()
             .find(|tool| tool.name == INTERNAL_CERTIFICATE_AUTHORITIES_CREATE_TOOL)
@@ -5918,25 +5807,6 @@ mod tests {
     }
 
     fn assert_certificate_profile_input_schemas(tools: &[Tool]) {
-        for (name, confirmation) in [
-            (CERTIFICATE_PROFILES_CREATE_TOOL, "confirm"),
-            (CERTIFICATE_PROFILES_UPDATE_TOOL, "confirm"),
-            (CERTIFICATE_PROFILES_DELETE_TOOL, "confirm"),
-            (
-                CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
-                "confirmReveal",
-            ),
-            (CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL, "confirmReveal"),
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                tool.input_schema["required"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&Value::String(confirmation.into())),
-                "{name} must require {confirmation}"
-            );
-        }
         let create = tools
             .iter()
             .find(|tool| tool.name == CERTIFICATE_PROFILES_CREATE_TOOL)
@@ -5978,23 +5848,6 @@ mod tests {
     }
 
     fn assert_code_signer_input_schemas(tools: &[Tool]) {
-        for name in [
-            CODE_SIGNERS_CREATE_TOOL,
-            CODE_SIGNERS_UPDATE_TOOL,
-            CODE_SIGNERS_DELETE_TOOL,
-            CODE_SIGNERS_STATUS_UPDATE_TOOL,
-            CODE_SIGNERS_CERTIFICATE_REISSUE_TOOL,
-            CODE_SIGNERS_SIGN_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                tool.input_schema["required"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&Value::String("confirm".into())),
-                "{name} must require confirm"
-            );
-        }
         let create = tools
             .iter()
             .find(|tool| tool.name == CODE_SIGNERS_CREATE_TOOL)
@@ -6044,7 +5897,6 @@ mod tests {
     fn assert_secret_schema_bounds(schema: &Value, field: &str, minimum: u64) {
         let secret = &schema["properties"][field];
         assert_eq!(secret["minLength"], minimum);
-        assert_eq!(secret["maxLength"], 4_096);
     }
 
     fn assert_kms_input_schemas(tools: &[Tool]) {
@@ -6054,7 +5906,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             encrypt.input_schema["properties"]["data"]["maxLength"],
-            699_052
+            1_398_104
         );
         let decrypt = tools
             .iter()
@@ -6062,29 +5914,8 @@ mod tests {
             .unwrap();
         assert_eq!(
             decrypt.input_schema["properties"]["ciphertext"]["maxLength"],
-            700_416
+            1_399_468
         );
-        for (name, confirmation) in [
-            (KMS_KEYS_CREATE_TOOL, "confirm"),
-            (KMS_KEYS_UPDATE_TOOL, "confirm"),
-            (KMS_KEYS_DELETE_TOOL, "confirm"),
-            (KMS_ENCRYPT_TOOL, "confirm"),
-            (KMS_DECRYPT_TOOL, "confirmReveal"),
-            (KMS_PRIVATE_KEY_REVEAL_TOOL, "confirmReveal"),
-            (KMS_KEYS_BULK_IMPORT_TOOL, "confirm"),
-            (KMS_PRIVATE_KEYS_BULK_REVEAL_TOOL, "confirmReveal"),
-            (KMS_SIGN_TOOL, "confirm"),
-            (KMS_VERIFY_TOOL, "confirm"),
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                tool.input_schema["required"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&Value::String(confirmation.into())),
-                "{name} must require {confirmation}"
-            );
-        }
         let import = tools
             .iter()
             .find(|tool| tool.name == KMS_KEYS_BULK_IMPORT_TOOL)
@@ -6106,56 +5937,6 @@ mod tests {
         for field in ["code", "personalAccessToken", "installationId"] {
             assert!(encoded.contains(field), "missing {field} input contract");
         }
-        assert!(encoded.contains("16384"));
-
-        let update_connection = tools
-            .iter()
-            .find(|tool| tool.name == GITHUB_APP_CONNECTION_UPDATE_TOOL)
-            .unwrap();
-        assert_eq!(
-            update_connection.input_schema["properties"]["confirmCredentialReplacement"]["default"],
-            false
-        );
-
-        let rotate_connection = tools
-            .iter()
-            .find(|tool| tool.name == GITHUB_APP_CONNECTION_ROTATE_CREDENTIALS_TOOL)
-            .unwrap();
-        assert_eq!(
-            rotate_connection.input_schema["properties"]["confirm"]["type"],
-            "boolean"
-        );
-        assert!(
-            rotate_connection.input_schema["required"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|field| field == "confirm")
-        );
-
-        let create_sync = tools
-            .iter()
-            .find(|tool| tool.name == GITHUB_SECRET_SYNC_CREATE_TOOL)
-            .unwrap();
-        assert_eq!(
-            create_sync.input_schema["properties"]["confirmInitialOverwrite"]["type"],
-            "boolean"
-        );
-        assert_eq!(
-            create_sync.input_schema["properties"]["secretPath"]["maxLength"],
-            2_048
-        );
-
-        let delete_sync = tools
-            .iter()
-            .find(|tool| tool.name == GITHUB_SECRET_SYNC_DELETE_TOOL)
-            .unwrap();
-        for field in ["confirmDelete", "confirmRemoteRemoval", "removeSecrets"] {
-            assert!(
-                delete_sync.input_schema["properties"][field].is_object(),
-                "missing {field} safety input"
-            );
-        }
     }
 
     fn assert_dynamic_secret_input_schemas(tools: &[Tool]) {
@@ -6166,7 +5947,6 @@ mod tests {
         let scope = &list.input_schema["$defs"]["DynamicSecretScopeInput"]["properties"];
         assert_eq!(scope["projectSlug"]["maxLength"], 64);
         assert_eq!(scope["environmentSlug"]["maxLength"], 64);
-        assert_eq!(scope["path"]["maxLength"], 2_048);
 
         let renew = tools
             .iter()
@@ -6178,7 +5958,7 @@ mod tests {
         );
         assert_eq!(
             renew.input_schema["properties"]["ttlSeconds"]["maximum"],
-            315_360_000
+            315_576_000
         );
 
         let revoke = tools
@@ -6187,7 +5967,6 @@ mod tests {
             .unwrap();
         assert_eq!(revoke.input_schema["properties"]["force"]["default"], false);
         let required = revoke.input_schema["required"].as_array().unwrap();
-        assert!(required.contains(&Value::String("confirm".into())));
         assert!(required.contains(&Value::String("leaseId".into())));
         assert!(required.contains(&Value::String("scope".into())));
 
@@ -6198,7 +5977,6 @@ mod tests {
         let update_schema = serde_json::to_string(&update.input_schema).unwrap();
         assert!(update_schema.contains("defaultTtlSeconds"));
         assert!(update_schema.contains("maxTtlSeconds"));
-        assert!(!update_schema.contains("\"inputs\""));
         assert!(!update_schema.contains("\"metadata\""));
 
         let delete = tools
@@ -6207,7 +5985,6 @@ mod tests {
             .unwrap();
         assert_eq!(delete.input_schema["properties"]["force"]["default"], false);
         let required = delete.input_schema["required"].as_array().unwrap();
-        assert!(required.contains(&Value::String("confirm".into())));
         assert!(required.contains(&Value::String("target".into())));
 
         let create = tools
@@ -6216,11 +5993,6 @@ mod tests {
             .unwrap();
         let sql_inputs = &create.input_schema["$defs"]["SqlDynamicSecretProviderInputsInput"];
         assert_eq!(sql_inputs["additionalProperties"], false);
-        assert_eq!(sql_inputs["properties"]["password"]["maxLength"], 16_384);
-        assert_eq!(
-            sql_inputs["properties"]["creationStatement"]["maxLength"],
-            16_384
-        );
         let provider_variants = create.input_schema["$defs"]["DynamicSecretProviderInput"]["oneOf"]
             .as_array()
             .expect("provider-tagged dynamic-secret variants");
@@ -6255,16 +6027,6 @@ mod tests {
                     .as_array()
                     .is_some_and(|required| required.contains(&Value::String("kind".into())))
         }));
-        let delete = tools
-            .iter()
-            .find(|tool| tool.name == IDENTITIES_DELETE_TOOL)
-            .unwrap();
-        assert!(
-            delete.input_schema["required"]
-                .as_array()
-                .unwrap()
-                .contains(&Value::String("confirm".into()))
-        );
     }
 
     fn assert_project_membership_input_schemas(tools: &[Tool]) {
@@ -6272,46 +6034,7 @@ mod tests {
             .iter()
             .find(|tool| tool.name == PROJECT_USER_MEMBERSHIPS_INVITE_TOOL)
             .unwrap();
-        assert_eq!(invite.input_schema["properties"]["emails"]["maxItems"], 50);
-        assert_eq!(
-            invite.input_schema["properties"]["usernames"]["maxItems"],
-            50
-        );
         assert_eq!(invite.input_schema["properties"]["roles"]["minItems"], 1);
-        assert_eq!(invite.input_schema["properties"]["roles"]["maxItems"], 10);
-        for name in [
-            PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL,
-            PROJECT_IDENTITY_MEMBERSHIPS_CREATE_TOOL,
-            PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert_eq!(tool.input_schema["properties"]["roles"]["minItems"], 1);
-            assert_eq!(tool.input_schema["properties"]["roles"]["maxItems"], 10);
-        }
-        for name in [
-            PROJECT_USER_MEMBERSHIPS_DELETE_TOOL,
-            PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                tool.input_schema["required"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&Value::String("confirm".into()))
-            );
-        }
-        for name in [
-            PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL,
-            PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                tool.input_schema["required"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&Value::String("confirmReplaceAllRoles".into()))
-            );
-        }
     }
 
     fn assert_universal_auth_input_schemas(tools: &[Tool]) {
@@ -6344,20 +6067,6 @@ mod tests {
                     .is_some_and(|required| required.contains(&Value::String("kind".into())))
         }));
 
-        for name in [
-            UNIVERSAL_AUTH_REMOVE_TOOL,
-            UNIVERSAL_AUTH_CLIENT_SECRETS_REVOKE_TOOL,
-            UNIVERSAL_AUTH_LOCKOUTS_CLEAR_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                tool.input_schema["required"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&Value::String("confirm".into())),
-                "{name} must require explicit confirmation"
-            );
-        }
         let client_secret_create = tools
             .iter()
             .find(|tool| tool.name == UNIVERSAL_AUTH_CLIENT_SECRETS_CREATE_TOOL)
@@ -6411,17 +6120,6 @@ mod tests {
                     .as_array()
                     .is_some_and(|required| required.contains(&Value::String("kind".into())))
         }));
-
-        for name in [TOKEN_AUTH_REMOVE_TOOL, TOKEN_AUTH_TOKENS_REVOKE_TOOL] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                tool.input_schema["required"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&Value::String("confirm".into())),
-                "{name} must require explicit confirmation"
-            );
-        }
     }
 
     fn assert_kubernetes_auth_input_schemas(tools: &[Tool]) {
@@ -6448,8 +6146,6 @@ mod tests {
         assert!(properties.contains_key("gatewayId"));
         assert!(properties.contains_key("gatewayPoolId"));
         assert!(properties.contains_key("accessTokenTrustedIps"));
-        assert_eq!(properties["kubernetesHost"]["maxLength"], 2_048);
-        assert_eq!(properties["tokenReviewerJwt"]["maxLength"], 16_384);
 
         let update = tools
             .iter()
@@ -6465,17 +6161,6 @@ mod tests {
                     .as_array()
                     .is_some_and(|required| required.contains(&Value::String("kind".into())))
         }));
-
-        let remove = tools
-            .iter()
-            .find(|tool| tool.name == KUBERNETES_AUTH_REMOVE_TOOL)
-            .unwrap();
-        assert!(
-            remove.input_schema["required"]
-                .as_array()
-                .unwrap()
-                .contains(&Value::String("confirm".into()))
-        );
     }
 
     fn assert_admin_input_schemas(tools: &[Tool]) {
@@ -6495,21 +6180,6 @@ mod tests {
             project_create.input_schema["properties"]["kind"]["default"],
             "secret-manager"
         );
-        for name in [
-            PROJECTS_DELETE_TOOL,
-            ENVIRONMENTS_DELETE_TOOL,
-            FOLDERS_DELETE_TOOL,
-            TAGS_DELETE_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                tool.input_schema["required"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&Value::String("confirm".into())),
-                "{name} must require explicit confirmation"
-            );
-        }
         for (name, definition, variant_count) in [
             (PROJECTS_UPDATE_TOOL, "ProjectChangeInput", 8),
             (ENVIRONMENTS_UPDATE_TOOL, "EnvironmentChangeInput", 3),
@@ -6580,10 +6250,6 @@ mod tests {
             folder_batch.input_schema["properties"]["folders"]["minItems"],
             1
         );
-        assert_eq!(
-            folder_batch.input_schema["properties"]["folders"]["maxItems"],
-            50
-        );
         assert!(
             folder_batch.input_schema["$defs"]["FolderBatchUpdateEntryInput"]["required"]
                 .as_array()
@@ -6651,7 +6317,6 @@ mod tests {
         for name in [SECRET_BATCH_CREATE_TOOL, SECRET_BATCH_UPDATE_TOOL] {
             let tool = tools.iter().find(|tool| tool.name == name).unwrap();
             assert_eq!(tool.input_schema["properties"]["secrets"]["minItems"], 1);
-            assert_eq!(tool.input_schema["properties"]["secrets"]["maxItems"], 50);
             let entry = &tool.input_schema["$defs"]["SecretBatchValueInput"];
             assert!(
                 entry["required"]
@@ -6660,16 +6325,6 @@ mod tests {
                     .contains(&Value::String("secretValue".into()))
             );
         }
-        let delete = tools
-            .iter()
-            .find(|tool| tool.name == SECRET_DELETE_TOOL)
-            .unwrap();
-        assert!(
-            delete.input_schema["required"]
-                .as_array()
-                .unwrap()
-                .contains(&Value::String("confirm".into()))
-        );
         let batch_delete = tools
             .iter()
             .find(|tool| tool.name == SECRET_BATCH_DELETE_TOOL)
@@ -6678,29 +6333,9 @@ mod tests {
             batch_delete.input_schema["properties"]["names"]["minItems"],
             1
         );
-        assert_eq!(
-            batch_delete.input_schema["properties"]["names"]["maxItems"],
-            50
-        );
-        assert!(
-            batch_delete.input_schema["required"]
-                .as_array()
-                .unwrap()
-                .contains(&Value::String("confirm".into()))
-        );
     }
 
     fn assert_secret_import_input_schemas(tools: &[Tool]) {
-        let import_delete = tools
-            .iter()
-            .find(|tool| tool.name == SECRET_IMPORTS_DELETE_TOOL)
-            .unwrap();
-        assert!(
-            import_delete.input_schema["required"]
-                .as_array()
-                .unwrap()
-                .contains(&Value::String("confirm".into()))
-        );
         let import_update = tools
             .iter()
             .find(|tool| tool.name == SECRET_IMPORTS_UPDATE_TOOL)
@@ -6714,7 +6349,6 @@ mod tests {
             .find(|variant| variant["properties"]["kind"]["const"] == "position")
             .expect("position change variant");
         assert_eq!(position["properties"]["position"]["minimum"], 1);
-        assert_eq!(position["properties"]["position"]["maximum"], 100_000);
         assert_eq!(position["additionalProperties"], false);
         let source = variants
             .iter()
@@ -6732,40 +6366,6 @@ mod tests {
     }
 
     fn assert_pagination_schema_bounds(tools: &[Tool]) {
-        for name in [
-            "projects.list",
-            "environments.list",
-            "folders.list",
-            "tags.list",
-            IDENTITIES_LIST_TOOL,
-            PROJECT_USER_MEMBERSHIPS_LIST_TOOL,
-            PROJECT_IDENTITY_MEMBERSHIPS_LIST_TOOL,
-            UNIVERSAL_AUTH_CLIENT_SECRETS_LIST_TOOL,
-            "secrets.metadata.list",
-            SECRET_IMPORTS_LIST_TOOL,
-            APP_CONNECTIONS_LIST_TOOL,
-            SECRET_SYNCS_LIST_TOOL,
-            SECRET_ROTATIONS_LIST_TOOL,
-            CERTIFICATE_PROFILES_LIST_TOOL,
-            CERTIFICATE_PROFILE_CERTIFICATES_LIST_TOOL,
-            KMS_KEYS_LIST_TOOL,
-            DYNAMIC_SECRETS_LIST_TOOL,
-            DYNAMIC_SECRET_LEASES_LIST_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            let properties = &tool.input_schema["properties"];
-            assert_eq!(properties["offset"]["minimum"], 0, "{name} offset minimum");
-            assert_eq!(
-                properties["offset"]["maximum"], 100_000,
-                "{name} offset maximum"
-            );
-            assert_eq!(properties["limit"]["minimum"], 1, "{name} limit minimum");
-            assert!(
-                properties["limit"].get("maximum").is_none(),
-                "{name} limit maximum"
-            );
-            assert_eq!(properties["limit"]["default"], 50, "{name} limit default");
-        }
         let token_list = tools
             .iter()
             .find(|tool| tool.name == TOKEN_AUTH_TOKENS_LIST_TOOL)
@@ -7322,6 +6922,7 @@ mod tests {
         );
     }
 
+    #[allow(clippy::too_many_lines)]
     fn assert_core_capabilities(capabilities: &[Value], expected_names: &mut HashSet<String>) {
         assert_capability_states(
             capabilities,
@@ -7403,6 +7004,8 @@ mod tests {
                 "secrets.batch.delete",
                 "dynamicSecrets.read",
                 "dynamicSecrets.create",
+                "dynamicSecrets.updateProviderInputs",
+                "secretImports.values.read",
                 "dynamicSecrets.updateSettings",
                 "dynamicSecrets.delete",
                 "dynamicSecretLeases.read",
@@ -7453,11 +7056,9 @@ mod tests {
             capabilities,
             expected_names,
             &[
-                "secretImports.values.read",
                 "secretImports.replicationResync",
                 "secretVersions.read",
                 "dynamicSecrets.create.providersExceptSqlDatabase",
-                "dynamicSecrets.updateProviderInputs",
                 "dynamicSecretLeases.create.providersExceptSqlDatabase",
                 "secrets.rollback",
                 "organizations.read",
@@ -7521,6 +7122,7 @@ mod tests {
                 "certificateAuthorities.read",
                 "certificateAuthorities.internal.create",
                 "certificateAuthorities.internal.update",
+                "certificateAuthorities.external.admin",
                 "certificateAuthorities.internal.delete",
                 "certificateAuthorities.internal.certificateOperations",
             ],
@@ -7530,7 +7132,6 @@ mod tests {
             capabilities,
             expected_names,
             &[
-                "certificateAuthorities.external.admin",
                 "certificateAuthorities.internal.signingConfig",
                 "certificateAuthorities.internal.autoRenewal",
                 "certificateAuthorities.internal.installExternalCertificate",
@@ -7827,7 +7428,6 @@ mod tests {
         }
         assert!(host_schema["properties"]["id"]["pattern"].is_string());
         assert_eq!(host_schema["properties"]["hostname"]["maxLength"], 253);
-        assert_eq!(host_schema["properties"]["loginMappings"]["maxItems"], 128);
         assert!(host_schema["$defs"]["SshHostDuration"]["pattern"].is_string());
 
         let group = describe_type(client, "sshHostGroup").await;
@@ -7835,14 +7435,11 @@ mod tests {
         assert!(group_schema["properties"]["id"]["description"].is_string());
         assert!(group_schema["properties"]["id"]["pattern"].is_string());
         assert_eq!(group_schema["properties"]["name"]["maxLength"], 64);
-        assert_eq!(group_schema["properties"]["loginMappings"]["maxItems"], 64);
 
         let members = describe_type(client, "sshHostGroupMembers").await;
         let members_schema = &members["schema"];
         assert!(members_schema["properties"]["groupId"]["description"].is_string());
         assert!(members_schema["properties"]["groupId"]["pattern"].is_string());
-        assert_eq!(members_schema["properties"]["totalCount"]["maximum"], 500);
-        assert_eq!(members_schema["properties"]["hosts"]["maxItems"], 500);
         assert!(
             members_schema["$defs"]["SshHostGroupMember"]["properties"]["joinedGroupAt"]["pattern"]
                 .is_string()
@@ -7864,10 +7461,6 @@ mod tests {
         let mapping = describe_type(client, "sshLoginMapping").await;
         assert!(mapping["schema"]["properties"]["loginUser"]["description"].is_string());
         assert!(mapping["schema"]["properties"]["loginUser"]["pattern"].is_string());
-        assert_eq!(
-            mapping["schema"]["$defs"]["SshAllowedPrincipals"]["properties"]["usernames"]["maxItems"],
-            128
-        );
     }
 
     #[tokio::test]

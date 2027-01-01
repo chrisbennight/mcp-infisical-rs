@@ -18,13 +18,8 @@ use crate::{
     InfisicalClient, MutationOperation, ObservableReadOperation, ProjectId, ResourceError,
     SecretValue,
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_bounded_text, is_uuid},
+    resources::{is_text, is_uuid},
 };
-
-const MAX_SSH_CA_NAME_BYTES: usize = 128;
-const MAX_SSH_CA_ENTRIES: usize = 500;
-const MAX_SSH_PUBLIC_KEY_BYTES: usize = 32 * 1024;
-const MAX_SSH_PRIVATE_KEY_BYTES: usize = 128 * 1024;
 
 /// Input validation failures for the pinned SSH certificate-authority contract.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +28,7 @@ pub enum SshCertificateAuthorityInputError {
     InvalidProjectId,
     #[error("SSH certificate-authority ID must be a UUID")]
     InvalidId,
-    #[error("SSH certificate-authority name must be trimmed, control-free, and 1 to 128 bytes")]
+    #[error("SSH certificate-authority name must be non-empty, trimmed and control-free")]
     InvalidName,
     #[error("SSH public key must be a bounded supported OpenSSH public key")]
     InvalidPublicKey,
@@ -167,10 +162,7 @@ impl SshPublicKey {
     pub fn new(value: impl Into<String>) -> Result<Self, SshCertificateAuthorityInputError> {
         let value = value.into();
         let canonical = value.trim();
-        if canonical.is_empty()
-            || canonical.len() > MAX_SSH_PUBLIC_KEY_BYTES
-            || canonical.chars().any(char::is_control)
-        {
+        if canonical.is_empty() || canonical.chars().any(char::is_control) {
             return Err(SshCertificateAuthorityInputError::InvalidPublicKey);
         }
         let parsed = ParsedSshPublicKey::from_openssh(canonical)
@@ -338,7 +330,7 @@ impl SshCertificateAuthority {
 fn validate_name(value: String) -> Result<String, SshCertificateAuthorityInputError> {
     if value.trim() != value
         || value.bytes().all(|byte| byte.is_ascii_whitespace())
-        || !is_bounded_text(&value, MAX_SSH_CA_NAME_BYTES)
+        || !is_text(&value)
     {
         return Err(SshCertificateAuthorityInputError::InvalidName);
     }
@@ -379,7 +371,7 @@ fn parsed_pkcs8_private_key_algorithm(der: &[u8]) -> Option<SshKeyAlgorithm> {
 }
 
 fn private_key_text_is_bounded(value: &str) -> bool {
-    !value.is_empty() && value.len() <= MAX_SSH_PRIVATE_KEY_BYTES && !value.contains('\0')
+    !value.is_empty() && !value.contains('\0')
 }
 
 fn validate_private_key(value: &str) -> Result<SshKeyAlgorithm, SshCertificateAuthorityInputError> {
@@ -673,9 +665,6 @@ impl InfisicalClient {
                 project_id: project_id.clone(),
             })
             .await?;
-        if response.cas.len() > MAX_SSH_CA_ENTRIES {
-            return Err(ResourceError::InvalidSshCertificateAuthorityResponse);
-        }
         let authorities = response
             .cas
             .into_iter()
@@ -741,17 +730,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn create_ssh_certificate_authority(
         &self,
         project_id: &SshProjectId,
         creation: SshCertificateAuthorityCreation,
-        confirm: bool,
     ) -> Result<SshCertificateAuthority, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshCertificateAuthorityCreateNotConfirmed);
-        }
         let (key_algorithm, public_key, private_key, key_source) = match creation.key_material {
             SshCaKeyMaterial::Internal(algorithm) => {
                 (Some(algorithm), None, None, SshCaKeySource::Internal)
@@ -795,18 +780,14 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn replace_ssh_certificate_authority(
         &self,
         project_id: &SshProjectId,
         ca_id: &SshCertificateAuthorityId,
         replacement: &SshCaReplacement,
-        confirm: bool,
     ) -> Result<SshCertificateAuthority, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshCertificateAuthorityReplaceNotConfirmed);
-        }
         let before = self
             .get_ssh_certificate_authority(project_id, ca_id)
             .await?;
@@ -829,21 +810,17 @@ impl InfisicalClient {
         Ok(authority)
     }
 
-    /// Delete one exact SSH CA after explicit confirmation and ownership preflight.
+    /// Delete one exact SSH CA after ownership preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn delete_ssh_certificate_authority(
         &self,
         project_id: &SshProjectId,
         ca_id: &SshCertificateAuthorityId,
-        confirm: bool,
     ) -> Result<SshCertificateAuthoritySummary, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshCertificateAuthorityDeleteNotConfirmed);
-        }
         let before = self
             .get_ssh_certificate_authority(project_id, ca_id)
             .await?;
@@ -869,10 +846,9 @@ mod tests {
     };
 
     use super::{
-        MAX_SSH_PRIVATE_KEY_BYTES, SshCaKeyMaterial, SshCaReplacement, SshCaStatus,
-        SshCertificateAuthorityCreation, SshCertificateAuthorityId,
-        SshCertificateAuthorityInputError, SshKeyAlgorithm, SshProjectId, SshPublicKey,
-        validate_private_key,
+        SshCaKeyMaterial, SshCaReplacement, SshCaStatus, SshCertificateAuthorityCreation,
+        SshCertificateAuthorityId, SshCertificateAuthorityInputError, SshKeyAlgorithm,
+        SshProjectId, SshPublicKey, validate_private_key,
     };
     use crate::{
         InfisicalClient, ResourceError, SecretValue,
@@ -929,7 +905,6 @@ mod tests {
             .create_ssh_certificate_authority(
                 &SshProjectId::new(PROJECT_ID).unwrap(),
                 SshCertificateAuthorityCreation::new("primary-ca", key_material).unwrap(),
-                true,
             )
             .await;
         assert!(matches!(
@@ -996,12 +971,6 @@ mod tests {
     fn ssh_ca_key_private_inputs_are_structurally_parsed_and_bounded() {
         assert!(!super::private_key_text_is_bounded(""));
         assert!(super::private_key_text_is_bounded("A"));
-        assert!(super::private_key_text_is_bounded(
-            &"A".repeat(MAX_SSH_PRIVATE_KEY_BYTES)
-        ));
-        assert!(!super::private_key_text_is_bounded(
-            &"A".repeat(MAX_SSH_PRIVATE_KEY_BYTES + 1)
-        ));
         assert!(!super::private_key_text_is_bounded("A\0B"));
         let parsed_private_key = super::ParsedSshPrivateKey::from_openssh(private_key()).unwrap();
         assert!(!parsed_private_key.is_encrypted());
@@ -1041,8 +1010,6 @@ mod tests {
         ] {
             assert_eq!(validate_private_key(key), Ok(algorithm));
         }
-
-        let oversized = format!("{}{}", private_key(), "A".repeat(MAX_SSH_PRIVATE_KEY_BYTES));
         for invalid in [
             String::new(),
             format!("{}\0", private_key()),
@@ -1051,7 +1018,6 @@ mod tests {
             "-----BEGIN RSA PRIVATE KEY-----\nAQID\n-----END RSA PRIVATE KEY-----".into(),
             "-----BEGIN EC PRIVATE KEY-----\nAQID\n-----END EC PRIVATE KEY-----".into(),
             "-----BEGIN PRIVATE KEY-----\nAQID\n-----END PRIVATE KEY-----".into(),
-            oversized,
         ] {
             assert_eq!(
                 validate_private_key(&invalid),
@@ -1160,42 +1126,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unconfirmed_ssh_ca_mutations_fail_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = SshProjectId::new(PROJECT_ID).unwrap();
-        let ca_id = SshCertificateAuthorityId::new(CA_ID).unwrap();
-        let creation = SshCertificateAuthorityCreation::new(
-            "primary-ca",
-            SshCaKeyMaterial::Internal(SshKeyAlgorithm::Ed25519),
-        )
-        .unwrap();
-        assert!(matches!(
-            client
-                .create_ssh_certificate_authority(&project_id, creation, false)
-                .await,
-            Err(ResourceError::SshCertificateAuthorityCreateNotConfirmed)
-        ));
-        assert!(matches!(
-            client
-                .replace_ssh_certificate_authority(
-                    &project_id,
-                    &ca_id,
-                    &SshCaReplacement::new("renamed-ca", SshCaStatus::Disabled).unwrap(),
-                    false,
-                )
-                .await,
-            Err(ResourceError::SshCertificateAuthorityReplaceNotConfirmed)
-        ));
-        assert!(matches!(
-            client
-                .delete_ssh_certificate_authority(&project_id, &ca_id, false)
-                .await,
-            Err(ResourceError::SshCertificateAuthorityDeleteNotConfirmed)
-        ));
-    }
-
-    #[tokio::test]
     async fn ssh_ca_creation_sends_one_exact_project_scoped_mutation() {
         let server = MockServer::start().await;
         mount_login(&server, "ssh-ca-create-token").await;
@@ -1222,7 +1152,6 @@ mod tests {
                     SshCaKeyMaterial::Internal(SshKeyAlgorithm::Ed25519),
                 )
                 .unwrap(),
-                true,
             )
             .await
             .unwrap();
@@ -1287,7 +1216,6 @@ mod tests {
                     .unwrap(),
                 )
                 .unwrap(),
-                true,
             )
             .await
             .unwrap();
@@ -1343,7 +1271,6 @@ mod tests {
                 &project_id,
                 &ca_id,
                 &SshCaReplacement::new("renamed-ca", SshCaStatus::Disabled).unwrap(),
-                true,
             )
             .await
             .unwrap();
@@ -1356,7 +1283,7 @@ mod tests {
             public_key()
         );
         let deleted = client
-            .delete_ssh_certificate_authority(&project_id, &ca_id, true)
+            .delete_ssh_certificate_authority(&project_id, &ca_id)
             .await
             .unwrap();
         assert_eq!(deleted.friendly_name, "renamed-ca");

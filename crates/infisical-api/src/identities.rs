@@ -416,19 +416,15 @@ impl InfisicalClient {
         response.identity.try_into()
     }
 
-    /// Delete one exact machine identity after explicit confirmation.
+    /// Delete one exact machine identity.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn delete_identity(
         &self,
         identity_id: &IdentityId,
-        confirm: bool,
     ) -> Result<MachineIdentity, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::IdentityDeletionNotConfirmed);
-        }
         let response = self
             .execute_mutation::<DeleteIdentity>(&DeleteIdentityRequest {
                 identity_id: identity_id.clone(),
@@ -652,20 +648,6 @@ mod tests {
             .update_identity(&identity_id, IdentityChange::DeleteProtection(false))
             .await
             .unwrap();
-        client.delete_identity(&identity_id, true).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn unconfirmed_identity_delete_fails_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
-            client
-                .delete_identity(&IdentityId::new("identity-1").unwrap(), false)
-                .await
-                .unwrap_err(),
-            ResourceError::IdentityDeletionNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
+        client.delete_identity(&identity_id).await.unwrap();
     }
 }

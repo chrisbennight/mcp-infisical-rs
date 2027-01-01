@@ -1,4 +1,4 @@
-//! Corrections derived from declared schemas, without reflecting request values.
+//! Corrections that name the wrong argument and say what was wrong with it.
 
 use rmcp::ErrorData;
 use serde_json::{Map, Value, json};
@@ -7,52 +7,81 @@ use serde_path_to_error::{Error, Segment};
 pub(crate) fn correction(
     error: &Error<serde_json::Error>,
     schema: &Value,
-    fallback: &'static str,
+    fallback: &str,
 ) -> ErrorData {
     let mut path = String::from("/arguments");
-    let mut current = schema;
-    let mut complete = error.path().iter().len() <= 32;
-    for segment in error.path().iter().take(32) {
-        let next = match segment {
-            Segment::Map { key } => property(current, schema, key, 0)
-                .map(|child| (child, key.replace('~', "~0").replace('/', "~1"))),
-            Segment::Seq { index } => resolve(current, schema, 0)
-                .and_then(|parent| parent.get("items"))
-                .map(|child| (child, index.to_string())),
-            Segment::Enum { .. } | Segment::Unknown => None,
+    let mut current = Some(schema);
+    for segment in error.path() {
+        let name = match segment {
+            Segment::Map { key } => key.clone(),
+            Segment::Enum { variant } => variant.clone(),
+            Segment::Seq { index } => index.to_string(),
+            Segment::Unknown => break,
         };
-        let Some((child, name)) = next else {
-            complete = false;
-            break;
-        };
-        if path.len() + name.len() + 1 > 512 {
-            complete = false;
-            break;
-        }
-        path.push('/');
-        path.push_str(&name);
-        current = child;
+        current = current.and_then(|parent| match segment {
+            Segment::Seq { .. } => resolve(parent, schema, 0)?.get("items"),
+            _ => property(parent, schema, &name, 0),
+        });
+        push(&mut path, &name);
     }
 
-    // Serde's message is inspected only for a missing declared field. Its text,
-    // including rejected values or unknown property names, is never returned.
     let message = error.inner().to_string();
-    let missing = message
-        .strip_prefix("missing field `")
-        .and_then(|name| name.strip_suffix('`'))
-        .filter(|name| complete && property(current, schema, name, 0).is_some());
-    let correction = if let Some(name) = missing {
-        let escaped = name.replace('~', "~0").replace('/', "~1");
-        if path.len() + escaped.len() < 512 {
-            path.push('/');
-            path.push_str(&escaped);
-        }
-        format!("Missing required property {}.", json!(name))
-    } else {
-        let constraints = constraints(current, schema);
-        format!("{fallback}. Correct {path}; declared constraints: {constraints}")
+    let named = |prefix: &str| {
+        message
+            .strip_prefix(prefix)
+            .and_then(|rest| rest.split('`').next())
     };
-    ErrorData::invalid_params(correction, Some(json!({"argumentFieldPath": path})))
+    if let Some(name) = named("missing field `") {
+        push(&mut path, name);
+        return invalid(format!("Missing required property {}.", json!(name)), &path);
+    }
+    if let Some(name) = named("unknown field `")
+        && !path.ends_with(&format!("/{}", escaped(name)))
+    {
+        push(&mut path, name);
+    }
+    let constraints = current.map_or_else(
+        || "see the operation's inputSchema".to_owned(),
+        |current| constraints(current, schema),
+    );
+    invalid(
+        format!("{fallback}. {path}: {message}. Declared constraints: {constraints}"),
+        &path,
+    )
+}
+
+/// Name every argument that breaks the published schema.
+pub(crate) fn schema_violations(validator: &jsonschema::Validator, arguments: &Value) -> ErrorData {
+    let mut first = None;
+    let problems = validator
+        .iter_errors(arguments)
+        .map(|error| {
+            let path = format!("/arguments{}", error.instance_path());
+            let problem = format!("{path}: {error}");
+            first.get_or_insert(path);
+            problem
+        })
+        .collect::<Vec<_>>();
+    invalid(
+        format!(
+            "Arguments do not match the operation schema. {}",
+            problems.join("; ")
+        ),
+        first.as_deref().unwrap_or("/arguments"),
+    )
+}
+
+fn invalid(message: String, path: &str) -> ErrorData {
+    ErrorData::invalid_params(message, Some(json!({"argumentFieldPath": path})))
+}
+
+fn escaped(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
+}
+
+fn push(path: &mut String, name: &str) {
+    path.push('/');
+    path.push_str(&escaped(name));
 }
 
 fn resolve<'a>(schema: &'a Value, root: &'a Value, depth: usize) -> Option<&'a Value> {
@@ -211,21 +240,17 @@ mod tests {
     }
 
     #[test]
-    fn invalid_values_and_unknown_property_names_never_escape() {
-        for input in [
-            json!({"projectId":"fixture", "limit":"sensitive-value-canary"}),
-            json!({"projectId":"fixture", "limit":1, "sensitive-key-canary":"sensitive-value-canary"}),
-        ] {
-            let error = error(input);
-            let wire = serde_json::to_string(&error).unwrap();
-            assert!(!wire.contains("sensitive-value-canary"));
-            assert!(!wire.contains("sensitive-key-canary"));
-            assert!(wire.contains("projectId") || wire.contains("integer"));
-        }
-        let error = error(json!({"projectId":"fixture", "limit":"sensitive-value-canary"}));
-        assert_eq!(error.data.unwrap()["argumentFieldPath"], "/arguments/limit");
-        assert!(error.message.contains("integer"));
-        assert!(error.message.contains("minimum"));
+    fn wrong_and_unknown_arguments_are_named_with_the_reason() {
+        let wrong = error(json!({"projectId":"fixture", "limit":"many"}));
+        assert!(wrong.message.contains("many"), "{}", wrong.message);
+        assert!(wrong.message.contains("minimum"), "{}", wrong.message);
+        assert_eq!(wrong.data.unwrap()["argumentFieldPath"], "/arguments/limit");
+        let unknown = error(json!({"projectId":"fixture", "limit":1, "confirm":true}));
+        assert!(unknown.message.contains("unknown field `confirm`"));
+        assert_eq!(
+            unknown.data.unwrap()["argumentFieldPath"],
+            "/arguments/confirm"
+        );
     }
 
     #[test]
@@ -235,8 +260,7 @@ mod tests {
             #[allow(dead_code)]
             entries: Vec<Input>,
         }
-        let arguments =
-            json!({"entries":[{"projectId":"fixture", "limit":"sensitive-value-canary"}]});
+        let arguments = json!({"entries":[{"projectId":"fixture", "limit":"many"}]});
         let error = serde_path_to_error::deserialize::<_, Batch>(arguments)
             .err()
             .unwrap();
@@ -249,17 +273,16 @@ mod tests {
             error.data.unwrap()["argumentFieldPath"],
             "/arguments/entries/0/limit"
         );
-        assert!(!error.message.contains("sensitive-value-canary"));
     }
 
     #[test]
-    fn dynamic_map_keys_stop_at_the_declared_parent() {
+    fn dynamic_map_keys_are_named() {
         #[derive(Deserialize, JsonSchema)]
         struct Dynamic {
             #[allow(dead_code)]
             entries: std::collections::BTreeMap<String, usize>,
         }
-        let arguments = json!({"entries":{"sensitive-key-canary":"sensitive-value-canary"}});
+        let arguments = json!({"entries":{"first":"many"}});
         let error = serde_path_to_error::deserialize::<_, Dynamic>(arguments)
             .err()
             .unwrap();
@@ -270,10 +293,8 @@ mod tests {
         );
         assert_eq!(
             error.data.unwrap()["argumentFieldPath"],
-            "/arguments/entries"
+            "/arguments/entries/first"
         );
-        assert!(!error.message.contains("sensitive-key-canary"));
-        assert!(!error.message.contains("sensitive-value-canary"));
     }
 
     #[test]

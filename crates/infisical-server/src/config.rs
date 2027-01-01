@@ -12,12 +12,12 @@ const DEFAULT_PORT: u16 = 8000;
 const DEFAULT_ALLOWED_HOSTS: &str = "localhost,127.0.0.1";
 const DEFAULT_REQUEST_TIMEOUT_SECONDS: u64 = 30;
 const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 32;
-const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
+/// Holds the largest KMS payload Infisical takes, 1 MiB, in its base64 form.
+const DEFAULT_MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 const IDENTITY_REQUEST_TIMEOUT_SECONDS: u64 = 3;
 const IDENTITY_CACHE_SECONDS: u64 = 300;
 const DEFAULT_FILE_TTL_SECONDS: u64 = 120;
 const DEFAULT_FILE_MAX_STAGED: usize = 16;
-const MAXIMUM_IDENTITY_AUDIENCE_BYTES: usize = 255;
 
 pub struct Settings {
     pub approval: Option<crate::human_approval::ApprovalSettings>,
@@ -103,7 +103,6 @@ impl StdioSettings {
                 "INFISICAL_MCP_MAX_BODY_BYTES",
                 DEFAULT_MAX_BODY_BYTES,
                 1024,
-                16 * 1024 * 1024,
             )?,
         })
     }
@@ -214,19 +213,16 @@ impl Settings {
                 "INFISICAL_MCP_REQUEST_TIMEOUT_SECONDS",
                 DEFAULT_REQUEST_TIMEOUT_SECONDS,
                 1,
-                120,
             )?),
             max_concurrent_requests: parse_number(
                 "INFISICAL_MCP_MAX_CONCURRENT_REQUESTS",
                 DEFAULT_MAX_CONCURRENT_REQUESTS,
                 1,
-                1024,
             )?,
             max_body_bytes: parse_number(
                 "INFISICAL_MCP_MAX_BODY_BYTES",
                 DEFAULT_MAX_BODY_BYTES,
                 1024,
-                16 * 1024 * 1024,
             )?,
             bearers,
             identity,
@@ -244,7 +240,7 @@ impl Settings {
     pub fn listener_from_env() -> Result<ListenerSettings, SettingsError> {
         Ok(ListenerSettings {
             host: value_or("INFISICAL_MCP_HOST", DEFAULT_HOST),
-            port: parse_number("INFISICAL_MCP_PORT", DEFAULT_PORT, 1, u16::MAX)?,
+            port: parse_number("INFISICAL_MCP_PORT", DEFAULT_PORT, 1)?,
         })
     }
 }
@@ -295,26 +291,22 @@ fn approval_settings_from_env()
                 "INFISICAL_MCP_APPROVAL_PENDING_TTL_SECONDS",
                 900,
                 1,
-                86400,
             )?),
             once_ttl: Duration::from_secs(parse_number(
                 "INFISICAL_MCP_APPROVAL_ONCE_TTL_SECONDS",
                 300,
                 1,
-                3600,
             )?),
             max_duration: Duration::from_secs(parse_number(
                 "INFISICAL_MCP_APPROVAL_MAX_DURATION_SECONDS",
                 86400,
                 1,
-                31_536_000,
             )?),
-            max_sessions: parse_number("INFISICAL_MCP_APPROVAL_MAX_SESSIONS", 256, 1, 1024)?,
+            max_sessions: parse_number("INFISICAL_MCP_APPROVAL_MAX_SESSIONS", 256, 1)?,
             max_pending_per_owner: parse_number(
                 "INFISICAL_MCP_APPROVAL_MAX_PENDING_PER_CLIENT",
                 8,
                 1,
-                1024,
             )?,
         },
     }))
@@ -352,11 +344,20 @@ fn infisical_from_env() -> Result<InfisicalClient, SettingsError> {
         false,
     )?;
     settings.organization_slug = optional("INFISICAL_UNIVERSAL_AUTH_ORGANIZATION_SLUG");
+    settings.request_timeout = Duration::from_secs(parse_number(
+        "INFISICAL_API_REQUEST_TIMEOUT_SECONDS",
+        settings.request_timeout.as_secs(),
+        1,
+    )?);
+    settings.max_response_bytes = parse_number(
+        "INFISICAL_API_MAX_RESPONSE_BYTES",
+        settings.max_response_bytes,
+        1,
+    )?;
     settings.max_concurrent_requests = parse_number(
         "INFISICAL_API_MAX_CONCURRENT_REQUESTS",
         settings.max_concurrent_requests,
         1,
-        256,
     )?;
     Ok(InfisicalClient::new(settings)?)
 }
@@ -411,14 +412,9 @@ fn parse_boolean(
     }
 }
 
-fn parse_number<T>(
-    variable: &'static str,
-    default: T,
-    minimum: T,
-    maximum: T,
-) -> Result<T, SettingsError>
+fn parse_number<T>(variable: &'static str, default: T, minimum: T) -> Result<T, SettingsError>
 where
-    T: Copy + PartialOrd + std::str::FromStr,
+    T: Copy + PartialOrd + std::str::FromStr + std::fmt::Display,
     T::Err: std::fmt::Display,
 {
     let value = match optional(variable) {
@@ -428,10 +424,10 @@ where
         })?,
         None => default,
     };
-    if value < minimum || value > maximum {
+    if value < minimum {
         return Err(SettingsError::Invalid {
             variable,
-            message: "value is outside the supported range".to_owned(),
+            message: format!("must be at least {minimum}"),
         });
     }
     Ok(value)
@@ -458,23 +454,16 @@ fn file_settings_from_env() -> Result<Option<FileSettings>, SettingsError> {
             "INFISICAL_MCP_FILE_TTL_SECONDS",
             DEFAULT_FILE_TTL_SECONDS,
             10,
-            3600,
         )?),
         // The floor is 2 because
         // one call may legitimately stage two entries: a whole-result envelope
         // plus the secret reference it wraps. A cap of 1 would make that
         // combination impossible by construction rather than merely contended.
-        max_staged: parse_number(
-            "INFISICAL_MCP_FILE_MAX_STAGED",
-            DEFAULT_FILE_MAX_STAGED,
-            2,
-            64,
-        )?,
+        max_staged: parse_number("INFISICAL_MCP_FILE_MAX_STAGED", DEFAULT_FILE_MAX_STAGED, 2)?,
         max_staged_bytes: parse_number(
             "INFISICAL_MCP_FILE_MAX_STAGED_BYTES",
             512 * 1024 * 1024,
             2 * infisical_mcp::files::MAX_ENVELOPE_BYTES,
-            1024 * 1024 * 1024,
         )?,
     }))
 }
@@ -542,7 +531,6 @@ fn authentik_from_env() -> Result<Option<IdentityVerifierSettings>, SettingsErro
                 issuer,
                 audience,
                 actor: Some(actor),
-                allow_private_http: false,
                 request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
                 cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
             }))
@@ -570,9 +558,7 @@ fn identity_audience_from_env() -> Result<Option<String>, SettingsError> {
 fn invalid_identity_audience() -> SettingsError {
     SettingsError::Invalid {
         variable: IDENTITY_AUDIENCE_VARIABLE,
-        message: format!(
-            "use 1 to {MAXIMUM_IDENTITY_AUDIENCE_BYTES} visible ASCII characters with no spaces"
-        ),
+        message: "use visible ASCII characters with no spaces".into(),
     }
 }
 
@@ -581,16 +567,13 @@ fn invalid_identity_audience() -> SettingsError {
 ///
 /// The gateway issues each token for the name this server is registered under, so a
 /// second instance registered under another name must accept that name instead. The
-/// value is compared exactly, so empty values, whitespace, control characters and very
-/// long values are refused at startup rather than silently rejecting every call.
+/// value is compared exactly, so empty values, whitespace and control characters
+/// are refused at startup rather than silently rejecting every call.
 fn parse_identity_audience(value: Option<String>) -> Result<String, SettingsError> {
     let Some(audience) = value else {
         return Ok(infisical_mcp::MCP_SERVER_NAME.to_owned());
     };
-    if audience.is_empty()
-        || audience.len() > MAXIMUM_IDENTITY_AUDIENCE_BYTES
-        || !audience.bytes().all(|byte| byte.is_ascii_graphic())
-    {
+    if audience.is_empty() || !audience.bytes().all(|byte| byte.is_ascii_graphic()) {
         return Err(invalid_identity_audience());
     }
     Ok(audience)
@@ -668,10 +651,6 @@ mod tests {
             parse_identity_audience(Some("infisical_parents".into())).unwrap(),
             "infisical_parents"
         );
-        assert_eq!(
-            parse_identity_audience(Some("a".repeat(255))).unwrap(),
-            "a".repeat(255)
-        );
         for invalid in [
             "",
             " ",
@@ -680,7 +659,6 @@ mod tests {
             "infisical parents",
             "infisical\tparents",
             "é",
-            &"a".repeat(256),
         ] {
             assert!(
                 parse_identity_audience(Some(invalid.to_owned())).is_err(),

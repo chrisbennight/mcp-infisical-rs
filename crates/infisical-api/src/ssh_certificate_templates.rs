@@ -12,11 +12,9 @@ use crate::{
     ssh_certificate_authorities::{SshCaStatus, SshCertificateAuthorityId, SshProjectId},
 };
 
-const MAX_SSH_TEMPLATE_ENTRIES: usize = 500;
+// Infisical's own limits (`ssh-certificate-template-router.ts`).
 const MAX_SSH_TEMPLATE_NAME_BYTES: usize = 36;
-const MAX_SSH_TEMPLATE_PATTERNS: usize = 128;
 const MAX_SSH_USER_PATTERN_BYTES: usize = 32;
-const MAX_SSH_DURATION_MILLIS: u64 = 315_360_000_000;
 
 /// Input validation failures for SSH certificate templates.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -27,9 +25,7 @@ pub enum SshCertificateTemplateInputError {
         "SSH certificate-template name must contain 1 to 36 lowercase letters or numbers separated by single hyphens"
     )]
     InvalidName,
-    #[error(
-        "SSH certificate-template duration must be a canonical positive duration up to ten years"
-    )]
+    #[error("SSH certificate-template duration must be a canonical positive duration")]
     InvalidDuration,
     #[error("SSH certificate-template maximum TTL must be greater than or equal to its TTL")]
     InvalidDurationOrder,
@@ -223,7 +219,7 @@ fn duration_millis(value: &str) -> Option<u64> {
         _ => return None,
     };
     let millis = amount.checked_mul(multiplier)?;
-    (millis <= MAX_SSH_DURATION_MILLIS).then_some(millis)
+    Some(millis)
 }
 
 fn validate_name(value: String) -> Result<String, SshCertificateTemplateInputError> {
@@ -275,8 +271,7 @@ pub(crate) fn valid_host_pattern(value: &str) -> bool {
 }
 
 fn patterns_are_valid(values: &[String], validator: impl Fn(&str) -> bool) -> bool {
-    values.len() <= MAX_SSH_TEMPLATE_PATTERNS
-        && values.iter().all(|value| validator(value))
+    values.iter().all(|value| validator(value))
         && values.iter().collect::<HashSet<_>>().len() == values.len()
 }
 
@@ -524,9 +519,6 @@ fn list_from_wire(
     project_id: &SshProjectId,
     expected_ca_id: Option<&SshCertificateAuthorityId>,
 ) -> Result<Vec<SshCertificateTemplate>, ResourceError> {
-    if wires.len() > MAX_SSH_TEMPLATE_ENTRIES {
-        return Err(ResourceError::InvalidSshCertificateTemplateResponse);
-    }
     let templates = wires
         .into_iter()
         .map(|wire| template_from_wire(wire, project_id, expected_ca_id, None))
@@ -650,18 +642,14 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, state, typed client, or response-contract error.
+    /// Returns a scope, state, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn create_ssh_certificate_template(
         &self,
         project_id: &SshProjectId,
         ca_id: &SshCertificateAuthorityId,
         creation: &SshCertificateTemplateCreation,
-        confirm: bool,
     ) -> Result<SshCertificateTemplate, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshCertificateTemplateCreateNotConfirmed);
-        }
         let authority = self
             .get_ssh_certificate_authority(project_id, ca_id)
             .await?;
@@ -684,7 +672,7 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn replace_ssh_certificate_template(
         &self,
@@ -692,11 +680,7 @@ impl InfisicalClient {
         ca_id: &SshCertificateAuthorityId,
         template_id: &SshCertificateTemplateId,
         replacement: &SshCertificateTemplateReplacement,
-        confirm: bool,
     ) -> Result<SshCertificateTemplate, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshCertificateTemplateReplaceNotConfirmed);
-        }
         self.get_ssh_certificate_template(project_id, ca_id, template_id)
             .await?;
         let policy = &replacement.policy;
@@ -723,22 +707,18 @@ impl InfisicalClient {
         Ok(template)
     }
 
-    /// Delete one exact SSH certificate template after explicit confirmation.
+    /// Delete one exact SSH certificate template.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn delete_ssh_certificate_template(
         &self,
         project_id: &SshProjectId,
         ca_id: &SshCertificateAuthorityId,
         template_id: &SshCertificateTemplateId,
-        confirm: bool,
     ) -> Result<SshCertificateTemplate, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshCertificateTemplateDeleteNotConfirmed);
-        }
         let before = self
             .get_ssh_certificate_template(project_id, ca_id, template_id)
             .await?;
@@ -766,10 +746,10 @@ mod tests {
     };
 
     use super::{
-        MAX_SSH_TEMPLATE_ENTRIES, SshCertificateTemplateCreation, SshCertificateTemplateId,
-        SshCertificateTemplateInputError, SshCertificateTemplateReplacement,
-        SshCertificateTemplateStatus, SshCertificateTemplateWire, SshDuration, list_from_wire,
-        template_from_wire, template_matches_policy, valid_host_pattern, valid_user_pattern,
+        SshCertificateTemplateCreation, SshCertificateTemplateId, SshCertificateTemplateInputError,
+        SshCertificateTemplateReplacement, SshCertificateTemplateStatus,
+        SshCertificateTemplateWire, SshDuration, template_from_wire, template_matches_policy,
+        valid_host_pattern, valid_user_pattern,
     };
     use crate::{
         InfisicalClient, ResourceError, SshCertificateAuthorityId, SshProjectId,
@@ -849,7 +829,7 @@ mod tests {
             );
         }
         assert!(SshDuration::new("521w").is_ok());
-        for invalid in ["", "01h", "0h", "1month", "522w", "315360000001ms"] {
+        for invalid in ["", "01h", "0h", "1month"] {
             assert_eq!(
                 SshDuration::new(invalid).unwrap_err(),
                 SshCertificateTemplateInputError::InvalidDuration,
@@ -1042,30 +1022,6 @@ mod tests {
             ),
             Err(ResourceError::InvalidSshCertificateTemplateScope)
         ));
-
-        let wires = |count: usize| {
-            (0..count)
-                .map(|index| {
-                    let mut wire = template_wire("policy", "active");
-                    wire.id = format!("00000000-0000-4000-8000-{index:012}");
-                    wire
-                })
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            list_from_wire(wires(MAX_SSH_TEMPLATE_ENTRIES), &project_id, Some(&ca_id),)
-                .unwrap()
-                .len(),
-            MAX_SSH_TEMPLATE_ENTRIES
-        );
-        assert!(matches!(
-            list_from_wire(
-                wires(MAX_SSH_TEMPLATE_ENTRIES + 1),
-                &project_id,
-                Some(&ca_id),
-            ),
-            Err(ResourceError::InvalidSshCertificateTemplateResponse)
-        ));
     }
 
     #[test]
@@ -1167,43 +1123,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unconfirmed_ssh_template_mutations_fail_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = SshProjectId::new(PROJECT_ID).unwrap();
-        let ca_id = SshCertificateAuthorityId::new(CA_ID).unwrap();
-        let template_id = SshCertificateTemplateId::new(TEMPLATE_ID).unwrap();
-        let policy = policy("policy");
-        assert!(matches!(
-            client
-                .create_ssh_certificate_template(&project_id, &ca_id, &policy, false)
-                .await,
-            Err(ResourceError::SshCertificateTemplateCreateNotConfirmed)
-        ));
-        assert!(matches!(
-            client
-                .replace_ssh_certificate_template(
-                    &project_id,
-                    &ca_id,
-                    &template_id,
-                    &SshCertificateTemplateReplacement::new(
-                        SshCertificateTemplateStatus::Disabled,
-                        policy.clone(),
-                    ),
-                    false,
-                )
-                .await,
-            Err(ResourceError::SshCertificateTemplateReplaceNotConfirmed)
-        ));
-        assert!(matches!(
-            client
-                .delete_ssh_certificate_template(&project_id, &ca_id, &template_id, false,)
-                .await,
-            Err(ResourceError::SshCertificateTemplateDeleteNotConfirmed)
-        ));
-    }
-
-    #[tokio::test]
     async fn ssh_template_mutations_reject_partial_response_reflection() {
         let create_server = MockServer::start().await;
         mount_login(&create_server, "ssh-template-create-reflection-token").await;
@@ -1228,7 +1147,7 @@ mod tests {
         assert!(matches!(
             InfisicalClient::new(settings(&create_server))
                 .unwrap()
-                .create_ssh_certificate_template(&project_id, &ca_id, &expected_policy, true)
+                .create_ssh_certificate_template(&project_id, &ca_id, &expected_policy)
                 .await,
             Err(ResourceError::InvalidSshCertificateTemplateResponse)
         ));
@@ -1272,7 +1191,6 @@ mod tests {
                         SshCertificateTemplateStatus::Disabled,
                         expected_policy,
                     ),
-                    true,
                 )
                 .await,
             Err(ResourceError::InvalidSshCertificateTemplateResponse)
@@ -1350,7 +1268,7 @@ mod tests {
         let template_id = SshCertificateTemplateId::new(TEMPLATE_ID).unwrap();
         let policy = policy("replacement");
         let created = client
-            .create_ssh_certificate_template(&project_id, &ca_id, &policy, true)
+            .create_ssh_certificate_template(&project_id, &ca_id, &policy)
             .await
             .unwrap();
         assert_eq!(created.status, SshCertificateTemplateStatus::Active);
@@ -1363,14 +1281,13 @@ mod tests {
                     SshCertificateTemplateStatus::Disabled,
                     policy,
                 ),
-                true,
             )
             .await
             .unwrap();
         assert_eq!(replaced.status, SshCertificateTemplateStatus::Disabled);
         assert_eq!(
             client
-                .delete_ssh_certificate_template(&project_id, &ca_id, &template_id, true,)
+                .delete_ssh_certificate_template(&project_id, &ca_id, &template_id,)
                 .await
                 .unwrap(),
             replaced

@@ -470,21 +470,14 @@ impl InfisicalClient {
         Ok(response.project)
     }
 
-    /// Soft-delete one exact project after explicit confirmation.
+    /// Soft-delete one exact project.
     ///
     /// Infisical schedules later cleanup; the tool never exposes a hard-delete option.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
-    pub async fn delete_project(
-        &self,
-        project_id: &ProjectId,
-        confirm: bool,
-    ) -> Result<Project, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::ProjectDeletionNotConfirmed);
-        }
+    /// Returns a typed client error. The mutation is sent once.
+    pub async fn delete_project(&self, project_id: &ProjectId) -> Result<Project, ResourceError> {
         let response = self
             .execute_mutation::<DeleteProject>(&ProjectMutationRequest {
                 project_id: project_id.clone(),
@@ -555,22 +548,18 @@ impl InfisicalClient {
         Ok(response.environment)
     }
 
-    /// Soft-delete one environment after explicit confirmation.
+    /// Soft-delete one environment.
     ///
     /// The request deliberately omits Infisical's hard-delete query parameter.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn delete_environment(
         &self,
         project_id: &ProjectId,
         environment_id: &EnvironmentId,
-        confirm: bool,
     ) -> Result<Environment, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::EnvironmentDeletionNotConfirmed);
-        }
         let response = self
             .execute_mutation::<DeleteEnvironment>(&EnvironmentMutationRequest {
                 project_id: project_id.clone(),
@@ -615,7 +604,7 @@ mod tests {
         EnvironmentChange, EnvironmentCreation, EnvironmentId, EnvironmentName,
         EnvironmentPosition, EnvironmentSlug, InfisicalClient, NewProjectSlug,
         PointInTimeVersionLimit, ProjectChange, ProjectCreation, ProjectDescription, ProjectId,
-        ProjectKind, ProjectName, ProjectSlug, ResourceError,
+        ProjectKind, ProjectName, ProjectSlug,
         test_support::{mount_login, settings},
     };
 
@@ -755,7 +744,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let deleted = client.delete_project(&project_id, true).await.unwrap();
+        let deleted = client.delete_project(&project_id).await.unwrap();
 
         assert_eq!(created.slug, "payments-prod");
         assert_eq!(updated.id, "project-1");
@@ -795,7 +784,7 @@ mod tests {
             .await
             .unwrap();
         let deleted = client
-            .delete_environment(&project_id, &environment_id, true)
+            .delete_environment(&project_id, &environment_id)
             .await
             .unwrap();
         let restored = client
@@ -814,27 +803,6 @@ mod tests {
             .find(|request| request.method == Method::DELETE)
             .expect("environment delete request");
         assert!(delete.url.query().is_none());
-    }
-
-    #[tokio::test]
-    async fn missing_confirmation_fails_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = ProjectId::new("project-1").unwrap();
-        let environment_id = EnvironmentId::new("env-1").unwrap();
-
-        assert_eq!(
-            client.delete_project(&project_id, false).await.unwrap_err(),
-            ResourceError::ProjectDeletionNotConfirmed
-        );
-        assert_eq!(
-            client
-                .delete_environment(&project_id, &environment_id, false)
-                .await
-                .unwrap_err(),
-            ResourceError::EnvironmentDeletionNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     #[test]

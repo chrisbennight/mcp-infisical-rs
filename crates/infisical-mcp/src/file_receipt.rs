@@ -21,7 +21,7 @@ pub(super) struct ReconciliationReference {
     /// Resource to inspect before revoking, replacing, or repeating issuance.
     kind: ResourceKind,
     /// Non-secret resource identifier; retain the original request scope as well.
-    #[schemars(length(min = 1, max = 128))]
+    #[schemars(length(min = 1))]
     id: String,
 }
 
@@ -49,7 +49,6 @@ pub(super) fn references(operation: &str, payload: &Value) -> Vec<Reconciliation
                 _ => return None,
             };
             if id.is_empty()
-                || id.len() > 128
                 || !id
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':'))
@@ -67,14 +66,14 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn receipt_selects_only_bounded_resource_ids_for_the_exact_operation() {
+    fn receipt_selects_only_resource_ids_for_the_exact_operation() {
         let payload = json!({"metadata":{"id":"token-1","name":"label-canary"},"accessToken":"secret-canary"});
         assert_eq!(
             serde_json::to_value(references("identityTokenAuth.tokens.create", &payload)).unwrap(),
             json!([{"kind":"token","id":"token-1"}])
         );
         assert!(references("future.operation", &payload).is_empty());
-        for id in [String::new(), "x".repeat(129), "bad\nidentifier".to_owned()] {
+        for id in [String::new(), "bad\nidentifier".to_owned()] {
             assert!(
                 references(
                     "identityTokenAuth.tokens.create",

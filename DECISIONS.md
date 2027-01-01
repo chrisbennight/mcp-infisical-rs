@@ -28,13 +28,13 @@ The published surface is now local discovery plus one executor per operation
 tier. An executor names an operation and carries that operation's arguments.
 
 This is not an arbitrary request tool. The operation comes from a closed set,
-each executor accepts only its own tier's names, and an operation this build does
-not serve is rejected before the server authenticates to Infisical, so it
-reaches no upstream route. The typed inputs, ownership
-preflights, confirmation gates, non-replay guarantees, and redaction boundaries
-are the same code they were, reached by name instead of by tool listing. An
-operation cannot be called by name directly, because it would then carry none of
-the annotations its executor exists to attach.
+each executor accepts only its own tier's names, and an operation this build
+does not serve is rejected before the server authenticates to Infisical, so it
+reaches no upstream route. The typed inputs, ownership preflights, non-replay
+guarantees, and redaction boundaries are the same code they were, reached by
+name instead of by tool listing. An operation cannot be called by name
+directly, because it would then carry none of the annotations its executor
+exists to attach.
 
 The cost is borne at the gateway, which authorizes on the tool name and can no
 longer see the operation. Each executor is therefore classified for the most

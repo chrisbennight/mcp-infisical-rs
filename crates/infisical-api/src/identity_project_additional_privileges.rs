@@ -10,16 +10,8 @@ use crate::{
     resources::{paginate, utc_timestamp_millis},
 };
 
+// Infisical's own limits (`identity-project-additional-privilege-router.ts`).
 const MAX_ADDITIONAL_PRIVILEGE_SLUG_BYTES: usize = 60;
-const MAX_PERMISSION_TEXT_BYTES: usize = 128;
-/// Maximum permission rules accepted in one additional privilege.
-pub const MAX_ADDITIONAL_PRIVILEGE_PERMISSIONS: usize = 256;
-/// Maximum actions accepted in one permission rule.
-pub const MAX_ADDITIONAL_PRIVILEGE_ACTIONS: usize = 64;
-/// Maximum serialized condition expression accepted in one permission rule.
-pub const MAX_ADDITIONAL_PRIVILEGE_CONDITION_BYTES: usize = 65_536;
-/// Maximum temporary privilege lifetime exposed through this bounded client.
-pub const MAX_ADDITIONAL_PRIVILEGE_DURATION_SECONDS: u32 = 315_360_000;
 
 /// Validation failures for identity project additional-privilege inputs.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -30,29 +22,17 @@ pub enum AdditionalPrivilegeInputError {
     )]
     InvalidSlug,
     /// A temporary duration was zero or beyond the local request bound.
-    #[error("temporary privilege duration must be between 1 and 315360000 seconds")]
+    #[error("temporary privilege duration must be at least 1 second")]
     InvalidDuration,
     /// A start time was not a canonical UTC timestamp at seconds precision.
     #[error("temporary privilege start time must use canonical YYYY-MM-DDTHH:MM:SSZ UTC form")]
     InvalidStartTime,
-    /// Too many permission rules were supplied.
-    #[error("additional privileges may contain at most 256 permission rules")]
-    TooManyPermissions,
     /// A permission rule omitted a bounded subject.
-    #[error("each additional privilege permission must contain one bounded subject")]
+    #[error("each additional privilege permission must contain one subject")]
     InvalidPermissionSubject,
     /// A permission rule omitted actions or exceeded the action bound.
-    #[error("each additional privilege permission must contain 1 to 64 bounded actions")]
+    #[error("each additional privilege permission must contain at least one action")]
     InvalidPermissionActions,
-    /// One or more deny rules were supplied without explicit acknowledgement.
-    #[error("creating inverted permissions requires explicit deny acknowledgement")]
-    InvertedPermissionsNotConfirmed,
-    /// A complete permission replacement lacked explicit acknowledgement.
-    #[error("replacing additional privilege permissions requires explicit acknowledgement")]
-    PermissionReplacementNotConfirmed,
-    /// A condition expression exceeded the serialized request bound.
-    #[error("each additional privilege condition must serialize to at most 65536 bytes")]
-    ConditionTooLarge,
 }
 
 /// Stable slug for one identity project additional privilege.
@@ -121,9 +101,6 @@ fn is_canonical_utc_timestamp(value: &str) -> bool {
 }
 
 fn duration_millis(value: &str) -> Option<u64> {
-    if value.len() > 64 {
-        return None;
-    }
     let numeric_end = value
         .bytes()
         .position(|byte| !byte.is_ascii_digit() && byte != b'.')
@@ -160,8 +137,7 @@ fn duration_millis(value: &str) -> Option<u64> {
         return None;
     }
     let millis = u64::try_from(scaled_millis / scale).ok()?;
-    (millis > 0 && millis <= u64::from(MAX_ADDITIONAL_PRIVILEGE_DURATION_SECONDS) * 1_000)
-        .then_some(millis)
+    (millis > 0).then_some(millis)
 }
 
 /// Permanent or scheduled temporary lifetime for an additional privilege.
@@ -183,12 +159,12 @@ impl AdditionalPrivilegeLifetime {
     ///
     /// # Errors
     ///
-    /// Returns an error when the duration is zero or exceeds ten years.
+    /// Returns an error when the duration is zero.
     pub fn temporary(
         duration_seconds: u32,
         start_time: AdditionalPrivilegeStartTime,
     ) -> Result<Self, AdditionalPrivilegeInputError> {
-        if !(1..=MAX_ADDITIONAL_PRIVILEGE_DURATION_SECONDS).contains(&duration_seconds) {
+        if duration_seconds == 0 {
             return Err(AdditionalPrivilegeInputError::InvalidDuration);
         }
         Ok(Self::Temporary {
@@ -218,13 +194,9 @@ impl AdditionalPrivilegeCreation {
     pub fn new(
         slug: Option<AdditionalPrivilegeSlug>,
         permissions: Vec<RolePermission>,
-        confirm_deny_permissions: bool,
         lifetime: AdditionalPrivilegeLifetime,
     ) -> Result<Self, AdditionalPrivilegeInputError> {
         validate_permissions(&permissions)?;
-        if permissions.iter().any(|permission| permission.inverted) && !confirm_deny_permissions {
-            return Err(AdditionalPrivilegeInputError::InvertedPermissionsNotConfirmed);
-        }
         Ok(Self {
             slug,
             permissions,
@@ -253,12 +225,8 @@ impl AdditionalPrivilegeChange {
     pub fn new(
         slug: AdditionalPrivilegeSlug,
         permissions: Option<Vec<RolePermission>>,
-        confirm_replace_permissions: bool,
         lifetime: AdditionalPrivilegeLifetime,
     ) -> Result<Self, AdditionalPrivilegeInputError> {
-        if permissions.is_some() && !confirm_replace_permissions {
-            return Err(AdditionalPrivilegeInputError::PermissionReplacementNotConfirmed);
-        }
         if let Some(permissions) = &permissions {
             validate_permissions(permissions)?;
         }
@@ -273,13 +241,9 @@ impl AdditionalPrivilegeChange {
 pub(crate) fn validate_permissions(
     permissions: &[RolePermission],
 ) -> Result<(), AdditionalPrivilegeInputError> {
-    if permissions.len() > MAX_ADDITIONAL_PRIVILEGE_PERMISSIONS {
-        return Err(AdditionalPrivilegeInputError::TooManyPermissions);
-    }
     for permission in permissions {
         let valid_subject = permission.subject.as_deref().is_some_and(|subject| {
             !subject.is_empty()
-                && subject.len() <= MAX_PERMISSION_TEXT_BYTES
                 && subject.trim() == subject
                 && !subject.chars().any(char::is_control)
         });
@@ -287,21 +251,11 @@ pub(crate) fn validate_permissions(
             return Err(AdditionalPrivilegeInputError::InvalidPermissionSubject);
         }
         if permission.action.is_empty()
-            || permission.action.len() > MAX_ADDITIONAL_PRIVILEGE_ACTIONS
             || permission.action.iter().any(|action| {
-                action.is_empty()
-                    || action.len() > MAX_PERMISSION_TEXT_BYTES
-                    || action.trim() != action
-                    || action.chars().any(char::is_control)
+                action.is_empty() || action.trim() != action || action.chars().any(char::is_control)
             })
         {
             return Err(AdditionalPrivilegeInputError::InvalidPermissionActions);
-        }
-        if permission.conditions.as_ref().is_some_and(|conditions| {
-            serde_json::to_vec(conditions)
-                .is_ok_and(|encoded| encoded.len() > MAX_ADDITIONAL_PRIVILEGE_CONDITION_BYTES)
-        }) {
-            return Err(AdditionalPrivilegeInputError::ConditionTooLarge);
         }
     }
     Ok(())
@@ -935,21 +889,17 @@ impl InfisicalClient {
         Ok(privilege)
     }
 
-    /// Delete one exact privilege after a scope-validated preflight and explicit confirmation.
+    /// Delete one exact privilege after a scope-validated preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, typed client, or scope-validation error. The mutation is sent once.
+    /// Returns a typed client, or scope-validation error. The mutation is sent once.
     pub async fn delete_identity_project_additional_privilege(
         &self,
         project_id: &ProjectId,
         identity_id: &IdentityId,
         privilege_id: &AdditionalPrivilegeId,
-        confirm: bool,
     ) -> Result<IdentityProjectAdditionalPrivilege, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::AdditionalPrivilegeDeletionNotConfirmed);
-        }
         self.preflight_identity_project_additional_privilege(project_id, identity_id, privilege_id)
             .await?;
         let response = self
@@ -1083,7 +1033,6 @@ mod tests {
             AdditionalPrivilegeCreation::new(
                 None,
                 vec![permission(None, &["read"])],
-                false,
                 AdditionalPrivilegeLifetime::Permanent,
             )
             .unwrap_err(),
@@ -1093,57 +1042,20 @@ mod tests {
             AdditionalPrivilegeChange::new(
                 AdditionalPrivilegeSlug::new("auditor").unwrap(),
                 Some(vec![permission(Some("secrets"), &[])]),
-                true,
                 AdditionalPrivilegeLifetime::Permanent,
             )
             .unwrap_err(),
             AdditionalPrivilegeInputError::InvalidPermissionActions
         );
-        assert_eq!(
-            AdditionalPrivilegeChange::new(
-                AdditionalPrivilegeSlug::new("auditor").unwrap(),
-                Some(Vec::new()),
-                false,
-                AdditionalPrivilegeLifetime::Permanent,
-            )
-            .unwrap_err(),
-            AdditionalPrivilegeInputError::PermissionReplacementNotConfirmed
-        );
         let mut deny_rule = permission(Some("secrets"), &["read"]);
         deny_rule.inverted = true;
-        assert_eq!(
-            AdditionalPrivilegeCreation::new(
-                None,
-                vec![deny_rule.clone()],
-                false,
-                AdditionalPrivilegeLifetime::Permanent,
-            )
-            .unwrap_err(),
-            AdditionalPrivilegeInputError::InvertedPermissionsNotConfirmed
-        );
         assert!(
             AdditionalPrivilegeCreation::new(
                 None,
                 vec![deny_rule],
-                true,
                 AdditionalPrivilegeLifetime::Permanent,
             )
             .is_ok()
-        );
-        assert!(
-            AdditionalPrivilegeLifetime::temporary(
-                super::MAX_ADDITIONAL_PRIVILEGE_DURATION_SECONDS,
-                AdditionalPrivilegeStartTime::new("2026-07-20T12:00:00Z").unwrap(),
-            )
-            .is_ok()
-        );
-        assert_eq!(
-            AdditionalPrivilegeLifetime::temporary(
-                super::MAX_ADDITIONAL_PRIVILEGE_DURATION_SECONDS + 1,
-                AdditionalPrivilegeStartTime::new("2026-07-20T12:00:00Z").unwrap(),
-            )
-            .unwrap_err(),
-            AdditionalPrivilegeInputError::InvalidDuration
         );
     }
 
@@ -1192,18 +1104,11 @@ mod tests {
             "0s",
             "1.5ms",
             "1fortnight",
-            "315360001s",
             " 1h",
             "1h ",
         ] {
             assert_eq!(super::duration_millis(value), None);
         }
-        let maximum_length = format!("1{}ms", " ".repeat(61));
-        let oversized = format!("1{}ms", " ".repeat(62));
-        assert_eq!(maximum_length.len(), 64);
-        assert_eq!(super::duration_millis(&maximum_length), Some(1));
-        assert_eq!(oversized.len(), 65);
-        assert_eq!(super::duration_millis(&oversized), None);
         assert_eq!(
             super::utc_timestamp_millis("2026-07-20T12:00:00Z"),
             super::utc_timestamp_millis("2026-07-20T12:00:00.000Z")
@@ -1362,31 +1267,9 @@ mod tests {
     }
 
     #[test]
-    fn permission_sets_and_subjects_enforce_each_boundary() {
-        let valid_rule = permission(Some("secrets"), &["read"]);
-        assert!(
-            AdditionalPrivilegeCreation::new(
-                None,
-                vec![valid_rule.clone(); super::MAX_ADDITIONAL_PRIVILEGE_PERMISSIONS],
-                false,
-                AdditionalPrivilegeLifetime::Permanent,
-            )
-            .is_ok()
-        );
-        assert_eq!(
-            AdditionalPrivilegeCreation::new(
-                None,
-                vec![valid_rule.clone(); super::MAX_ADDITIONAL_PRIVILEGE_PERMISSIONS + 1],
-                false,
-                AdditionalPrivilegeLifetime::Permanent,
-            )
-            .unwrap_err(),
-            AdditionalPrivilegeInputError::TooManyPermissions
-        );
-
+    fn permission_subjects_are_checked() {
         for subject in [
             String::new(),
-            "s".repeat(super::MAX_PERMISSION_TEXT_BYTES + 1),
             " padded".to_owned(),
             "control\u{7}".to_owned(),
         ] {
@@ -1395,39 +1278,24 @@ mod tests {
                 AdditionalPrivilegeCreation::new(
                     None,
                     vec![rule],
-                    false,
                     AdditionalPrivilegeLifetime::Permanent,
                 )
                 .unwrap_err(),
                 AdditionalPrivilegeInputError::InvalidPermissionSubject
             );
         }
-        assert!(
-            AdditionalPrivilegeCreation::new(
-                None,
-                vec![permission(
-                    Some(&"s".repeat(super::MAX_PERMISSION_TEXT_BYTES)),
-                    &["read"],
-                )],
-                false,
-                AdditionalPrivilegeLifetime::Permanent,
-            )
-            .is_ok()
-        );
     }
 
     #[test]
-    fn permission_actions_and_conditions_enforce_each_boundary() {
+    fn permission_actions_are_checked() {
         let valid_rule = permission(Some("secrets"), &["read"]);
 
-        let mut too_many_actions = valid_rule.clone();
-        too_many_actions.action =
-            vec!["read".to_owned(); super::MAX_ADDITIONAL_PRIVILEGE_ACTIONS + 1];
+        let mut no_actions = valid_rule.clone();
+        no_actions.action = Vec::new();
         assert_eq!(
             AdditionalPrivilegeCreation::new(
                 None,
-                vec![too_many_actions],
-                false,
+                vec![no_actions],
                 AdditionalPrivilegeLifetime::Permanent,
             )
             .unwrap_err(),
@@ -1435,7 +1303,6 @@ mod tests {
         );
         for action in [
             String::new(),
-            "a".repeat(super::MAX_PERMISSION_TEXT_BYTES + 1),
             " padded".to_owned(),
             "control\u{7}".to_owned(),
         ] {
@@ -1445,52 +1312,12 @@ mod tests {
                 AdditionalPrivilegeCreation::new(
                     None,
                     vec![rule],
-                    false,
                     AdditionalPrivilegeLifetime::Permanent,
                 )
                 .unwrap_err(),
                 AdditionalPrivilegeInputError::InvalidPermissionActions
             );
         }
-        let mut boundary_action = valid_rule.clone();
-        boundary_action.action = vec!["a".repeat(super::MAX_PERMISSION_TEXT_BYTES)];
-        assert!(
-            AdditionalPrivilegeCreation::new(
-                None,
-                vec![boundary_action],
-                false,
-                AdditionalPrivilegeLifetime::Permanent,
-            )
-            .is_ok()
-        );
-
-        let mut boundary_condition = valid_rule.clone();
-        boundary_condition.conditions = Some(Value::String(
-            "x".repeat(super::MAX_ADDITIONAL_PRIVILEGE_CONDITION_BYTES - 2),
-        ));
-        assert!(
-            AdditionalPrivilegeCreation::new(
-                None,
-                vec![boundary_condition],
-                false,
-                AdditionalPrivilegeLifetime::Permanent,
-            )
-            .is_ok()
-        );
-        let mut oversized_condition = valid_rule;
-        oversized_condition.conditions = Some(Value::String(
-            "x".repeat(super::MAX_ADDITIONAL_PRIVILEGE_CONDITION_BYTES - 1),
-        ));
-        assert_eq!(
-            AdditionalPrivilegeCreation::new(
-                None,
-                vec![oversized_condition],
-                false,
-                AdditionalPrivilegeLifetime::Permanent,
-            )
-            .unwrap_err(),
-            AdditionalPrivilegeInputError::ConditionTooLarge
-        );
     }
 
     #[test]
@@ -1749,7 +1576,6 @@ mod tests {
                 AdditionalPrivilegeCreation::new(
                     Some(AdditionalPrivilegeSlug::new("auditor").unwrap()),
                     rules.clone(),
-                    false,
                     AdditionalPrivilegeLifetime::Permanent,
                 )
                 .unwrap(),
@@ -1768,7 +1594,6 @@ mod tests {
                 AdditionalPrivilegeCreation::new(
                     Some(AdditionalPrivilegeSlug::new("temporary-auditor").unwrap()),
                     rules,
-                    false,
                     lifetime,
                 )
                 .unwrap(),
@@ -1860,7 +1685,6 @@ mod tests {
                 AdditionalPrivilegeChange::new(
                     AdditionalPrivilegeSlug::new("operator").unwrap(),
                     Some(Vec::new()),
-                    true,
                     AdditionalPrivilegeLifetime::Permanent,
                 )
                 .unwrap(),
@@ -1876,32 +1700,14 @@ mod tests {
                 AdditionalPrivilegeChange::new(
                     AdditionalPrivilegeSlug::new("operator-preserved").unwrap(),
                     None,
-                    false,
                     AdditionalPrivilegeLifetime::Permanent,
                 )
                 .unwrap(),
             )
             .await
             .unwrap();
-        assert_eq!(
-            client
-                .delete_identity_project_additional_privilege(
-                    &project_id,
-                    &identity_id,
-                    &privilege_id,
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::AdditionalPrivilegeDeletionNotConfirmed
-        );
         client
-            .delete_identity_project_additional_privilege(
-                &project_id,
-                &identity_id,
-                &privilege_id,
-                true,
-            )
+            .delete_identity_project_additional_privilege(&project_id, &identity_id, &privilege_id)
             .await
             .unwrap();
     }
@@ -1938,7 +1744,6 @@ mod tests {
                 AdditionalPrivilegeChange::new(
                     AdditionalPrivilegeSlug::new("operator").unwrap(),
                     None,
-                    false,
                     AdditionalPrivilegeLifetime::Permanent,
                 )
                 .unwrap(),

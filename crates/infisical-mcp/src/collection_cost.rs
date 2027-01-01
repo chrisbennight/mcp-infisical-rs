@@ -50,6 +50,7 @@ pub(crate) fn pagination(name: &str) -> Option<PaginationKind> {
         | "codeSigners.operations.list"
         | "kms.keys.list" => NativeUpstream,
         "certificateAuthorities.list"
+        | "certificateAuthorities.external.list"
         | "certificateAuthorities.internal.list"
         | "certificateAuthorities.internal.certificates.list"
         | "certificateAuthorities.internal.crls.list"

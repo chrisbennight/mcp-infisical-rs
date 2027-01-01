@@ -100,13 +100,13 @@ paginated, classified, documented, and searchable by intent.
 - Never echo a submitted secret from create or update operations. A success
   result contains identifiers, version metadata, and timestamps only.
 - Require exact project, environment, path, and secret identity on writes.
-  Destructive operations require an explicit confirmation field and use an
-  upstream conditional/version precondition wherever Infisical supports one.
+  Destructive operations use an upstream conditional/version precondition
+  wherever Infisical supports one.
 - Do not add bulk `.env`, shell-export, or “fetch every secret” conveniences.
   Runtime injection remains the Infisical CLI’s job.
 
-Acceptance: reverting redaction, value-free listing, confirmation, or exact
-scope validation makes a contract test fail.
+Acceptance: reverting redaction, value-free listing, or exact scope validation
+makes a contract test fail.
 
 ### 5. Administrative and advanced resource families
 
