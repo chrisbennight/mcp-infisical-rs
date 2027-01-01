@@ -961,7 +961,7 @@ async fn invalid_secret_mutations_do_not_request_approval() {
 }
 
 #[tokio::test]
-async fn every_executor_is_gated_and_human_views_omit_submitted_secrets() {
+async fn every_executor_is_gated_and_the_page_shows_every_argument() {
     let f = Fixture::new().await;
     let target = json!({"projectId":"project-1","environment":"prod","path":"/","name":"APP_KEY"});
     for (executor, operation, arguments) in [
@@ -970,7 +970,7 @@ async fn every_executor_is_gated_and_human_views_omit_submitted_secrets() {
         (
             "infisical_write",
             "secrets.create",
-            json!({"target":target,"secretValue":"submitted-secret-must-stay-out-of-dashboard"}),
+            json!({"target":target,"secretValue":"submitted-secret"}),
         ),
         (
             "infisical_destroy",
@@ -992,9 +992,10 @@ async fn every_executor_is_gated_and_human_views_omit_submitted_secrets() {
         let (token, _) = offer(&result);
         let context = serde_json::to_string(&f.context().await).unwrap();
         assert!(!context.contains(token));
-        assert!(!context.contains("submitted-secret-must-stay-out-of-dashboard"));
         if operation == "secrets.create" {
             assert!(context.contains("APP_KEY"));
+            assert!(context.contains("submitted-secret"));
+            assert!(!result.to_string().contains("submitted-secret"));
         }
     }
     assert_eq!(f.requests().await, 0);

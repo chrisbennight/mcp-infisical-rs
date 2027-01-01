@@ -25,7 +25,7 @@ struct Recorder {
 impl ApprovalRecorder for Recorder {
     fn record(&self, event: &ApprovalEvent) -> Result<(), ApprovalRecordError> {
         if self.fail.load(Ordering::SeqCst) {
-            return Err(ApprovalRecordError);
+            return Err(ApprovalRecordError("sink refused"));
         }
         self.events
             .lock()
@@ -504,7 +504,7 @@ fn required_recording_failure_cannot_activate_or_consume_permission() {
                 ApprovalDecision::ApproveOnce
             )
             .err(),
-        Some(ApprovalError::RecordingFailed)
+        Some(ApprovalError::RecordingFailed("sink refused"))
     );
     assert_eq!(
         store.status(&owner(), &challenge.token).unwrap().state,
@@ -523,7 +523,7 @@ fn required_recording_failure_cannot_activate_or_consume_permission() {
         store
             .admit(&owner(), &challenge.token, request.clone())
             .err(),
-        Some(ApprovalError::RecordingFailed)
+        Some(ApprovalError::RecordingFailed("sink refused"))
     );
     assert_eq!(
         store
@@ -537,7 +537,7 @@ fn required_recording_failure_cannot_activate_or_consume_permission() {
     recorder.fail.store(true, Ordering::SeqCst);
     assert_eq!(
         store.revoke(&challenge.session.session_id, &human()).err(),
-        Some(ApprovalError::RecordingFailed)
+        Some(ApprovalError::RecordingFailed("sink refused"))
     );
     assert_eq!(store.check(&permit), Err(ApprovalError::Revoked));
 }
@@ -643,10 +643,10 @@ fn invalid_limits_and_duration_do_not_create_authority() {
         max_sessions: 0,
         ..ApprovalLimits::default()
     };
-    assert_eq!(
+    assert!(matches!(
         ApprovalStore::new(limits, Arc::new(Recorder::default())).err(),
-        Some(ApprovalError::InvalidConfiguration)
-    );
+        Some(ApprovalError::InvalidConfiguration(_))
+    ));
     let (store, _, _) = setup(ApprovalLimits::default());
     let challenge = store
         .request(owner(), operation(&store, &json!({})))
@@ -697,7 +697,8 @@ fn role_approval_shows_assignment_impact_without_a_lookup() {
         (json!([]), "Clear all"),
         (Value::Null, "Keep existing"),
     ] {
-        let mut args = json!({"projectId":"project-1","roleId":"role-1","name":"Runner","description":"excluded"});
+        let mut args =
+            json!({"projectId":"project-1","roleId":"role-1","name":"Runner","description":"CI"});
         if !permissions.is_null() {
             args["replacePermissions"] = permissions;
         }
@@ -712,17 +713,62 @@ fn role_approval_shows_assignment_impact_without_a_lookup() {
         let session = store
             .sessions()
             .into_iter()
-            .find(|(_, session)| session.target["permissions"].starts_with(label))
+            .find(|(_, session)| lines(session)["effect"].starts_with(label))
             .unwrap()
             .1;
-        assert_eq!(session.target["roleId"], "role-1");
-        assert!(!session.target.contains_key("description"));
+        let lines = lines(&session);
+        assert_eq!(lines["roleId"], "role-1");
+        assert_eq!(lines["description"], "CI");
         if label == "Replace all" {
-            assert!(session.target["rule 001"].contains("runner-mtls"));
-            assert!(session.target["rule 002"].starts_with("Deny"));
-            assert!(session.target["rule 022"].contains(&long));
+            assert!(lines["replacePermissions"].contains("runner-mtls"));
+            assert!(lines["replacePermissions"].contains("\"inverted\":true"));
+            assert_eq!(lines["replacePermissions"].matches(&long).count(), 20);
         }
     }
+}
+
+#[test]
+fn the_page_shows_submitted_secrets_and_formatting_and_the_reply_do_not() {
+    let (store, _, _) = setup(ApprovalLimits::default());
+    let service = ApprovalService::new(
+        store.clone(),
+        &"https://approval.example.test".parse().unwrap(),
+    )
+    .unwrap();
+    let args = json!({
+        "target": {"projectId": "project-1", "name": "APP_KEY"},
+        "secretValue": "submitted-secret-canary",
+        "secretValueFile": "mcp-file://infisical/upload-canary",
+    });
+    let reply = service
+        .authorize(
+            &owner(),
+            "secrets.create",
+            &json!({"arguments": args, "resultDelivery": "file"}),
+            None,
+            None,
+        )
+        .err()
+        .unwrap();
+    let session = store.sessions().pop().unwrap().1;
+    assert_eq!(
+        *lines(&session),
+        [
+            ("resultDelivery", "file"),
+            ("secretValue", "submitted-secret-canary"),
+            ("secretValueFile", "mcp-file://infisical/upload-canary"),
+            ("target.name", "APP_KEY"),
+            ("target.projectId", "project-1"),
+        ]
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .into()
+    );
+    assert!(!format!("{session:?}").contains("canary"));
+    assert!(!serde_json::to_string(&reply).unwrap().contains("canary"));
+}
+
+fn lines(session: &ApprovalSession) -> &std::collections::BTreeMap<String, String> {
+    &session.target.as_ref().unwrap().0
 }
 
 #[test]
@@ -758,11 +804,11 @@ fn group_approval_displays_complete_names_and_role_lists() {
         let (_, session) = store
             .sessions()
             .into_iter()
-            .find(|(_, s)| s.target.contains_key(field))
+            .find(|(_, s)| lines(s).contains_key(field))
             .unwrap();
-        assert_eq!(session.target[field], expected);
+        assert_eq!(lines(&session)[field], expected);
         if args.get("groupId").is_some() {
-            assert_eq!(session.target["groupId"], "team-1");
+            assert_eq!(lines(&session)["groupId"], "team-1");
         }
     }
 }

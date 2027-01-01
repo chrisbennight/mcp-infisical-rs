@@ -195,7 +195,20 @@ pub enum ApprovalMode {
     ProjectEnvironment,
 }
 
-/// Public metadata; it contains no tokens, credential values, or argument fingerprints.
+/// Every submitted argument by its dotted name, for the approval page.
+///
+/// It can hold submitted secret values, so formatting prints only the names.
+#[derive(Clone, Default, Serialize, JsonSchema)]
+#[serde(transparent)]
+pub struct SubmittedArguments(pub std::collections::BTreeMap<String, String>);
+
+impl fmt::Debug for SubmittedArguments {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_set().entries(self.0.keys()).finish()
+    }
+}
+
+/// One approval request; it contains no tokens or argument fingerprints.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalSession {
@@ -209,8 +222,9 @@ pub struct ApprovalSession {
     pub mode: Option<ApprovalMode>,
     /// Exact project/environment restriction available for this operation.
     pub requested_scope: Option<ProjectEnvironment>,
-    /// Bounded identifier and coordinate preview; never a complete argument dump.
-    pub target: std::collections::BTreeMap<String, String>,
+    /// Every submitted argument; shown on the approval page only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<SubmittedArguments>,
     /// Independently authenticated human who decided.
     pub approved_by: Option<String>,
     /// Seconds since the request was created.
@@ -233,7 +247,7 @@ pub struct PreparedApproval {
     operation: &'static str,
     fingerprint: [u8; 32],
     scope: Option<ProjectEnvironment>,
-    target: std::collections::BTreeMap<String, String>,
+    target: SubmittedArguments,
 }
 
 /// A human's decision; scoped approval always uses the request's proven scope.
@@ -281,9 +295,9 @@ pub enum ApprovalEventKind {
     Revoked,
 }
 
-/// Failure to accept a required approval event; never carries sink error details.
+/// Failure to accept a required approval event.
 #[derive(Debug)]
-pub struct ApprovalRecordError;
+pub struct ApprovalRecordError(pub &'static str);
 
 /// The host accepts an event before permission takes effect.
 ///
@@ -297,7 +311,7 @@ pub trait ApprovalRecorder: Send + Sync {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ApprovalError {
-    InvalidConfiguration,
+    InvalidConfiguration(&'static str),
     InvalidIdentity,
     UnknownSession,
     Capacity,
@@ -311,13 +325,15 @@ pub enum ApprovalError {
     RequestMismatch,
     AlreadyDecided,
     InvalidDuration,
-    RecordingFailed,
+    RecordingFailed(&'static str),
 }
 
 impl fmt::Display for ApprovalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::InvalidConfiguration => "approval limits must be positive and consistent",
+            Self::InvalidConfiguration(cause) => {
+                return write!(f, "the approval settings are invalid: {cause}");
+            }
             Self::InvalidIdentity => "a bounded authenticated identity is required",
             Self::UnknownSession => "approval session is unavailable for this caller",
             Self::Capacity => "approval capacity is full; close an unused session or try later",
@@ -331,8 +347,11 @@ impl fmt::Display for ApprovalError {
             Self::RequestMismatch => "this approval belongs to different operation arguments",
             Self::AlreadyDecided => "this request is no longer awaiting a human decision",
             Self::InvalidDuration => "choose a positive duration within the configured maximum",
-            Self::RecordingFailed => {
-                "required approval recording failed; inspect current session state"
+            Self::RecordingFailed(cause) => {
+                return write!(
+                    f,
+                    "the approval was not recorded: {cause}; inspect current session state"
+                );
             }
         })
     }
@@ -389,7 +408,7 @@ impl Session {
             state: self.state,
             mode: self.mode,
             requested_scope: self.request.scope.clone(),
-            target: self.request.target.clone(),
+            target: Some(self.request.target.clone()),
             approved_by: self.human.clone(),
             age_seconds: now.saturating_duration_since(self.created).as_secs(),
             remaining_seconds: remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0),
@@ -450,7 +469,9 @@ impl ApprovalStore {
                 .into_iter()
                 .any(|d| d.is_zero() || now.checked_add(d).is_none())
         {
-            return Err(ApprovalError::InvalidConfiguration);
+            return Err(ApprovalError::InvalidConfiguration(
+                "session counts and lifetimes must be above zero, and the pending limit at most the session limit",
+            ));
         }
         let mut key = Zeroizing::new([0; 32]);
         aws_lc_rs::rand::fill(key.as_mut()).expect("platform CSPRNG");
@@ -492,7 +513,7 @@ impl ApprovalStore {
             operation,
             fingerprint,
             scope,
-            target: std::collections::BTreeMap::new(),
+            target: SubmittedArguments::default(),
         })
     }
 
@@ -758,7 +779,7 @@ impl ApprovalStore {
     fn record(&self, event: &ApprovalEvent) -> Result<(), ApprovalError> {
         self.recorder
             .record(event)
-            .map_err(|_| ApprovalError::RecordingFailed)
+            .map_err(|error| ApprovalError::RecordingFailed(error.0))
     }
 }
 

@@ -47,11 +47,13 @@ impl ApprovalService {
             || origin.path() != "/"
             || !(origin.scheme() == "https" || origin.scheme() == "http" && local)
         {
-            return Err(ApprovalError::InvalidConfiguration);
+            return Err(ApprovalError::InvalidConfiguration(
+                "the public origin must be HTTPS, or HTTP on loopback, without credentials, path, query or fragment",
+            ));
         }
-        let dashboard = origin
-            .join("approval")
-            .map_err(|_| ApprovalError::InvalidConfiguration)?;
+        let dashboard = origin.join("approval").map_err(|_| {
+            ApprovalError::InvalidConfiguration("the public origin cannot carry a path")
+        })?;
         Ok(Self { store, dashboard })
     }
 
@@ -81,7 +83,7 @@ impl ApprovalService {
             .store
             .prepare(operation, arguments, scope)
             .map_err(|error| Self::failure(operation, error, None))?;
-        prepared.target = target_summary(operation, &arguments["arguments"]);
+        prepared.target = submitted_arguments(operation, arguments);
         if let Some(token) = token {
             return self
                 .store
@@ -120,8 +122,12 @@ impl ApprovalService {
     fn failure(
         operation: &'static str,
         error: ApprovalError,
-        guidance: Option<ApprovalGuidance>,
+        mut guidance: Option<ApprovalGuidance>,
     ) -> CallToolResult {
+        // The caller sent these arguments; they are repeated on the page only.
+        if let Some(session) = guidance.as_mut().and_then(|g| g.session.as_mut()) {
+            session.target = None;
+        }
         let output = ApprovalRequiredOutput {
             error: ExecutionError::new(Category::ApprovalRequired, Effect::NotStarted,
                 Recovery::ObtainApproval,
@@ -179,151 +185,63 @@ fn reason(error: ApprovalError) -> &'static str {
         ApprovalError::ScopeMismatch => "scopeMismatch",
         ApprovalError::RequestMismatch => "requestMismatch",
         ApprovalError::Capacity => "capacity",
-        ApprovalError::RecordingFailed => "recordingFailed",
-        ApprovalError::InvalidConfiguration
+        ApprovalError::RecordingFailed(_) => "recordingFailed",
+        ApprovalError::InvalidConfiguration(_)
         | ApprovalError::InvalidIdentity
         | ApprovalError::AlreadyDecided
         | ApprovalError::InvalidDuration => "invalidApproval",
     }
 }
 
-fn target_summary(
-    operation: &str,
-    arguments: &Value,
-) -> std::collections::BTreeMap<String, String> {
-    // Resource identifiers, coordinates and validated assignments only. Provider
-    // configuration, secret inputs and file credentials are excluded.
-    let fields = [
-        "projectId",
-        "projectSlug",
-        "environment",
-        "environmentSlug",
-        "environmentId",
-        "path",
-        "name",
-        "folderId",
-        "certificateId",
-        "provider",
-        "caId",
-        "identityId",
-        "groupId",
-        "roleId",
-        "roleSlug",
-        "organizationId",
-        "signerId",
-        "secretName",
-        "leaseId",
-        "connectionId",
-        "id",
-    ];
-    let containers = [
-        "",
-        "/target",
-        "/scope",
-        "/parent",
-        "/target/parent",
-        "/target/scope",
-    ];
-    let mut summary = std::collections::BTreeMap::new();
-    for container in containers {
-        let prefix = container.trim_start_matches('/').replace('/', ".");
-        for field in fields {
-            if let Some(value) = arguments
-                .pointer(container)
-                .and_then(|value| value[field].as_str())
-            {
-                let label = if prefix.is_empty() {
-                    field.to_owned()
-                } else {
-                    format!("{prefix}.{field}")
-                };
-                summary.insert(label, value.to_owned());
+/// Every submitted argument in full, one line for each field.
+fn submitted_arguments(operation: &str, call: &Value) -> super::SubmittedArguments {
+    fn walk(path: &str, value: &Value, lines: &mut std::collections::BTreeMap<String, String>) {
+        match value {
+            Value::Object(fields) if !fields.is_empty() => {
+                for (name, value) in fields {
+                    let path = if path.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{path}.{name}")
+                    };
+                    walk(&path, value, lines);
+                }
+            }
+            Value::String(text) => {
+                lines.insert(path.to_owned(), text.clone());
+            }
+            other => {
+                lines.insert(path.to_owned(), other.to_string());
             }
         }
     }
-    if matches!(
-        operation,
-        "identities.create" | "identities.update" | "groups.create" | "groups.update"
-    ) && let Some(role) = arguments["role"]
-        .as_str()
-        .or_else(|| arguments["change"]["role"].as_str())
-    {
-        summary.insert("role".into(), role.to_owned());
+    let mut lines = std::collections::BTreeMap::new();
+    walk("", &call["arguments"], &mut lines);
+    if let Some(delivery) = call["resultDelivery"].as_str() {
+        lines.insert("resultDelivery".into(), delivery.to_owned());
     }
-    let group_field = match operation {
-        "groups.create" | "groups.update" => Some("slug"),
-        "groups.users.add" | "groups.users.remove" => Some("username"),
-        _ => None,
-    };
-    if let Some(key) = group_field
-        && let Some(value) = arguments[key].as_str()
-    {
-        summary.insert(key.into(), value.to_owned());
+    if let Some(effect) = role_effect(operation, &call["arguments"]) {
+        lines.insert("effect".into(), effect);
     }
-    if matches!(
-        operation,
-        "projectIdentityMemberships.create"
-            | "projectIdentityMemberships.update"
-            | "projectGroupMemberships.create"
-            | "projectGroupMemberships.update"
-    ) && arguments["roles"].is_array()
-    {
-        summary.insert("roles".into(), arguments["roles"].to_string());
-    }
-    role_summary(&mut summary, operation, arguments);
-    summary
+    super::SubmittedArguments(lines)
 }
 
-fn role_summary(
-    summary: &mut std::collections::BTreeMap<String, String>,
-    operation: &str,
-    arguments: &Value,
-) {
-    if matches!(
+/// What a role change does to the permissions of everyone who has the role.
+fn role_effect(operation: &str, arguments: &Value) -> Option<String> {
+    if !matches!(
         operation,
-        "projectRoles.create"
-            | "projectRoles.update"
-            | "organizationRoles.create"
-            | "organizationRoles.update"
+        "projectRoles.update" | "organizationRoles.update"
     ) {
-        if let Some(slug) = arguments["slug"].as_str() {
-            summary.insert("slug".into(), slug.to_owned());
-        }
-        let field = if operation.ends_with(".create") {
-            "permissions"
-        } else {
-            "replacePermissions"
-        };
-        let rules = arguments[field].as_array();
-        let label = match rules {
-            None => "Keep existing permissions".to_owned(),
-            Some(rules) if operation.ends_with(".create") => {
-                format!("{} initial rules", rules.len())
-            }
-            Some(rules) if rules.is_empty() => "Clear all permissions for all assignees".to_owned(),
-            Some(rules) => format!(
-                "Replace all permissions for all assignees with {} rules",
-                rules.len()
-            ),
-        };
-        summary.insert("permissions".into(), label);
-        if let Some(rules) = rules {
-            for (index, rule) in rules.iter().enumerate() {
-                let effect = if rule["inverted"] == true {
-                    "Deny"
-                } else {
-                    "Allow"
-                };
-                let mut description = format!("{effect} {} on {}", rule["action"], rule["subject"]);
-                if !rule["conditions"].is_null() {
-                    use std::fmt::Write;
-                    write!(description, " where {}", rule["conditions"])
-                        .expect("writing to a string");
-                }
-                summary.insert(format!("rule {:03}", index + 1), description);
-            }
-        }
+        return None;
     }
+    Some(match arguments["replacePermissions"].as_array() {
+        None => "Keep existing permissions".to_owned(),
+        Some(rules) if rules.is_empty() => "Clear all permissions for all assignees".to_owned(),
+        Some(rules) => format!(
+            "Replace all permissions for all assignees with {} rules",
+            rules.len()
+        ),
+    })
 }
 
 #[derive(Serialize, JsonSchema)]

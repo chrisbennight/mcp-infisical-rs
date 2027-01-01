@@ -63,17 +63,15 @@ same-origin assets. No browser-side dependency downloads are needed.
 ## Human decisions and their scope
 
 The dashboard shows the operation, authenticated client and calling actor,
-available project/environment scope, a coordinate and identifier preview, and
-remaining time. The preview uses selected metadata fields from validated
-inputs; it omits secret values, provider configuration, file credentials, and
-complete arguments. It does not establish authority. Compare the intended work
-with the client before approving when the preview is insufficient.
+available project/environment scope, every submitted argument in full, and
+remaining time. That includes submitted secret values, provider configuration
+and file references, so treat the page as secret. Submitted values are not
+written to the log. A value uploaded as a file appears as its reference.
 
-Custom role requests show the target ID or new slug, whether permissions are
-preserved, cleared or replaced, and up to ten proposed rules with their effects
-and conditions. The dashboard flags omitted rules. These are submitted changes.
-The server performs no lookup before approval to compare them with existing
-access. Use the exact-request option for a single change.
+A request that changes a custom role also says whether it keeps, clears or
+replaces the permissions of everyone who has the role. These are submitted
+changes. The server performs no lookup before approval to compare them with
+existing access. Use the exact-request option for a single change.
 
 **Approve once** binds the exact operation, submitted arguments, file references,
 and whole-result delivery choice to one admitted attempt. The attempt consumes
