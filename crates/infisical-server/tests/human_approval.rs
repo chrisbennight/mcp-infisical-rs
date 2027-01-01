@@ -57,27 +57,33 @@ async fn stalled_mcp_call_limits_transfers_but_leaves_approvals_and_health_avail
 }
 
 #[tokio::test]
-async fn gateway_tokens_are_bound_to_verified_subject_and_calling_actor() {
+async fn approvals_belong_to_the_verified_user() {
+    use aws_lc_rs::{
+        encoding::{AsDer, Pkcs8V1Der},
+        rsa::KeySize,
+        signature::{KeyPair, RsaKeyPair},
+    };
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-    use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
     use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
     let mut f = Fixture::new().await;
-    let key = SigningKey::from_bytes(&[31; 32]);
+    let rsa = RsaKeyPair::generate(KeySize::Rsa2048).unwrap();
+    let der: Pkcs8V1Der = rsa.as_der().unwrap();
+    // The PKCS#1 key the encoder expects follows a fixed 26-byte PKCS#8 header.
+    let key = EncodingKey::from_rsa_der(&der.as_ref()[26..]);
     Mock::given(method("GET"))
         .and(path("/jwks"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"keys":[{
-            "kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"approval-test",
-            "x":URL_SAFE_NO_PAD.encode(key.verifying_key().to_bytes())
+            "kty":"RSA","use":"sig","alg":"RS256","kid":"approval-test","e":"AQAB",
+            "n":URL_SAFE_NO_PAD.encode(rsa.public_key().modulus().big_endian_without_leading_zero())
         }]})))
         .mount(&f.api)
         .await;
-    f.settings.identity = Some(infisical_server::auth::IdentityVerifierSettings {
+    f.settings.authentik = Some(infisical_server::auth::IdentityVerifierSettings {
         jwks_url: Url::parse(&format!("{}/jwks", f.api.uri())).unwrap(),
         issuer: "https://gateway.example.test".into(),
         audience: "infisical".into(),
-        actor: None,
+        actor: "gateway".into(),
         request_timeout: Duration::from_secs(2),
-        allow_private_http: false,
         cache_ttl: Duration::from_secs(60),
     });
     f.router = build_router(&f.settings, &f.cancellation).unwrap();
@@ -85,13 +91,13 @@ async fn gateway_tokens_are_bound_to_verified_subject_and_calling_actor() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    let identity = |subject: &str, actor: &str| {
-        let mut header = Header::new(Algorithm::EdDSA);
+    let identity = |subject: &str| {
+        let mut header = Header::new(Algorithm::RS256);
         header.kid = Some("approval-test".into());
-        encode(&header, &json!({"iss":"https://gateway.example.test","sub":subject,"aud":"infisical","iat":now,"exp":now+60,"groups":[],"act":{"sub":actor}}),
-            &EncodingKey::from_ed_der(key.to_pkcs8_der().unwrap().as_bytes())).unwrap()
+        encode(&header, &json!({"iss":"https://gateway.example.test","sub":subject,"aud":"infisical","iat":now,"exp":now+60,"groups":[],"act":{"sub":"gateway"}}),
+            &key).unwrap()
     };
-    let owner = identity("client-a", "agent-a");
+    let owner = identity("client-a");
     let call = |token: Option<&str>| json!({"name":"infisical_read","arguments":{"operation_id":"projects.list","approvalToken":token}});
     let first = raw_rpc(&f.router, "tools/call", call(None), Some(&owner)).await;
     let (token, id) = offer(&first);
@@ -100,10 +106,7 @@ async fn gateway_tokens_are_bound_to_verified_subject_and_calling_actor() {
         json!({"decision":"timed","durationSeconds":300,"scope":"global"}),
     )
     .await;
-    for wrong in [
-        identity("client-b", "agent-a"),
-        identity("client-a", "agent-b"),
-    ] {
+    for wrong in [identity("client-b"), AGENT.to_owned()] {
         let response = raw_rpc(&f.router, "tools/call", call(Some(token)), Some(&wrong)).await;
         let guidance = &response["result"]["structuredContent"]["approval"];
         assert_eq!(guidance["reason"], "unknownSession");
@@ -467,7 +470,6 @@ impl Fixture {
             max_concurrent_requests: 8,
             max_body_bytes: 128 * 1024,
             bearers: Arc::new(GatewayBearers::new(AGENT.into(), None).unwrap()),
-            identity: None,
             authentik: None,
             infisical: InfisicalClient::new(ClientSettings::new(
                 Url::parse(&api.uri()).unwrap(),
@@ -549,18 +551,18 @@ async fn rpc(router: &Router, name: &str, arguments: Value) -> Value {
     .await
 }
 
-async fn raw_rpc(router: &Router, method: &str, params: Value, identity: Option<&str>) -> Value {
-    let mut request = Request::builder()
+async fn raw_rpc(router: &Router, method: &str, params: Value, bearer: Option<&str>) -> Value {
+    let request = Request::builder()
         .method("POST")
         .uri("/mcp")
         .header("Host", "localhost")
-        .header("Authorization", format!("Bearer {AGENT}"))
+        .header(
+            "Authorization",
+            format!("Bearer {}", bearer.unwrap_or(AGENT)),
+        )
         .header("Content-Type", "application/json")
         .header("Accept", "application/json, text/event-stream")
         .header("MCP-Protocol-Version", "2025-11-25");
-    if let Some(identity) = identity {
-        request = request.header("X-MCP-Identity", identity);
-    }
     let response = router
         .clone()
         .oneshot(

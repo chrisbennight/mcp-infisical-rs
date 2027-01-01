@@ -21,7 +21,7 @@ another executor.
 | --- | --- | --- |
 | Stdio | The local process boundary and its configured machine identity | Inline; no HTTP listener or file plane |
 | Standalone HTTP | Bearer on every request, then the configured machine identity upstream | Inline, or file references when the instance enables its file plane |
-| Gateway HTTP | Shared key (optionally with a signed identity JWT) or a configured Authentik access token on every MCP request, gateway policy, then the configured machine identity upstream | Inline, or file references when both the instance and intermediary support transfer |
+| Gateway HTTP | Shared key or a configured Authentik access token on every MCP request, gateway policy, then the configured machine identity upstream | Inline, or file references when both the instance and intermediary support transfer |
 
 See [standalone setup](standalone.md), [HTTP
 configuration](http-configuration.md), and [operation

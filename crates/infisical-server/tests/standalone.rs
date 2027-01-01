@@ -515,7 +515,6 @@ async fn standalone_http_authenticates_every_request_and_has_no_session_state() 
     let response = request(projects())
         .bearer_auth(BEARER)
         .header("MCP-Protocol-Version", "2025-11-25")
-        .header("X-MCP-Identity", "not-a-gateway-jwt")
         .send()
         .await
         .unwrap();
@@ -536,11 +535,6 @@ async fn standalone_http_authenticates_every_request_and_has_no_session_state() 
     );
     let calls = server.received_requests().await.unwrap();
     assert_eq!(calls.len(), 2);
-    assert!(
-        calls
-            .iter()
-            .all(|r| !r.headers.contains_key("x-mcp-identity"))
-    );
     child.kill().await.unwrap();
 }
 

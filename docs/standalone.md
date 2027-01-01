@@ -91,11 +91,11 @@ explicitly, including its port when present. Browser Origins are refused unless
 listed in `INFISICAL_MCP_ALLOWED_ORIGINS`.
 
 Configure a Streamable HTTP client for `http://127.0.0.1:8000/mcp` and supply
-`Authorization: Bearer …` on every request through its credential configuration.
-The server returns JSON responses and does not issue MCP session IDs. Subsequent
-requests include `MCP-Protocol-Version: 2025-11-25`. No `X-MCP-Identity` header is
-required or interpreted in this profile. A session ID never replaces the bearer.
-Clients that require automatic OAuth discovery need an upstream gateway.
+`Authorization: Bearer …` on every request through its credential
+configuration. The server returns JSON responses and does not issue MCP session
+IDs. Subsequent requests include `MCP-Protocol-Version: 2025-11-25`. A session
+ID never replaces the bearer. Clients that require automatic OAuth discovery
+need an upstream gateway.
 
 `GET /healthz` is independent of both upstream availability and MCP
 authentication. It proves process liveness, not successful Infisical access.
@@ -144,16 +144,17 @@ The same runtime record reports the static operation profile. Set
 execution; see [Operation policy](operation-policy.md). This is independent of
 the HTTP authentication profile and does not add local user roles.
 
-For the existing signed-identity integration, use
-`--http-profile gateway` (also the default HTTP profile) and configure its bearer,
-issuer, and JWKS URL. That profile verifies the bearer on every request, and the
-identity token when one is sent. It may be placed behind a gateway providing user policy and attribution.
+To run behind a gateway that provides user policy and attribution, use
+`--http-profile gateway` (also the default HTTP profile) and configure the shared
+key and, for tokens that name the user, the
+[Authentik settings](http-configuration.md). That profile verifies the bearer on
+every request.
 The upstream service sees the configured machine identity in every profile.
 
 ## Troubleshooting
 
-- A configuration error names a missing variable or invalid setting. Gateway
-  identity settings are optional and apply only to the gateway HTTP profile.
+- A configuration error names a missing variable or invalid setting. The
+  Authentik settings are optional and apply only to the gateway HTTP profile.
 - HTTP 401 means the request did not provide an accepted connection bearer.
   HTTP 403 can indicate an unlisted Host or Origin; check exact authorities.
 - A successful healthcheck with a failed resource call means the process is

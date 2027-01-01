@@ -12,46 +12,28 @@ never replaces the ingress authentication described here.
 `pkiSsh`, or `full` capabilities in every transport. See [Operation policy](operation-policy.md).
 
 In the gateway profile, every `/mcp` request requires `Authorization: Bearer …`
-containing either the shared key or an Authentik access token as described below.
-A gateway may also include a signed `X-MCP-Identity: …` token with the shared key
-to identify the user; if sent, it must be valid. Shared-key requests without it
-are accepted and treated as a single caller, `shared-key`, including for human
-approval.
-
-Configure both `INFISICAL_MCP_IDENTITY_ISSUER` and
-`INFISICAL_MCP_IDENTITY_JWKS_URL`, or neither. Without them, a shared
-key sent with `X-MCP-Identity` is rejected.
+containing either the shared key or an Authentik access token as described
+below. All callers that send the shared key count as one caller, `shared-key`,
+including for human approval.
 
 Each accepted request logs `gateway login accepted` with `user` (`sub` or
 `shared-key`) and, when present, `program` (`act.act.sub`).
 
-The shared key must contain at least 32 bytes and the identity
-JWT must use EdDSA with a known `kid`, the configured issuer and audience, and
-valid time claims. A fresh unknown
-`kid` triggers a single-flight JWKS refresh limited to once every five seconds.
-Failed fetches apply the same five-second cooldown even with an empty or expired
-key cache. A cancelled fetch retains a retry window bounded by the JWKS request
-timeout plus five seconds. A still-fresh cached key remains usable; expired keys
-are never accepted as a fallback. Requests refused during a refresh cooldown
-stay unauthorized and carry a `Retry-After` header. The log line and the JSON
-body of a refusal (`error`, `reason`) say why it was refused. JWKS redirects and
-ambient proxies are disabled. Remote cleartext URLs are rejected unless
-`INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP=true` explicitly enables the same
-DNS-pinned private-authority policy used by the Infisical API client. A present
-browser `Origin` is rejected unless it is explicitly configured; `Host` is
-always matched against exact authorities.
+The shared key must contain at least 32 bytes. An access token that names an
+unknown `kid` triggers a single-flight JWKS refresh limited to once every five
+seconds. Failed fetches apply the same five-second cooldown even with an empty
+or expired key cache. A cancelled fetch retains a retry window bounded by the
+JWKS request timeout plus five seconds. A still-fresh cached key remains
+usable; expired keys are never accepted as a fallback. Requests refused during
+a refresh cooldown stay unauthorized and carry a `Retry-After` header. The log
+line and the JSON body of a refusal (`error`, `reason`) say why it was refused.
+JWKS redirects and ambient proxies are disabled. A present browser `Origin` is
+rejected unless it is explicitly configured; `Host` is always matched against
+exact authorities.
 
-`INFISICAL_MCP_IDENTITY_AUDIENCE` sets the audience for gateway-signed
-identities. It defaults to `infisical`. The gateway issues each identity
-token for the name the server is registered under. If a second instance is
-registered under another name, such as `infisical_parents`, set this variable to
-that name so two servers reject each other's identity tokens. A shared key without
-an identity token works on every server configured with that key. The value must be
-1 to 255 visible ASCII characters with no spaces; any other value prevents the server from starting.
-
-A gateway that exchanges the user's token at Authentik can send the result as the
-bearer, with no `X-MCP-Identity`. Set all four settings, or none, in the gateway
-profile. Tokens must be signed with RS256.
+A gateway that exchanges the user's token at Authentik can send the result as
+the bearer. Set all four settings, or none, in the gateway profile. Tokens must
+be signed with RS256.
 
 | Setting | Must match |
 |---|---|

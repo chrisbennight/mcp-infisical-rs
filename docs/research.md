@@ -401,7 +401,6 @@ tokens through to an upstream service.
 The homelab’s Rust MCP servers use `rmcp` Streamable HTTP, `/mcp` plus
 `/healthz`, allowed-host enforcement, typed `schemars` models, handler-level
 tests, and exact wire tests. The Wazuh deployment provides the two-network
-sidecar pattern; the MCP gateway repository defines bearer injection,
-gateway-signed `X-MCP-Identity`, generated risk classifications, and Cedar
-confinement. The new repository adopts those contracts while accounting for its
-write and secret-reveal surface.
+sidecar pattern; the MCP gateway repository defines bearer injection, generated
+risk classifications, and Cedar confinement. The new repository adopts those
+contracts while accounting for its write and secret-reveal surface.

@@ -10,12 +10,10 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use infisical_api::{
-    PrivateHttpResolver, ResolutionPolicy, SecretValue, SystemResolver, url_resolution_policy,
-};
+use infisical_api::{SecretValue, url_resolution_policy};
 use jsonwebtoken::{
     Algorithm, DecodingKey, Validation, decode, decode_header,
-    jwk::{AlgorithmParameters, EllipticCurve, Jwk, JwkSet, KeyAlgorithm, PublicKeyUse},
+    jwk::{Jwk, JwkSet, PublicKeyUse},
 };
 use serde::{Deserialize, Serialize};
 use subtle::{Choice, ConstantTimeEq};
@@ -23,9 +21,6 @@ use thiserror::Error;
 use tokio::sync::{Mutex, RwLock};
 use url::Url;
 
-use crate::config::HttpProfile;
-
-pub(crate) const IDENTITY_HEADER: &str = "x-mcp-identity";
 /// The one caller name for every request that sends only the shared key.
 const SHARED_KEY_CALLER: &str = "shared-key";
 const MINIMUM_BEARER_BYTES: usize = 32;
@@ -97,14 +92,10 @@ fn constant_time_equal(left: &[u8], right: &[u8]) -> Choice {
 pub struct IdentityVerifierSettings {
     pub jwks_url: Url,
     pub issuer: String,
-    /// The only identity token audience this server accepts. The gateway
-    /// issues each token for the upstream name it is registered under, so this
-    /// keeps two servers from accepting each other's identity tokens.
+    /// The only token audience this server accepts.
     pub audience: String,
-    /// When set, tokens are Authentik access tokens: signed with RS256, and
-    /// naming this gateway as their outermost `act.sub`.
-    pub actor: Option<String>,
-    pub allow_private_http: bool,
+    /// The gateway that exchanged the token: its outermost `act.sub`.
+    pub actor: String,
     pub request_timeout: Duration,
     pub cache_ttl: Duration,
 }
@@ -183,7 +174,7 @@ pub struct IdentityPrincipal {
 #[derive(Debug, Error)]
 pub enum IdentityVerifierError {
     #[error(
-        "identity JWKS URL must be HTTPS, loopback HTTP, or explicitly allowed private HTTP without userinfo, query, or fragment"
+        "identity JWKS URL must be HTTPS or loopback HTTP without userinfo, query, or fragment"
     )]
     UnsafeJwksUrl,
     #[error("identity verifier issuer must be non-empty")]
@@ -221,33 +212,19 @@ impl IdentityVerifier {
     /// Returns an error for an unsafe JWKS URL, empty validation constraints, or
     /// an HTTP client construction failure.
     pub fn new(settings: IdentityVerifierSettings) -> Result<Self, IdentityVerifierError> {
-        Self::new_with_system_resolver(settings, SystemResolver)
-    }
-
-    fn new_with_system_resolver<R>(
-        settings: IdentityVerifierSettings,
-        system_resolver: R,
-    ) -> Result<Self, IdentityVerifierError>
-    where
-        R: reqwest::dns::Resolve + 'static,
-    {
-        let resolution_policy = validate_jwks_url(&settings.jwks_url, settings.allow_private_http)?;
+        if url_resolution_policy(&settings.jwks_url, false).is_none() {
+            return Err(IdentityVerifierError::UnsafeJwksUrl);
+        }
         if settings.issuer.is_empty() {
             return Err(IdentityVerifierError::EmptyIssuer);
         }
         if settings.audience.is_empty() {
             return Err(IdentityVerifierError::EmptyAudience);
         }
-        let mut client_builder = reqwest::Client::builder()
+        let client = reqwest::Client::builder()
             .timeout(settings.request_timeout)
             .redirect(reqwest::redirect::Policy::none())
-            .no_proxy();
-        if resolution_policy == ResolutionPolicy::PrivateOnly {
-            // Revalidate every connection and hand the connector only the
-            // accepted addresses so DNS rebinding cannot redirect the fetch.
-            client_builder = client_builder.dns_resolver(PrivateHttpResolver::new(system_resolver));
-        }
-        let client = client_builder
+            .no_proxy()
             .build()
             .map_err(IdentityVerifierError::Client)?;
 
@@ -259,31 +236,24 @@ impl IdentityVerifier {
         })
     }
 
-    /// Verify the JWT signature and pinned gateway identity claims.
+    /// Verify the JWT signature and pinned identity claims.
     ///
     /// # Errors
     ///
     /// Returns an error when the header, key, signature, temporal claims,
     /// issuer, audience, subject, or actor is invalid.
     pub async fn verify(&self, token: &str) -> Result<IdentityPrincipal, IdentityVerifierError> {
-        let algorithm = if self.settings.actor.is_some() {
-            Algorithm::RS256
-        } else {
-            Algorithm::EdDSA
-        };
         let header = decode_header(token)
             .map_err(|error| IdentityVerifierError::InvalidHeader(error.to_string()))?;
-        if header.alg != algorithm {
+        if header.alg != Algorithm::RS256 {
             return Err(IdentityVerifierError::InvalidHeader(format!(
-                "signed with {:?}, expected {algorithm:?}",
+                "signed with {:?}, expected RS256",
                 header.alg
             )));
         }
         let key_id = header.kid.ok_or(IdentityVerifierError::MissingKeyId)?;
         let jwk = self.key_for(&key_id).await?;
-        if algorithm == Algorithm::EdDSA {
-            validate_jwk(&jwk)?;
-        } else if jwk.common.public_key_use != Some(PublicKeyUse::Signature) {
+        if jwk.common.public_key_use != Some(PublicKeyUse::Signature) {
             // Authentik can publish an encryption key in the same key set.
             return Err(IdentityVerifierError::InvalidJwks(
                 "it is not a signature key".into(),
@@ -292,7 +262,7 @@ impl IdentityVerifier {
         let key = DecodingKey::from_jwk(&jwk)
             .map_err(|error| IdentityVerifierError::InvalidJwks(error.to_string()))?;
 
-        let mut validation = Validation::new(algorithm);
+        let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[self.settings.issuer.as_str()]);
         validation.set_audience(&[self.settings.audience.as_str()]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
@@ -307,12 +277,10 @@ impl IdentityVerifier {
                 "sub and act.sub must name the user and the gateway".into(),
             ));
         }
-        if let Some(actor) = &self.settings.actor
-            && claims.act.sub != *actor
-        {
+        if claims.act.sub != self.settings.actor {
             return Err(IdentityVerifierError::InvalidClaims(format!(
-                "act.sub is {:?}, expected {actor:?}",
-                claims.act.sub
+                "act.sub is {:?}, expected {:?}",
+                claims.act.sub, self.settings.actor
             )));
         }
 
@@ -429,41 +397,9 @@ fn unknown_key(key_id: &str) -> IdentityVerifierError {
     IdentityVerifierError::KeyUnavailable(format!("the key set has no key {key_id:?}"))
 }
 
-fn validate_jwks_url(
-    url: &Url,
-    allow_private_http: bool,
-) -> Result<ResolutionPolicy, IdentityVerifierError> {
-    url_resolution_policy(url, allow_private_http).ok_or(IdentityVerifierError::UnsafeJwksUrl)
-}
-
-fn validate_jwk(jwk: &Jwk) -> Result<(), IdentityVerifierError> {
-    if jwk.common.public_key_use != Some(PublicKeyUse::Signature) {
-        return Err(IdentityVerifierError::InvalidJwks(
-            "it is not a signature key".into(),
-        ));
-    }
-    if jwk.common.key_algorithm != Some(KeyAlgorithm::EdDSA) {
-        return Err(IdentityVerifierError::InvalidJwks(
-            "it is not an Ed25519 EdDSA key".into(),
-        ));
-    }
-    if !matches!(
-        &jwk.algorithm,
-        AlgorithmParameters::OctetKeyPair(parameters)
-            if parameters.curve == EllipticCurve::Ed25519
-    ) {
-        return Err(IdentityVerifierError::InvalidJwks(
-            "it is not an Ed25519 EdDSA key".into(),
-        ));
-    }
-    Ok(())
-}
-
 #[derive(Clone)]
 pub struct IngressAuth {
-    profile: HttpProfile,
     bearers: Arc<GatewayBearers>,
-    verifier: Option<IdentityVerifier>,
     authentik: Option<IdentityVerifier>,
     allowed_hosts: Arc<[String]>,
     allowed_origins: Arc<[String]>,
@@ -472,17 +408,13 @@ pub struct IngressAuth {
 impl IngressAuth {
     #[must_use]
     pub fn new(
-        profile: HttpProfile,
         bearers: Arc<GatewayBearers>,
-        verifier: Option<IdentityVerifier>,
         authentik: Option<IdentityVerifier>,
         allowed_hosts: Vec<String>,
         allowed_origins: Vec<String>,
     ) -> Self {
         Self {
-            profile,
             bearers,
-            verifier,
             authentik,
             allowed_hosts: allowed_hosts.into(),
             allowed_origins: allowed_origins.into(),
@@ -520,27 +452,22 @@ pub async fn require_mcp_authentication(
     let Some(bearer) = bearer_token(request.headers()) else {
         return unauthorized("send exactly one Authorization header with a bearer token");
     };
-    let (verifier, identity) = if auth.bearers.accepts(bearer.as_bytes()) {
-        // The shared key alone is enough; an identity sent with it must be valid.
-        let identity_sent = request.headers().contains_key(IDENTITY_HEADER);
-        if identity_sent && auth.verifier.is_none() && auth.profile == HttpProfile::Gateway {
-            return unauthorized("X-MCP-Identity is not configured on this server");
-        }
-        (
-            auth.verifier.as_ref().filter(|_| identity_sent),
-            single_header(request.headers(), IDENTITY_HEADER),
-        )
-    } else if auth.authentik.is_some() {
-        // Any other bearer must itself be an Authentik token naming the caller.
-        (auth.authentik.as_ref(), Some(bearer))
+    if auth.bearers.accepts(bearer.as_bytes()) {
+        tracing::info!(user = SHARED_KEY_CALLER, "gateway login accepted");
+        request.extensions_mut().insert(
+            infisical_mcp::approval::ApprovalOwner::new(
+                SHARED_KEY_CALLER.into(),
+                SHARED_KEY_CALLER.into(),
+                SHARED_KEY_CALLER.into(),
+            )
+            .expect("static shared-key identity"),
+        );
     } else {
-        return unauthorized("the bearer is not the shared key");
-    };
-    if let Some(verifier) = verifier {
-        let Some(identity) = identity else {
-            return unauthorized("X-MCP-Identity must be one readable header");
+        // Any other bearer must itself be an Authentik token naming the caller.
+        let Some(verifier) = &auth.authentik else {
+            return unauthorized("the bearer is not the shared key");
         };
-        let principal = match verifier.verify(identity).await {
+        let principal = match verifier.verify(bearer).await {
             Ok(principal) => principal,
             Err(error) => {
                 let mut response = unauthorized(&error.to_string());
@@ -569,16 +496,6 @@ pub async fn require_mcp_authentication(
             request.extensions_mut().insert(owner);
         }
         request.extensions_mut().insert(principal);
-    } else {
-        tracing::info!(user = SHARED_KEY_CALLER, "gateway login accepted");
-        request.extensions_mut().insert(
-            infisical_mcp::approval::ApprovalOwner::new(
-                SHARED_KEY_CALLER.into(),
-                SHARED_KEY_CALLER.into(),
-                SHARED_KEY_CALLER.into(),
-            )
-            .expect("static shared-key identity"),
-        );
     }
     next.run(request).await
 }
@@ -645,7 +562,6 @@ fn auth_error(status: StatusCode, code: &'static str, reason: &str) -> Response 
 #[cfg(test)]
 mod tests {
     use std::{
-        net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
         sync::{
             Arc,
             atomic::{AtomicUsize, Ordering},
@@ -656,18 +572,11 @@ mod tests {
     use super::{
         BearerConfigError, GatewayBearers, IdentityVerifier, IdentityVerifierError,
         IdentityVerifierSettings, KeyCache, KeyLookup, UNKNOWN_KEY_REFRESH_COOLDOWN, allowed_host,
-        allowed_origin, bearer_token, constant_time_equal, validate_jwk, validate_jwks_url,
+        allowed_origin, bearer_token, constant_time_equal,
     };
-    use axum::{
-        Json, Router,
-        http::{HeaderMap, HeaderValue, header},
-        routing::get,
-    };
-    use infisical_api::ResolutionPolicy;
-    use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, Jwk, JwkSet, KeyAlgorithm};
-    use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+    use axum::http::{HeaderMap, HeaderValue, header};
+    use jsonwebtoken::jwk::{Jwk, JwkSet};
     use serde_json::json;
-    use tokio::sync::oneshot;
     use url::Url;
     use wiremock::MockServer;
 
@@ -710,163 +619,23 @@ mod tests {
     }
 
     #[test]
-    fn jwks_url_requires_an_explicit_private_cleartext_authority() {
+    fn identity_verifier_rejects_an_unsafe_key_address() {
         for unsafe_url in [
             "http://gateway.internal/jwks",
-            "http://203.0.113.8/jwks",
-            "http://169.254.169.254/jwks",
-            "http://[fd00:ec2::254]/jwks",
-            "http://[fe80::8]/jwks",
             "file:///tmp/jwks",
             "https://user@gateway.internal/jwks",
-            "https://user:password@gateway.internal/jwks",
             "https://gateway.internal/jwks?tenant=other",
-            "https://gateway.internal/jwks#fragment",
         ] {
-            assert_eq!(
-                validate_jwks_url(&Url::parse(unsafe_url).unwrap(), true)
-                    .expect_err("unsafe JWKS URL must fail")
-                    .to_string(),
-                "identity JWKS URL must be HTTPS, loopback HTTP, or explicitly allowed private HTTP without userinfo, query, or fragment"
-            );
-        }
-        assert!(matches!(
-            validate_jwks_url(
-                &Url::parse("http://mcp-gateway:8080/.well-known/jwks.json").unwrap(),
-                false,
-            ),
-            Err(IdentityVerifierError::UnsafeJwksUrl)
-        ));
-        assert_eq!(
-            validate_jwks_url(
-                &Url::parse("http://mcp-gateway:8080/.well-known/jwks.json").unwrap(),
-                true,
-            )
-            .unwrap(),
-            ResolutionPolicy::PrivateOnly
-        );
-        assert!(
-            validate_jwks_url(&Url::parse("http://127.0.0.1:8000/jwks").unwrap(), false).is_ok()
-        );
-        assert!(
-            validate_jwks_url(&Url::parse("https://gateway.internal/jwks").unwrap(), false).is_ok()
-        );
-    }
-
-    fn local_private_ipv4() -> Ipv4Addr {
-        // UDP connect selects the host's local route without transmitting a
-        // packet, giving the test an assigned RFC 1918 address it can bind.
-        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
-        socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).unwrap();
-        match socket.local_addr().unwrap().ip() {
-            IpAddr::V4(address) if address.is_private() => address,
-            address => panic!("test host must expose an RFC 1918 address, found {address}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn accepted_private_jwks_resolution_fetches_through_the_real_client() {
-        let private_ip = local_private_ipv4();
-        let listener = tokio::net::TcpListener::bind((private_ip, 0))
-            .await
-            .unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let expected_key = signature_jwk();
-        let served_key = expected_key.clone();
-        let router = Router::new().route(
-            "/.well-known/jwks.json",
-            get(move || {
-                let key = served_key.clone();
-                async move { Json(JwkSet { keys: vec![key] }) }
-            }),
-        );
-        let (shutdown_tx, shutdown_rx) = oneshot::channel();
-        let server = tokio::spawn(async move {
-            axum::serve(listener, router)
-                .with_graceful_shutdown(async {
-                    shutdown_rx.await.expect("test shutdown sender must remain");
-                })
-                .await
-        });
-
-        let calls = Arc::new(AtomicUsize::new(0));
-        let verifier = IdentityVerifier::new_with_system_resolver(
-            IdentityVerifierSettings {
-                jwks_url: Url::parse(&format!("http://mcp-gateway:{port}/.well-known/jwks.json"))
-                    .unwrap(),
-                issuer: "https://gateway.example.com".into(),
+            let result = IdentityVerifier::new(IdentityVerifierSettings {
+                jwks_url: Url::parse(unsafe_url).unwrap(),
+                issuer: "https://gateway.internal".into(),
                 audience: "infisical".into(),
-                actor: None,
-                allow_private_http: true,
-                request_timeout: Duration::from_secs(1),
+                actor: "gateway".into(),
+                request_timeout: Duration::from_secs(3),
                 cache_ttl: Duration::from_mins(5),
-            },
-            StaticResolver {
-                calls: Arc::clone(&calls),
-                addresses: vec![SocketAddr::new(IpAddr::V4(private_ip), 0)],
-            },
-        )
-        .unwrap();
-
-        let fetched = verifier.fetch_jwks().await.unwrap();
-        assert_eq!(fetched.find("gateway-main"), Some(&expected_key));
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-
-        shutdown_tx.send(()).expect("test server must remain");
-        server
-            .await
-            .expect("test server task must finish")
-            .expect("test server must shut down cleanly");
-    }
-
-    #[derive(Clone)]
-    struct StaticResolver {
-        calls: Arc<AtomicUsize>,
-        addresses: Vec<SocketAddr>,
-    }
-
-    impl Resolve for StaticResolver {
-        fn resolve(&self, _name: Name) -> Resolving {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            let addresses = self.addresses.clone();
-            Box::pin(async move { Ok(Box::new(addresses.into_iter()) as Addrs) })
+            });
+            assert!(matches!(result, Err(IdentityVerifierError::UnsafeJwksUrl)));
         }
-    }
-
-    #[tokio::test]
-    async fn private_jwks_hostname_uses_the_validating_resolver_before_fetching() {
-        let server = MockServer::start().await;
-        let calls = Arc::new(AtomicUsize::new(0));
-        let verifier = IdentityVerifier::new_with_system_resolver(
-            IdentityVerifierSettings {
-                jwks_url: Url::parse(&format!(
-                    "http://mcp-gateway:{}/.well-known/jwks.json",
-                    server.address().port()
-                ))
-                .unwrap(),
-                issuer: "https://gateway.example.com".into(),
-                audience: "infisical".into(),
-                actor: None,
-                allow_private_http: true,
-                request_timeout: Duration::from_secs(1),
-                cache_ttl: Duration::from_mins(5),
-            },
-            StaticResolver {
-                calls: Arc::clone(&calls),
-                addresses: vec![*server.address()],
-            },
-        )
-        .unwrap();
-
-        assert!(matches!(
-            verifier.fetch_jwks().await,
-            Err(IdentityVerifierError::KeyUnavailable(_))
-        ));
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert!(
-            server.received_requests().await.unwrap().is_empty(),
-            "an unsafe DNS answer must be rejected before fetching JWKS"
-        );
     }
 
     #[tokio::test]
@@ -897,8 +666,7 @@ mod tests {
                 jwks_url: Url::parse(&format!("{}/jwks", server.uri())).unwrap(),
                 issuer: "https://gateway.example".into(),
                 audience: "infisical".into(),
-                actor: None,
-                allow_private_http: false,
+                actor: "gateway".into(),
                 request_timeout: Duration::from_secs(1),
                 cache_ttl: Duration::from_secs(60),
             })
@@ -971,8 +739,7 @@ mod tests {
                 jwks_url: Url::parse(&format!("http://{address}/jwks")).unwrap(),
                 issuer: "https://gateway.example".into(),
                 audience: "infisical".into(),
-                actor: None,
-                allow_private_http: false,
+                actor: "gateway".into(),
                 request_timeout: Duration::from_secs(1),
                 cache_ttl: Duration::from_secs(60),
             })
@@ -1013,8 +780,7 @@ mod tests {
             jwks_url: Url::parse(&format!("{}/jwks", server.uri())).unwrap(),
             issuer: "https://gateway.example".into(),
             audience: "infisical".into(),
-            actor: None,
-            allow_private_http: false,
+            actor: "gateway".into(),
             request_timeout: Duration::from_secs(1),
             cache_ttl: Duration::from_secs(60),
         })
@@ -1038,8 +804,7 @@ mod tests {
             jwks_url: Url::parse("https://gateway.internal/jwks").unwrap(),
             issuer: "https://gateway.internal".into(),
             audience: String::new(),
-            actor: None,
-            allow_private_http: false,
+            actor: "gateway".into(),
             request_timeout: Duration::from_secs(3),
             cache_ttl: Duration::from_mins(5),
         });
@@ -1086,27 +851,6 @@ mod tests {
             cache.lookup("gateway-main", now),
             KeyLookup::Stale
         ));
-    }
-
-    #[test]
-    fn jwk_must_be_an_ed25519_signature_key() {
-        let valid = signature_jwk();
-        assert!(validate_jwk(&valid).is_ok());
-
-        let mut wrong_use = valid.clone();
-        wrong_use.common.public_key_use = None;
-        assert!(validate_jwk(&wrong_use).is_err());
-
-        let mut wrong_algorithm = valid.clone();
-        wrong_algorithm.common.key_algorithm = Some(KeyAlgorithm::ES256);
-        assert!(validate_jwk(&wrong_algorithm).is_err());
-
-        let mut wrong_curve = valid;
-        let AlgorithmParameters::OctetKeyPair(parameters) = &mut wrong_curve.algorithm else {
-            panic!("test fixture must be an octet key pair");
-        };
-        parameters.curve = EllipticCurve::P256;
-        assert!(validate_jwk(&wrong_curve).is_err());
     }
 
     #[test]

@@ -45,8 +45,9 @@ merge while either context is missing, pending, or failed.
   wrappers, and constant-time bearer comparison.
 - Serve MCP Streamable HTTP at `/mcp` and a minimal `/healthz` endpoint.
 - Require the current or previous gateway bearer on every `/mcp` request.
-- Verify the gateway-minted `X-MCP-Identity` JWT, including signature, issuer,
-  audience `infisical`, expiry, and key rotation through the gateway JWKS.
+- When configured, verify an Authentik access token sent as the bearer,
+  including signature, issuer, audience, expiry, and key rotation through its
+  JWKS.
 - Reject invalid present `Origin` headers and unexpected `Host` values. Add
   request size, concurrency, and deadline bounds.
 - Implement graceful shutdown and a native `--healthcheck` command.

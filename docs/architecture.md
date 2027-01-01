@@ -5,8 +5,8 @@
 Local stdio and standalone stateless HTTP use the configured Infisical machine
 identity's authority. Stdio trusts the process owner and opens no listener.
 Standalone HTTP authenticates a shared bearer on every request, checks Host and
-Origin, and defaults to a loopback listener. It does not verify gateway JWTs or
-provide user roles. See [standalone connections](standalone.md) for configuration,
+Origin, and defaults to a loopback listener. It does not provide user
+roles. See [standalone connections](standalone.md) for configuration,
 secret delivery, and transport limits. The topology below is the optional gateway
 profile, which remains the default for compatibility with existing deployments.
 
@@ -21,7 +21,6 @@ authenticated MCP user
           |
           | private network A
           | Authorization: Bearer <service secret>
-          | X-MCP-Identity: <gateway-signed JWT>
           | or, when configured
           | Authorization: Bearer <exchanged Authentik access token>
           v
@@ -38,9 +37,8 @@ authenticated MCP user
 The gateway profile uses three distinct authorities.
 
 1. The user credential terminates at the gateway.
-2. The service bearer authenticates the gateway; an optional signed identity
-   authenticates the caller.
-   An exchanged Authentik token can carry both identities in one bearer.
+2. The service bearer authenticates the gateway. An exchanged Authentik token
+   used as the bearer also names the caller.
 3. The Universal Auth credential authenticates this server to Infisical.
 
 Token passthrough is not used. MCP session identifiers are routing state and
@@ -77,21 +75,16 @@ in Infisical. Comparison uses a vetted constant-time primitive.
 The server accepts `CURRENT` and optionally `PREVIOUS`; rotation adds the new
 server value, switches the gateway, and then removes the old value.
 
-In gateway mode, the service bearer can come with an EdDSA identity signed by
-the gateway. Its audience defaults to `infisical`. When
-[Authentik token exchange](http-configuration.md) is configured, the server
-also accepts an RS256 access token from Authentik. Its `sub` identifies the
-caller and the outermost `act.sub` must match the configured gateway.
+When [Authentik token exchange](http-configuration.md) is configured, the
+server also accepts an RS256 access token from Authentik. Its `sub` identifies
+the caller and the outermost `act.sub` must match the configured gateway.
 
-Each verifier has its own issuer, audience and signing key cache. Both reject
-expired tokens and unsupported algorithms and refresh keys only through
-redirect-free requests that ignore ambient proxies. HTTPS is the default.
-Loopback HTTP supports isolated tests. Only the gateway signing key endpoint
-allows an explicit private-HTTP opt-in for DNS-pinned container service names
-or private IP literals, excluding the IPv6 instance-metadata endpoint. A fresh
-unknown key identifier triggers one shared refresh, limited to once every five
-seconds per verifier. Failed JWKS fetches also impose a five-second cooldown
-for empty and expired caches. A cancelled fetch retains a bounded retry window
+The verifier rejects expired tokens and unsupported algorithms and refreshes
+its cached keys only through redirect-free requests that ignore ambient
+proxies. The key address must use HTTPS; loopback HTTP supports isolated tests.
+A fresh unknown key identifier triggers one shared refresh, limited to once
+every five seconds. Failed JWKS fetches also impose a five-second cooldown for
+empty and expired caches. A cancelled fetch retains a bounded retry window
 through the request timeout plus that cooldown. Still-fresh cached keys remain
 usable; expired keys never become an availability fallback. Requests that
 require a refresh during its cooldown remain unauthorized and receive a

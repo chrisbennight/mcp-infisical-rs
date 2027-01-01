@@ -184,9 +184,6 @@ fn approver(app: &HumanApproval, request: &Request) -> Result<HumanIdentity, Str
     if !crate::auth::allowed_host(request.headers(), &app.allowed_hosts) {
         return Err("the Host header is not an allowed host".into());
     }
-    if request.headers().contains_key(crate::auth::IDENTITY_HEADER) {
-        return Err("X-MCP-Identity must not be sent to the approval page".into());
-    }
     let token = crate::auth::bearer_token(request.headers())
         .ok_or("the proxy sent no single bearer token")?;
     aws_lc_rs::constant_time::verify_slices_are_equal(

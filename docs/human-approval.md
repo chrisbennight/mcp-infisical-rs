@@ -38,13 +38,14 @@ belongs in the operator's deployment repository. The server expects this
 integration contract:
 
 1. Protect `/approval` and every `/approval/*` route with human SSO, including
-   assets and API routes. Restrict the Authentik application to human approvers;
-   exclude machine accounts from its access policy and the server allowlists.
-2. Strip client-supplied `Authorization`, `X-Authentik-Username`,
-   `X-Authentik-Groups`, and `X-MCP-Identity` on the approval upstream path.
-   After successful SSO, inject the separate proxy bearer and the verified
-   `X-Authentik-Username`. Forward verified groups as `X-Authentik-Groups`,
-   separated by `|`. Never let a browser choose these headers.
+   assets and API routes. Restrict the Authentik application to human
+   approvers; exclude machine accounts from its access policy and the server
+   allowlists.
+2. Strip client-supplied `Authorization`, `X-Authentik-Username`, and
+   `X-Authentik-Groups` on the approval upstream path. After successful SSO,
+   inject the separate proxy bearer and the verified `X-Authentik-Username`.
+   Forward verified groups as `X-Authentik-Groups`, separated by `|`. Never let
+   a browser choose these headers.
 3. Configure exact proxy socket addresses in `TRUSTED_PROXY_IPS`. Forwarded IP
    headers do not establish trust. Restrict direct access to the listener and
    protect the proxy-to-server network against credential interception.
@@ -52,8 +53,9 @@ integration contract:
    `INFISICAL_MCP_ALLOWED_HOSTS`. Preserve the browser's `Origin` on decisions;
    it must equal `APPROVAL_PUBLIC_URL`. The dashboard and its API share one
    origin. Do not enable cross-origin decision access.
-5. Route `/mcp` through its existing authentication path. The human proxy bearer
-   is never an MCP credential. File transfers keep their descriptor credentials.
+5. Route `/mcp` through its existing authentication path. The human proxy
+   bearer is never an MCP credential. File transfers keep their descriptor
+   credentials.
 
 The server checks proxy credentials, actual socket peer, human allowlists,
 same-origin decisions, and a per-human CSRF token. Pages and API responses are
