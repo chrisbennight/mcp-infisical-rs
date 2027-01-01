@@ -1,79 +1,13 @@
 use reqwest::Method;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
     EnvironmentSlug, InfisicalClient, MutationOperation, Page, PageRequest, ReadOperation,
-    ResourceError, SecretImportId, SecretImportPosition, SecretPath, SecretScope, SecretValue,
+    ResourceError, SecretImportId, SecretImportPosition, SecretPath, SecretScope,
     client::{ApiVersion, Endpoint, sealed},
     reply::local_page,
-    secrets::deserialize_secret_value,
 };
-
-/// Concise Infisical environment metadata attached to an import source.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretImportEnvironment {
-    /// Opaque environment identifier.
-    pub id: String,
-    /// Human-readable environment name.
-    pub name: String,
-    /// Canonical environment slug.
-    pub slug: String,
-}
-
-/// Exact destination scope receiving imported secrets.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretImportTarget {
-    /// Opaque project identifier.
-    pub project_id: String,
-    /// Destination environment slug.
-    pub environment: String,
-    /// Absolute destination secret-tree path.
-    pub path: String,
-}
-
-/// Exact source scope from which secrets are imported.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretImportSource {
-    /// Source environment metadata.
-    pub environment: SecretImportEnvironment,
-    /// Absolute source secret-tree path.
-    pub path: String,
-}
-
-/// Value-free metadata for one Infisical secret import.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretImport {
-    /// Opaque secret-import identifier.
-    pub id: String,
-    /// Exact destination scope.
-    pub target: SecretImportTarget,
-    /// Exact source scope.
-    pub source: SecretImportSource,
-    /// One-based ordering position under the destination scope.
-    pub position: u64,
-    /// Opaque destination folder identifier.
-    pub folder_id: String,
-    /// Upstream record version, when reported.
-    pub version: Option<u64>,
-    /// Whether Infisical treats this import as a replication workflow.
-    pub is_replication: bool,
-    /// Whether the last replication succeeded, when applicable.
-    pub is_replication_success: Option<bool>,
-    /// Timestamp of the last replication, when applicable.
-    pub last_replicated: Option<String>,
-    /// Whether Infisical reserves the record for internal behavior.
-    pub is_reserved: bool,
-    /// Infisical creation timestamp.
-    pub created_at: String,
-    /// Infisical update timestamp.
-    pub updated_at: String,
-}
 
 /// One precise change to an existing secret import.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,16 +32,6 @@ struct SecretImportScopeWire {
 }
 
 impl From<&SecretScope> for SecretImportScopeWire {
-    fn from(scope: &SecretScope) -> Self {
-        Self {
-            project_id: scope.project_id().as_str().to_owned(),
-            environment: scope.environment().as_str().to_owned(),
-            path: scope.path().as_str().to_owned(),
-        }
-    }
-}
-
-impl From<&SecretScope> for SecretImportTarget {
     fn from(scope: &SecretScope) -> Self {
         Self {
             project_id: scope.project_id().as_str().to_owned(),
@@ -196,107 +120,6 @@ struct DeleteSecretImportRequest {
     target: SecretImportScopeWire,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SecretImportEnvironmentWire {
-    id: String,
-    name: String,
-    slug: String,
-}
-
-impl From<SecretImportEnvironmentWire> for SecretImportEnvironment {
-    fn from(environment: SecretImportEnvironmentWire) -> Self {
-        Self {
-            id: environment.id,
-            name: environment.name,
-            slug: environment.slug,
-        }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SecretImportWire {
-    id: String,
-    #[serde(default)]
-    version: Option<u64>,
-    import_path: String,
-    import_env: SecretImportEnvironmentWire,
-    position: u64,
-    created_at: String,
-    updated_at: String,
-    folder_id: String,
-    #[serde(default)]
-    is_replication: Option<bool>,
-    #[serde(default)]
-    is_replication_success: Option<bool>,
-    #[serde(default)]
-    last_replicated: Option<String>,
-    #[serde(default)]
-    is_reserved: Option<bool>,
-}
-
-impl SecretImportWire {
-    fn into_resource(self, target: SecretImportTarget) -> SecretImport {
-        SecretImport {
-            id: self.id,
-            target,
-            source: SecretImportSource {
-                environment: self.import_env.into(),
-                path: self.import_path,
-            },
-            position: self.position,
-            folder_id: self.folder_id,
-            version: self.version,
-            is_replication: self.is_replication.unwrap_or(false),
-            is_replication_success: self.is_replication_success,
-            last_replicated: self.last_replicated,
-            is_reserved: self.is_reserved.unwrap_or(false),
-            created_at: self.created_at,
-            updated_at: self.updated_at,
-        }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ScopedSecretImportWire {
-    #[serde(flatten)]
-    secret_import: SecretImportWire,
-    project_id: String,
-    environment: SecretImportEnvironmentWire,
-    secret_path: String,
-}
-
-impl From<ScopedSecretImportWire> for SecretImport {
-    fn from(secret_import: ScopedSecretImportWire) -> Self {
-        let target = SecretImportTarget {
-            project_id: secret_import.project_id,
-            environment: secret_import.environment.slug,
-            path: secret_import.secret_path,
-        };
-        secret_import.secret_import.into_resource(target)
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ListSecretImportsResponse {
-    secret_imports: Vec<SecretImportWire>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SecretImportMutationResponse {
-    secret_import: SecretImportWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GetSecretImportResponse {
-    secret_import: ScopedSecretImportWire,
-}
-
 struct ListSecretImports;
 
 impl sealed::Sealed for ListSecretImports {}
@@ -308,31 +131,6 @@ impl ReadOperation for ListSecretImports {
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V2, "secret-imports")
     }
-}
-
-#[derive(Deserialize)]
-struct ImportedSecretsResponse {
-    secrets: Vec<ImportedSecretsWire>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ImportedSecretsWire {
-    secret_path: String,
-    environment: String,
-    secrets: Vec<ImportedSecretWire>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ImportedSecretWire {
-    id: String,
-    version: u64,
-    #[serde(rename = "type")]
-    secret_type: String,
-    secret_key: String,
-    #[serde(deserialize_with = "deserialize_secret_value")]
-    secret_value: SecretValue,
 }
 
 struct ReadImportedSecrets;

@@ -229,10 +229,7 @@ pub use roles::{
     Role, RoleFields, RoleInputError, RoleMutation, RolePermission, RoleScope, RoleSlug,
     RoleSummary,
 };
-pub use secret_imports::{
-    SecretImport, SecretImportChange, SecretImportEnvironment, SecretImportSource,
-    SecretImportTarget,
-};
+pub use secret_imports::SecretImportChange;
 pub use secret_rotation_sql::{
     SqlGeneratedCredential, SqlGeneratedCredentialCleanup, SqlGeneratedCredentials,
     SqlMappedSecretCleanup, SqlSecretRotationChange, SqlSecretRotationCreation,
@@ -240,11 +237,7 @@ pub use secret_rotation_sql::{
     SqlSecretRotationParameters, SqlSecretRotationProvider, SqlSecretRotationSecretsMapping,
     SqlSecretRotationTarget,
 };
-pub use secrets::{
-    RevealedSecret, SecretApproval, SecretBatchMutationReceipt, SecretMetadata,
-    SecretMetadataEntry, SecretMetadataTag, SecretMutationMetadata, SecretMutationReceipt,
-    SecretValueMutation,
-};
+pub use secrets::SecretValueMutation;
 pub use ssh_certificate_authorities::{
     SshCaKeyMaterial, SshCaKeySource, SshCaReplacement, SshCaStatus, SshCertificateAuthority,
     SshCertificateAuthorityCreation, SshCertificateAuthorityId, SshCertificateAuthorityInputError,

@@ -1,8 +1,7 @@
 use std::collections::HashSet;
 
 use reqwest::Method;
-use schemars::JsonSchema;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 use crate::{
@@ -11,28 +10,6 @@ use crate::{
     client::{ApiVersion, Endpoint, sealed},
     reply::local_page,
 };
-
-/// One explicitly revealed secret and its exact coordinates.
-///
-/// The value remains redacted through standard formatting and is intentionally
-/// not serializable as part of the general API model.
-#[derive(Debug)]
-pub struct RevealedSecret {
-    /// Opaque Infisical secret identifier.
-    pub id: String,
-    /// Exact secret key name.
-    pub name: String,
-    /// Environment containing the secret.
-    pub environment: String,
-    /// Current secret version.
-    pub version: u64,
-    /// Infisical secret type. This API currently fixes the type to `shared`.
-    pub secret_type: String,
-    /// Absolute secret-tree path containing the secret.
-    pub secret_path: String,
-    /// Secret value, exposed only by the MCP reveal response boundary.
-    pub secret_value: SecretValue,
-}
 
 /// One validated name and redacting value in a batch create or update.
 #[derive(Debug)]
@@ -49,135 +26,6 @@ impl SecretValueMutation {
     pub fn new(name: SecretName, value: SecretValue) -> Self {
         Self { name, value }
     }
-}
-
-/// Value-free identity and version metadata returned after a mutation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretMutationMetadata {
-    /// Opaque Infisical secret identifier.
-    pub id: String,
-    /// Exact secret key name.
-    pub name: String,
-    /// Environment containing the secret.
-    pub environment: String,
-    /// Resulting secret version.
-    pub version: u64,
-    /// Infisical secret type.
-    #[serde(rename = "type")]
-    pub secret_type: String,
-    /// Infisical creation timestamp.
-    pub created_at: String,
-    /// Infisical update timestamp.
-    pub updated_at: String,
-}
-
-/// Value-free approval request returned by protected Infisical paths.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretApproval {
-    /// Opaque approval-request identifier.
-    pub id: String,
-    /// Human-readable approval-request slug.
-    pub slug: String,
-    /// Current Infisical approval status.
-    pub status: String,
-}
-
-/// Outcome of a secret mutation, excluding submitted and echoed values.
-///
-/// Every variant is internally tagged, so each serializes as a JSON object.
-/// The root `type` is declared explicitly because a bare `oneOf` leaves it
-/// absent, and MCP requires an `outputSchema` root of `type: "object"` —
-/// a strict client rejects the entire `tools/list` response without it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[schemars(extend("type" = "object"))]
-#[serde(tag = "status", rename_all = "camelCase")]
-pub enum SecretMutationReceipt {
-    /// Infisical applied the mutation immediately.
-    Applied {
-        /// Safe metadata for the affected secret.
-        secret: SecretMutationMetadata,
-    },
-    /// A protection policy converted the mutation into an approval request.
-    ApprovalRequired {
-        /// Safe metadata for the new approval request.
-        approval: SecretApproval,
-    },
-}
-
-/// Outcome of a bounded batch mutation, excluding every submitted or echoed value.
-///
-/// Declares an explicit object root for the same reason as
-/// [`SecretMutationReceipt`]: an internally-tagged enum generates a bare
-/// `oneOf`, and an MCP `outputSchema` root must be `type: "object"`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[schemars(extend("type" = "object"))]
-#[serde(tag = "status", rename_all = "camelCase")]
-pub enum SecretBatchMutationReceipt {
-    /// Infisical applied the complete batch immediately.
-    Applied {
-        /// Safe metadata for the affected secrets.
-        secrets: Vec<SecretMutationMetadata>,
-    },
-    /// A protection policy converted the batch into one approval request.
-    ApprovalRequired {
-        /// Safe metadata for the new approval request.
-        approval: SecretApproval,
-    },
-}
-
-/// Value-free metadata for one Infisical secret.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretMetadata {
-    /// Opaque Infisical secret identifier.
-    pub id: String,
-    /// Secret key name; the corresponding value is never included.
-    pub name: String,
-    /// Environment slug containing the secret.
-    pub environment: String,
-    /// Current secret version number.
-    pub version: u64,
-    /// Infisical secret type, such as `shared` or `personal`.
-    #[serde(rename = "type")]
-    pub secret_type: String,
-    /// Absolute secret-tree path reported by Infisical, when present.
-    pub secret_path: Option<String>,
-    /// Whether Infisical reports the value as hidden.
-    pub value_hidden: bool,
-    /// Operator-provided metadata; values may contain sensitive information.
-    pub metadata: Vec<SecretMetadataEntry>,
-    /// Tags attached to the secret.
-    pub tags: Vec<SecretMetadataTag>,
-}
-
-/// Non-value key/value metadata attached to a secret.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretMetadataEntry {
-    /// Metadata key.
-    pub key: String,
-    /// Operator-provided metadata value, which may contain sensitive information.
-    pub value: String,
-    /// Whether Infisical stores this metadata entry encrypted.
-    #[serde(default)]
-    pub is_encrypted: bool,
-}
-
-/// Tag data embedded in a secret-metadata response.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretMetadataTag {
-    /// Opaque Infisical tag identifier.
-    pub id: String,
-    /// Human-readable tag name.
-    pub name: String,
-    /// Stable tag slug.
-    pub slug: String,
-    /// Optional display color supplied by Infisical.
-    #[serde(default)]
-    pub color: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -215,31 +63,6 @@ enum SharedSecretType {
     Shared,
 }
 
-#[derive(Deserialize)]
-struct ListSecretMetadataResponse {
-    secrets: Vec<SecretWire>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SecretWire {
-    id: String,
-    environment: String,
-    version: u64,
-    #[serde(rename = "type")]
-    secret_type: String,
-    secret_key: String,
-    #[serde(deserialize_with = "deserialize_secret_value")]
-    secret_value: SecretValue,
-    secret_value_hidden: bool,
-    #[serde(default)]
-    secret_path: Option<String>,
-    #[serde(default)]
-    secret_metadata: Vec<SecretMetadataEntry>,
-    #[serde(default)]
-    tags: Vec<SecretMetadataTag>,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RevealSecretQuery {
@@ -254,39 +77,6 @@ struct RevealSecretQuery {
     expand_secret_references: DisabledFlag,
     #[serde(rename = "includeImports")]
     include_imports: DisabledFlag,
-}
-
-#[derive(Deserialize)]
-struct RevealSecretResponse {
-    secret: RevealedSecretWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RevealedSecretWire {
-    id: String,
-    environment: String,
-    version: u64,
-    #[serde(rename = "type")]
-    secret_type: String,
-    secret_key: String,
-    #[serde(deserialize_with = "deserialize_secret_value")]
-    secret_value: SecretValue,
-    secret_path: String,
-}
-
-impl From<RevealedSecretWire> for RevealedSecret {
-    fn from(secret: RevealedSecretWire) -> Self {
-        Self {
-            id: secret.id,
-            name: secret.secret_key,
-            environment: secret.environment,
-            version: secret.version,
-            secret_type: secret.secret_type,
-            secret_path: secret.secret_path,
-            secret_value: secret.secret_value,
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -402,137 +192,6 @@ where
     S: Serializer,
 {
     serializer.serialize_str(value.expose_secret())
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum SecretMutationResponse {
-    Applied { secret: SecretMutationWire },
-    ApprovalRequired { approval: SecretApprovalWire },
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum SecretBatchMutationResponse {
-    Applied { secrets: Vec<SecretMutationWire> },
-    ApprovalRequired { approval: SecretApprovalWire },
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SecretMutationWire {
-    id: String,
-    environment: String,
-    version: u64,
-    #[serde(rename = "type")]
-    secret_type: String,
-    secret_key: String,
-    #[serde(deserialize_with = "deserialize_secret_value")]
-    secret_value: SecretValue,
-    created_at: String,
-    updated_at: String,
-}
-
-#[derive(Deserialize)]
-struct SecretApprovalWire {
-    id: String,
-    slug: String,
-    status: String,
-}
-
-impl From<SecretMutationResponse> for SecretMutationReceipt {
-    fn from(response: SecretMutationResponse) -> Self {
-        match response {
-            SecretMutationResponse::Applied { secret } => Self::Applied {
-                secret: mutation_metadata(secret),
-            },
-            SecretMutationResponse::ApprovalRequired { approval } => Self::ApprovalRequired {
-                approval: approval.into(),
-            },
-        }
-    }
-}
-
-impl From<SecretBatchMutationResponse> for SecretBatchMutationReceipt {
-    fn from(response: SecretBatchMutationResponse) -> Self {
-        match response {
-            SecretBatchMutationResponse::Applied { secrets } => Self::Applied {
-                secrets: secrets.into_iter().map(mutation_metadata).collect(),
-            },
-            SecretBatchMutationResponse::ApprovalRequired { approval } => Self::ApprovalRequired {
-                approval: approval.into(),
-            },
-        }
-    }
-}
-
-impl From<SecretApprovalWire> for SecretApproval {
-    fn from(approval: SecretApprovalWire) -> Self {
-        Self {
-            id: approval.id,
-            slug: approval.slug,
-            status: approval.status,
-        }
-    }
-}
-
-fn mutation_metadata(secret: SecretMutationWire) -> SecretMutationMetadata {
-    let SecretMutationWire {
-        id,
-        environment,
-        version,
-        secret_type,
-        secret_key,
-        secret_value,
-        created_at,
-        updated_at,
-    } = secret;
-    drop(secret_value);
-    SecretMutationMetadata {
-        id,
-        name: secret_key,
-        environment,
-        version,
-        secret_type,
-        created_at,
-        updated_at,
-    }
-}
-
-impl From<SecretWire> for SecretMetadata {
-    fn from(secret: SecretWire) -> Self {
-        let SecretWire {
-            id,
-            environment,
-            version,
-            secret_type,
-            secret_key,
-            secret_value,
-            secret_value_hidden,
-            secret_path,
-            secret_metadata,
-            tags,
-        } = secret;
-        drop(secret_value);
-        Self {
-            id,
-            name: secret_key,
-            environment,
-            version,
-            secret_type,
-            secret_path,
-            value_hidden: secret_value_hidden,
-            metadata: secret_metadata,
-            tags,
-        }
-    }
-}
-
-pub(crate) fn deserialize_secret_value<'de, D>(deserializer: D) -> Result<SecretValue, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    String::deserialize(deserializer).map(SecretValue::new)
 }
 
 struct ListSecretMetadata;

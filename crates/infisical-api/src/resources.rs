@@ -903,14 +903,8 @@ pub enum ResourceError {
         "Infisical returned a different project; verify the requested project and upstream service"
     )]
     InvalidProjectResponse,
-    #[error(
-        "Infisical returned a different secret scope; verify the requested shared-secret coordinates and upstream service"
-    )]
-    InvalidSecretResponse,
     #[error("tagSlugs must contain distinct validated tag slugs")]
     InvalidSecretTagFilter,
-    #[error("Infisical returned a secret outside the requested tag filter")]
-    InvalidSecretTagResponse,
     #[error("secret batches must contain at least one entry")]
     InvalidSecretBatchSize,
     #[error("secret batches must not contain duplicate names")]

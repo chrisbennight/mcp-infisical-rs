@@ -367,8 +367,6 @@ impl ExecutionError {
             | ResourceError::CollectionTooLarge
             | ResourceError::CollectionCountMismatch
             | ResourceError::InvalidProjectResponse
-            | ResourceError::InvalidSecretResponse
-            | ResourceError::InvalidSecretTagResponse
             | ResourceError::MissingMutationResource
             | ResourceError::InvalidRoleScope
             | ResourceError::InvalidRoleResponse
