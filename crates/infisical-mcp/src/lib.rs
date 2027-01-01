@@ -25,6 +25,7 @@ pub mod files;
 pub mod policy;
 mod projections;
 pub mod runtime;
+mod secret_values;
 mod tools;
 
 static TOOL_CATALOG: OnceLock<ListToolsResult> = OnceLock::new();
@@ -1003,7 +1004,7 @@ mod tests {
                 (
                     "secrets.metadata.list",
                     "List secret metadata",
-                    "List bounded, value-free secret metadata under an exact scope; secret values, imports, references, and personal overrides stay disabled.",
+                    "List the secrets under an exact scope, every field except values; secrets.reveal reads one value. Imports, references, and personal overrides stay disabled.",
                 ),
                 (
                     "secrets.reveal",
@@ -1013,32 +1014,32 @@ mod tests {
                 (
                     "secrets.create",
                     "Create secret",
-                    "Create one exact shared secret and return only value-free identity, version, timestamp, or approval metadata.",
+                    "Create one exact shared secret and return Infisical's secret or approval record; secrets.reveal reads the value.",
                 ),
                 (
                     "secrets.update",
                     "Update secret",
-                    "Replace one exact shared secret value once and return only value-free identity, version, timestamp, or approval metadata.",
+                    "Replace one exact shared secret value once and return Infisical's secret or approval record; secrets.reveal reads the value.",
                 ),
                 (
                     "secrets.delete",
                     "Delete secret",
-                    "Permanently delete one exact shared secret and return value-free affected-secret or approval metadata.",
+                    "Permanently delete one exact shared secret and return Infisical's secret or approval record without the value.",
                 ),
                 (
                     "secrets.batch.create",
                     "Create secret batch",
-                    "Create one or more uniquely named shared secrets under one exact scope and return only value-free affected-secret or approval metadata.",
+                    "Create one or more uniquely named shared secrets under one exact scope and return Infisical's secret or approval records; secrets.reveal reads the values.",
                 ),
                 (
                     "secrets.batch.update",
                     "Update secret batch",
-                    "Replace one or more uniquely named shared secret values under one exact scope, failing if any name is absent, and return only value-free metadata.",
+                    "Replace one or more uniquely named shared secret values under one exact scope, failing if any name is absent, and return Infisical's secret or approval records; secrets.reveal reads the values.",
                 ),
                 (
                     "secrets.batch.delete",
                     "Delete secret batch",
-                    "Permanently delete one or more uniquely named shared secrets under one exact scope and return only value-free metadata.",
+                    "Permanently delete one or more uniquely named shared secrets under one exact scope and return Infisical's secret or approval records without the values.",
                 ),
             ],
         );
@@ -1410,12 +1411,12 @@ mod tests {
                 (
                     "secretImports.list",
                     "List secret imports",
-                    "List a bounded page of value-free secret-import mappings under one exact destination scope.",
+                    "List a page of secret-import mappings under one exact destination scope.",
                 ),
                 (
                     "secretImports.get",
                     "Get secret import",
-                    "Get one value-free secret-import mapping by exact opaque identifier.",
+                    "Get one secret-import mapping by exact opaque identifier.",
                 ),
                 (
                     "secretImports.values.read",
@@ -2138,8 +2139,6 @@ mod tests {
                 "secrets.metadata.list",
                 &[
                     "environment",
-                    "includeMetadata",
-                    "includeTags",
                     "limit",
                     "offset",
                     "path",
@@ -2152,16 +2151,7 @@ mod tests {
             (
                 "secrets.reveal",
                 &["delivery", "target"][..],
-                &[
-                    "environment",
-                    "id",
-                    "name",
-                    "secretFile",
-                    "secretPath",
-                    "secretValue",
-                    "type",
-                    "version",
-                ][..],
+                &["secretFile"][..],
             ),
             (
                 "secrets.create",
@@ -2719,82 +2709,22 @@ mod tests {
                 &["limit", "offset", "target"][..],
                 PAGE_OUTPUT_FIELDS,
             ),
-            (
-                "secretImports.get",
-                &["secretImportId"][..],
-                &[
-                    "createdAt",
-                    "folderId",
-                    "id",
-                    "isReplication",
-                    "isReplicationSuccess",
-                    "isReserved",
-                    "lastReplicated",
-                    "position",
-                    "source",
-                    "target",
-                    "updatedAt",
-                    "version",
-                ][..],
-            ),
+            ("secretImports.get", &["secretImportId"][..], &[][..]),
             (
                 "secretImports.values.read",
                 &["delivery", "target"][..],
-                &["secretFile", "secrets"][..],
+                &["secretFile"][..],
             ),
-            (
-                "secretImports.create",
-                &["source", "target"][..],
-                &[
-                    "createdAt",
-                    "folderId",
-                    "id",
-                    "isReplication",
-                    "isReplicationSuccess",
-                    "isReserved",
-                    "lastReplicated",
-                    "position",
-                    "source",
-                    "target",
-                    "updatedAt",
-                    "version",
-                ][..],
-            ),
+            ("secretImports.create", &["source", "target"][..], &[][..]),
             (
                 "secretImports.update",
                 &["change", "secretImportId", "target"][..],
-                &[
-                    "createdAt",
-                    "folderId",
-                    "id",
-                    "isReplication",
-                    "isReplicationSuccess",
-                    "isReserved",
-                    "lastReplicated",
-                    "position",
-                    "source",
-                    "target",
-                    "updatedAt",
-                    "version",
-                ][..],
+                &[][..],
             ),
             (
                 "secretImports.delete",
                 &["secretImportId", "target"][..],
-                &[
-                    "createdAt",
-                    "folderId",
-                    "id",
-                    "isReplication",
-                    "isReplicationSuccess",
-                    "isReserved",
-                    "lastReplicated",
-                    "position",
-                    "source",
-                    "target",
-                    "updatedAt",
-                    "version",
-                ][..],
+                &[][..],
             ),
         ];
 
@@ -4852,39 +4782,6 @@ mod tests {
             .as_ref()
             .unwrap();
         assert_definition_properties(tags, "Tag", &["color", "id", "name", "projectId", "slug"]);
-
-        let secrets = tools
-            .iter()
-            .find(|tool| tool.name == SECRET_METADATA_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            secrets,
-            "SecretMetadataSummary",
-            &[
-                "environment",
-                "id",
-                "metadata",
-                "name",
-                "secretPath",
-                "tags",
-                "type",
-                "valueHidden",
-                "version",
-            ],
-        );
-        assert_definition_properties(
-            secrets,
-            "SecretMetadataEntry",
-            &["isEncrypted", "key", "value"],
-        );
-        assert_definition_properties(
-            secrets,
-            "SecretMetadataTag",
-            &["color", "id", "name", "slug"],
-        );
     }
 
     fn assert_secret_target_resource_fields(tools: &[Tool]) {
@@ -4961,44 +4858,6 @@ mod tests {
                 "{name} exact scope must reject unknown fields"
             );
         }
-        let import_list = tools
-            .iter()
-            .find(|tool| tool.name == SECRET_IMPORTS_LIST_TOOL)
-            .unwrap();
-        let import_output = import_list.output_schema.as_ref().unwrap();
-        assert_definition_properties(
-            import_output,
-            "SecretImport",
-            &[
-                "createdAt",
-                "folderId",
-                "id",
-                "isReplication",
-                "isReplicationSuccess",
-                "isReserved",
-                "lastReplicated",
-                "position",
-                "source",
-                "target",
-                "updatedAt",
-                "version",
-            ],
-        );
-        assert_definition_properties(
-            import_output,
-            "SecretImportEnvironment",
-            &["id", "name", "slug"],
-        );
-        assert_definition_properties(
-            import_output,
-            "SecretImportSource",
-            &["environment", "path"],
-        );
-        assert_definition_properties(
-            import_output,
-            "SecretImportTarget",
-            &["environment", "path", "projectId"],
-        );
     }
 
     #[allow(clippy::too_many_lines)]
@@ -5496,24 +5355,6 @@ mod tests {
     }
 
     fn assert_secret_output_boundaries(tools: &[Tool]) {
-        let secret_metadata = tools
-            .iter()
-            .find(|tool| tool.name == SECRET_METADATA_LIST_TOOL)
-            .unwrap();
-        assert!(
-            !serde_json::to_string(secret_metadata.output_schema.as_ref().unwrap())
-                .unwrap()
-                .contains("secretValue")
-        );
-        let reveal = tools
-            .iter()
-            .find(|tool| tool.name == SECRET_REVEAL_TOOL)
-            .unwrap();
-        assert!(
-            serde_json::to_string(reveal.output_schema.as_ref().unwrap())
-                .unwrap()
-                .contains("secretValue")
-        );
         assert_generated_credential_schemas(tools);
         assert_kms_output_boundaries(tools);
         for name in [
@@ -7518,20 +7359,6 @@ mod tests {
             .unwrap();
         assert_eq!(described["typeName"], "project");
         assert!(described["schema"]["properties"]["id"].is_object());
-
-        let import_type_request = CallToolRequestParams::new("types_describe").with_arguments(
-            json!({ "typeName": "secretImport" })
-                .as_object()
-                .unwrap()
-                .clone(),
-        );
-        let described_import = tools::dispatch_tool(&mcp.client, None, import_type_request)
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
-        assert_eq!(described_import["typeName"], "secretImport");
-        assert!(described_import["schema"]["properties"]["source"].is_object());
 
         assert_dynamic_secret_type_description(&mcp.client).await;
 

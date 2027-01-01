@@ -107,27 +107,23 @@ Offset pages are separate reads of mutable collections, not a stable snapshot.
 Use each returned continuation until it is absent or null, and allow for records
 moving between pages if the upstream collection changes. The effective upstream
 response-byte ceiling is reported by `server_capabilities.runtime.limits` and
-applies before local slicing or projection. No cross-caller inventory cache is
+applies before local slicing. No cross-caller inventory cache is
 introduced.
 
 Project lists return identity, name, slug, type, and organization by default.
 Set `includeDetails: true` for descriptions and embedded environments; exact
-`projects.get` still returns full details. Secret metadata lists retain secret
-identity, name, environment, path, version, type, and hidden-value state. Set
-`includeMetadata: true` to include operator metadata values, which may contain
-sensitive configuration, and `includeTags: true` for full embedded tag details.
-These projections reduce MCP output, not upstream bytes or audit events.
+`projects.get` still returns full details. This reduces MCP output, not upstream
+bytes or audit events.
 
 For secret and folder inventory, choose an exact path and leave `recursive`
 false unless descendants are needed. Secret metadata also accepts `tagSlugs`,
 with distinct validated tag slugs, each at most 64 characters as in Infisical.
 The [pinned secret
 router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v4/secret-router.ts)
-applies this comma-separated filter upstream; the client encodes it through its
-typed query serializer and rejects returned secrets with no matching tag. These
-filters reduce the upstream collection. A smaller MCP `limit` cannot fix an
-oversized unpaged upstream body. For project inventory that exceeds that bound,
-use `projects.get` with a known project identifier. Native collection filters
+applies this comma-separated filter upstream. These filters
+reduce the upstream collection. A smaller MCP `limit` cannot fix an oversized
+unpaged upstream body. For project inventory that exceeds that bound, use
+`projects.get` with a known project identifier. Native collection filters
 and page parameters remain bound to the pinned API; the server does not send
 invented pagination parameters.
 
@@ -1380,7 +1376,10 @@ routing untouched. Removal revokes derived tokens.
 
 ## Secret response policy
 
-`secrets.metadata.list` never returns values. The high-risk `secrets.reveal`
+`secrets.metadata.list` returns every field that Infisical sends for a secret,
+including comment, metadata and tags, except the value. Where the reply carries
+a value, `"secretValueFrom": "secrets.reveal"` stands in its place. The
+high-risk `secrets.reveal`
 operation requires a precise project, environment, path, and secret identity
 and returns one current shared-secret value to the authorized MCP caller.
 Imports and reference expansion are always disabled. That reveal tool exists
@@ -1438,9 +1437,9 @@ history as unavailable for this deployment instead of routing around the
 Machine Identity boundary. Version mutations remain out of scope until
 Infisical exposes a compatible authenticated contract.
 
-Create and update inputs contain a redacting secret value, but their results
-never echo it—even though Infisical's v4 response does. Results contain only
-safe identity, version, timestamp, or approval-request metadata. All four
+Create, update, and delete results are Infisical's reply with the secret or
+approval-request record. Infisical's v4 reply repeats the value; the result has
+`"secretValueFrom": "secrets.reveal"` in its place. All four
 workflows require exact project, environment, normalized path, and secret name
 coordinates and currently act only on shared secrets. Error messages refer to
 field names and upstream request IDs, never field values.
@@ -1449,7 +1448,7 @@ Batch create, update, and delete accept unique names under one exact project,
 environment, and normalized path. They reject empty or duplicate-name batches
 before authenticating upstream. Batch update always selects Infisical's
 `failOnNotFound` mode so a missing target cannot silently become a create.
-Batch receipts discard every submitted and upstream-echoed value.
+Batch results treat values the same way.
 
 Secret-import tools manage mappings, never imported values. List is locally
 paginated because the pinned upstream route returns the complete exact-scope
@@ -1458,13 +1457,12 @@ validated opaque import ID. Create requires complete destination and source
 coordinates in the same project and forces replication off. Update replaces the
 complete source coordinate or moves the mapping to a one-based position between
 1 and 100,000; partial source updates are rejected so direct-cycle validation
-does not require a racy read before the write. Every result contains value-free
-mapping metadata only.
+does not require a racy read before the write. Results are Infisical's reply.
 
 `secretImports.values.read` returns every secret, with its value, that the
-imports of one scope bring in, delivered inline or by reference like
-`secrets.reveal`. Replication resync and supported point-in-time recovery
-routes accept user JWTs, not Universal Auth identity tokens, so capabilities
+imports of one scope bring in, grouped by source as Infisical sends them and
+delivered inline or by reference like `secrets.reveal`. Replication resync
+and supported point-in-time recovery routes accept user JWTs, not Universal Auth identity tokens, so capabilities
 report them unavailable. The older snapshot rollback route accepts an identity
 token but is deprecated and always rejects requests; the server does not
 advertise a nonfunctional rollback tool.

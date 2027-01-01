@@ -1,13 +1,13 @@
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     EnvironmentSlug, InfisicalClient, MutationOperation, Page, PageRequest, ReadOperation,
-    ResourceError, RevealedSecret, SecretImportId, SecretImportPosition, SecretPath, SecretScope,
-    SecretValue,
+    ResourceError, SecretImportId, SecretImportPosition, SecretPath, SecretScope, SecretValue,
     client::{ApiVersion, Endpoint, sealed},
-    resources::paginate_with,
+    reply::local_page,
     secrets::deserialize_secret_value,
 };
 
@@ -303,7 +303,7 @@ impl sealed::Sealed for ListSecretImports {}
 
 impl ReadOperation for ListSecretImports {
     type Query = ListSecretImportsQuery;
-    type Output = ListSecretImportsResponse;
+    type Output = Value;
 
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V2, "secret-imports")
@@ -341,7 +341,7 @@ impl sealed::Sealed for ReadImportedSecrets {}
 
 impl ReadOperation for ReadImportedSecrets {
     type Query = ListSecretImportsQuery;
-    type Output = ImportedSecretsResponse;
+    type Output = Value;
 
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V2, "secret-imports/secrets")
@@ -354,7 +354,7 @@ impl sealed::Sealed for GetSecretImport {}
 
 impl ReadOperation for GetSecretImport {
     type Query = GetSecretImportQuery;
-    type Output = GetSecretImportResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -370,7 +370,7 @@ impl sealed::Sealed for CreateSecretImport {}
 
 impl MutationOperation for CreateSecretImport {
     type Input = CreateSecretImportRequest;
-    type Output = SecretImportMutationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -387,7 +387,7 @@ impl sealed::Sealed for UpdateSecretImport {}
 
 impl MutationOperation for UpdateSecretImport {
     type Input = UpdateSecretImportRequest;
-    type Output = SecretImportMutationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -407,7 +407,7 @@ impl sealed::Sealed for DeleteSecretImport {}
 
 impl MutationOperation for DeleteSecretImport {
     type Input = DeleteSecretImportRequest;
-    type Output = SecretImportMutationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -443,7 +443,7 @@ impl InfisicalClient {
         &self,
         target: &SecretScope,
         page: PageRequest,
-    ) -> Result<Page<SecretImport>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let response = self
             .execute_read::<ListSecretImports>(&ListSecretImportsQuery {
                 project_id: target.project_id().as_str().to_owned(),
@@ -451,10 +451,7 @@ impl InfisicalClient {
                 path: target.path().as_str().to_owned(),
             })
             .await?;
-        let target = SecretImportTarget::from(target);
-        paginate_with(page, response.secret_imports, |secret_import| {
-            secret_import.into_resource(target.clone())
-        })
+        local_page("secretImports.list", response, "secretImports", page)
     }
 
     /// Read every secret the imports of one scope bring in, with its value.
@@ -467,7 +464,7 @@ impl InfisicalClient {
     pub async fn read_imported_secrets(
         &self,
         target: &SecretScope,
-    ) -> Result<Vec<RevealedSecret>, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<ReadImportedSecrets>(&ListSecretImportsQuery {
                 project_id: target.project_id().as_str().to_owned(),
@@ -475,26 +472,7 @@ impl InfisicalClient {
                 path: target.path().as_str().to_owned(),
             })
             .await?;
-        Ok(response
-            .secrets
-            .into_iter()
-            .flat_map(|source| {
-                let ImportedSecretsWire {
-                    secret_path,
-                    environment,
-                    secrets,
-                } = source;
-                secrets.into_iter().map(move |secret| RevealedSecret {
-                    id: secret.id,
-                    name: secret.secret_key,
-                    environment: environment.clone(),
-                    version: secret.version,
-                    secret_type: secret.secret_type,
-                    secret_path: secret_path.clone(),
-                    secret_value: secret.secret_value,
-                })
-            })
-            .collect())
+        Ok(response)
     }
 
     /// Get one value-free secret import by its opaque identifier.
@@ -505,13 +483,13 @@ impl InfisicalClient {
     pub async fn get_secret_import(
         &self,
         secret_import_id: &SecretImportId,
-    ) -> Result<SecretImport, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<GetSecretImport>(&GetSecretImportQuery {
                 secret_import_id: secret_import_id.clone(),
             })
             .await?;
-        Ok(response.secret_import.into())
+        Ok(response)
     }
 
     /// Create one non-replicating secret import between two exact scopes.
@@ -528,7 +506,7 @@ impl InfisicalClient {
         target: &SecretScope,
         source_environment: &EnvironmentSlug,
         source_path: &SecretPath,
-    ) -> Result<SecretImport, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         if source_matches_target(target, source_environment, source_path) {
             return Err(ResourceError::CyclicSecretImport);
         }
@@ -542,9 +520,7 @@ impl InfisicalClient {
                 is_replication: false,
             })
             .await?;
-        Ok(response
-            .secret_import
-            .into_resource(SecretImportTarget::from(target)))
+        Ok(response)
     }
 
     /// Change one import's complete source coordinate or bounded position.
@@ -560,7 +536,7 @@ impl InfisicalClient {
         target: &SecretScope,
         secret_import_id: &SecretImportId,
         change: SecretImportChange,
-    ) -> Result<SecretImport, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         if matches!(
             &change,
             SecretImportChange::Source { environment, path }
@@ -575,9 +551,7 @@ impl InfisicalClient {
                 change: change.into(),
             })
             .await?;
-        Ok(response
-            .secret_import
-            .into_resource(SecretImportTarget::from(target)))
+        Ok(response)
     }
 
     /// Delete one exact secret import.
@@ -589,16 +563,14 @@ impl InfisicalClient {
         &self,
         target: &SecretScope,
         secret_import_id: &SecretImportId,
-    ) -> Result<SecretImport, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<DeleteSecretImport>(&DeleteSecretImportRequest {
                 secret_import_id: secret_import_id.clone(),
                 target: target.into(),
             })
             .await?;
-        Ok(response
-            .secret_import
-            .into_resource(SecretImportTarget::from(target)))
+        Ok(response)
     }
 }
 
@@ -782,12 +754,14 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(page.items[0].id, "import-2");
+        assert_eq!(page.items[0]["id"], "import-2");
         assert_eq!(page.total, Some(2));
-        assert_eq!(secret_import.target.project_id, "project-1");
-        assert_eq!(secret_import.target.environment, "prod");
-        assert_eq!(secret_import.source.environment.slug, "staging");
-        assert_eq!(secret_import.source.path, "/shared");
+        assert_eq!(page.other["message"], "Successfully fetched secret imports");
+        let secret_import = &secret_import["secretImport"];
+        assert_eq!(secret_import["projectId"], "project-1");
+        assert_eq!(secret_import["environment"]["slug"], "prod");
+        assert_eq!(secret_import["importEnv"]["slug"], "staging");
+        assert_eq!(secret_import["importPath"], "/shared");
     }
 
     #[tokio::test]
@@ -833,10 +807,10 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(!created.is_replication);
-        assert_eq!(source_updated.source.environment.slug, "dev");
-        assert_eq!(position_updated.position, 2);
-        assert_eq!(deleted.id, "import-1");
+        assert_eq!(created["secretImport"]["isReplication"], false);
+        assert_eq!(source_updated["secretImport"]["importEnv"]["slug"], "dev");
+        assert_eq!(position_updated["secretImport"]["position"], 2);
+        assert_eq!(deleted["secretImport"]["id"], "import-1");
     }
 
     #[tokio::test]

@@ -483,11 +483,14 @@ Azure, OIDC, JWT, LDAP, OCI, Alibaba Cloud, TLS Certificate, and SPIFFE. Their
 upstream routes are not reachable through a generic method, URL, or JSON-body
 tool.
 
-Secret metadata reads always send `viewSecretValue=false` and also disable
-reference expansion, personal overrides, and imports. The response field that
-Infisical retains in its schema is deserialized into a zeroizing,
-non-serializable type and dropped before the public result is built; the raw
-response buffer is also zeroized on drop.
+Secret lists always send `viewSecretValue=false` and also disable reference
+expansion, personal overrides, and imports. Secret lists, secret writes, and
+secret-import operations return Infisical's JSON reply under Infisical's own
+field names, including fields this server does not know. The only exception is
+`secretValue`: when a list or write reply carries one, the MCP layer puts
+`"secretValueFrom": "secrets.reveal"` in its place, because that operation is
+the audited way to read a value. A value that Infisical omits or masks is
+passed on as sent. The raw response buffer is zeroized on drop.
 
 Serving mode validates and constructs the Universal Auth client before the
 listener binds. Each stateless MCP service instance receives a clone of the

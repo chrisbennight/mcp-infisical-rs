@@ -3,12 +3,13 @@ use std::collections::HashSet;
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
 
 use crate::{
     InfisicalClient, MutationOperation, Page, PageRequest, ReadOperation, ResourceError,
     SecretName, SecretScope, SecretValue,
     client::{ApiVersion, Endpoint, sealed},
-    resources::paginate_with,
+    reply::local_page,
 };
 
 /// One explicitly revealed secret and its exact coordinates.
@@ -540,7 +541,7 @@ impl sealed::Sealed for ListSecretMetadata {}
 
 impl ReadOperation for ListSecretMetadata {
     type Query = ListSecretMetadataQuery;
-    type Output = ListSecretMetadataResponse;
+    type Output = Value;
 
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V4, "secrets")
@@ -553,7 +554,7 @@ impl sealed::Sealed for RevealSecret {}
 
 impl ReadOperation for RevealSecret {
     type Query = RevealSecretQuery;
-    type Output = RevealSecretResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(ApiVersion::V4, ["secrets", query.secret_name.as_str()])
@@ -566,7 +567,7 @@ impl sealed::Sealed for CreateSecret {}
 
 impl MutationOperation for CreateSecret {
     type Input = SecretValueMutationRequest;
-    type Output = SecretMutationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -583,7 +584,7 @@ impl sealed::Sealed for UpdateSecret {}
 
 impl MutationOperation for UpdateSecret {
     type Input = SecretValueMutationRequest;
-    type Output = SecretMutationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -600,7 +601,7 @@ impl sealed::Sealed for DeleteSecret {}
 
 impl MutationOperation for DeleteSecret {
     type Input = DeleteSecretRequest;
-    type Output = SecretMutationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -617,7 +618,7 @@ impl sealed::Sealed for CreateSecretsBatch {}
 
 impl MutationOperation for CreateSecretsBatch {
     type Input = BatchSecretValueMutationRequest;
-    type Output = SecretBatchMutationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -634,7 +635,7 @@ impl sealed::Sealed for UpdateSecretsBatch {}
 
 impl MutationOperation for UpdateSecretsBatch {
     type Input = BatchSecretValueMutationRequest;
-    type Output = SecretBatchMutationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -651,7 +652,7 @@ impl sealed::Sealed for DeleteSecretsBatch {}
 
 impl MutationOperation for DeleteSecretsBatch {
     type Input = BatchDeleteSecretRequest;
-    type Output = SecretBatchMutationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -663,12 +664,10 @@ impl MutationOperation for DeleteSecretsBatch {
 }
 
 impl InfisicalClient {
-    /// List value-free secret metadata under an exact scope.
+    /// List the secrets under an exact scope.
     ///
-    /// The upstream request unconditionally disables secret values, reference
-    /// expansion, personal overrides, and imports. A redacting value type still
-    /// receives and immediately drops the response field required by the
-    /// pinned Infisical schema.
+    /// The upstream request disables secret values, reference expansion,
+    /// personal overrides, and imports.
     ///
     /// # Errors
     ///
@@ -677,25 +676,24 @@ impl InfisicalClient {
         &self,
         scope: &SecretScope,
         page: PageRequest,
-    ) -> Result<Page<SecretMetadata>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         self.list_secret_metadata_filtered(scope, page, &[]).await
     }
 
     /// List metadata with a bounded tag filter applied by the pinned upstream route.
     ///
-    /// Empty tags leave the filter unset. Local pagination and projection do not
-    /// reduce the upstream response; exact paths and tag filters do.
+    /// Empty tags leave the filter unset. Local pagination does not reduce the
+    /// upstream response; exact paths and tag filters do.
     ///
     /// # Errors
     ///
-    /// Rejects more than sixteen or duplicate tags before authentication, and
-    /// rejects returned records with no matching requested tag.
+    /// Rejects duplicate tags before authentication.
     pub async fn list_secret_metadata_filtered(
         &self,
         scope: &SecretScope,
         page: PageRequest,
         tags: &[crate::TagSlug],
-    ) -> Result<Page<SecretMetadata>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let wanted: HashSet<_> = tags.iter().map(crate::TagSlug::as_str).collect();
         if wanted.len() != tags.len() {
             return Err(ResourceError::InvalidSecretTagFilter);
@@ -718,33 +716,21 @@ impl InfisicalClient {
                 }),
             })
             .await?;
-        if !wanted.is_empty()
-            && response.secrets.iter().any(|secret| {
-                !secret
-                    .tags
-                    .iter()
-                    .any(|tag| wanted.contains(tag.slug.as_str()))
-            })
-        {
-            return Err(ResourceError::InvalidSecretTagResponse);
-        }
-        paginate_with(page, response.secrets, SecretMetadata::from)
+        local_page("secrets.metadata.list", response, "secrets", page)
     }
 
     /// Reveal one precisely identified current shared secret.
     ///
-    /// Reference expansion and imports are unconditionally disabled. The
-    /// returned value remains wrapped in [`SecretValue`].
+    /// Reference expansion and imports are disabled. The reply holds the value.
     ///
     /// # Errors
     ///
-    /// Returns a typed client error or a response error if the returned name,
-    /// environment, path, or shared-secret type does not match the request.
+    /// Returns a typed client error.
     pub async fn reveal_secret(
         &self,
         scope: &SecretScope,
         name: &SecretName,
-    ) -> Result<RevealedSecret, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<RevealSecret>(&RevealSecretQuery {
                 secret_name: name.clone(),
@@ -757,18 +743,10 @@ impl InfisicalClient {
                 include_imports: DisabledFlag::False,
             })
             .await?;
-        let secret = response.secret;
-        if secret.secret_key != name.as_str()
-            || secret.environment != scope.environment().as_str()
-            || secret.secret_path != scope.path().as_str()
-            || secret.secret_type != "shared"
-        {
-            return Err(ResourceError::InvalidSecretResponse);
-        }
-        Ok(secret.into())
+        Ok(response)
     }
 
-    /// Create one current shared secret without exposing Infisical's echoed value.
+    /// Create one current shared secret. The reply repeats the value.
     ///
     /// # Errors
     ///
@@ -778,12 +756,12 @@ impl InfisicalClient {
         scope: &SecretScope,
         name: &SecretName,
         value: SecretValue,
-    ) -> Result<SecretMutationReceipt, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.mutate_secret_value::<CreateSecret>(scope, name, value)
             .await
     }
 
-    /// Replace one current shared secret value without exposing the echoed value.
+    /// Replace one current shared secret value. The reply repeats the value.
     ///
     /// Infisical v0.160.12 does not offer an atomic version precondition for
     /// this route, so this method does not claim compare-and-swap semantics.
@@ -796,7 +774,7 @@ impl InfisicalClient {
         scope: &SecretScope,
         name: &SecretName,
         value: SecretValue,
-    ) -> Result<SecretMutationReceipt, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.mutate_secret_value::<UpdateSecret>(scope, name, value)
             .await
     }
@@ -806,9 +784,9 @@ impl InfisicalClient {
         scope: &SecretScope,
         name: &SecretName,
         value: SecretValue,
-    ) -> Result<SecretMutationReceipt, ResourceError>
+    ) -> Result<Value, ResourceError>
     where
-        O: MutationOperation<Input = SecretValueMutationRequest, Output = SecretMutationResponse>,
+        O: MutationOperation<Input = SecretValueMutationRequest, Output = Value>,
     {
         let response = self
             .execute_mutation::<O>(&SecretValueMutationRequest {
@@ -817,7 +795,7 @@ impl InfisicalClient {
                 secret_value: value,
             })
             .await?;
-        Ok(response.into())
+        Ok(response)
     }
 
     /// Delete one precisely identified current shared secret.
@@ -832,20 +810,20 @@ impl InfisicalClient {
         &self,
         scope: &SecretScope,
         name: &SecretName,
-    ) -> Result<SecretMutationReceipt, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<DeleteSecret>(&DeleteSecretRequest {
                 secret_name: name.clone(),
                 scope: scope.into(),
             })
             .await?;
-        Ok(response.into())
+        Ok(response)
     }
 
     /// Create one or more current shared secrets under one exact scope.
     ///
-    /// Duplicate names are rejected before authentication. Infisical's echoed
-    /// values are dropped from the returned receipt.
+    /// Duplicate names are rejected before authentication. The reply repeats
+    /// the values.
     ///
     /// # Errors
     ///
@@ -854,7 +832,7 @@ impl InfisicalClient {
         &self,
         scope: &SecretScope,
         secrets: Vec<SecretValueMutation>,
-    ) -> Result<SecretBatchMutationReceipt, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.mutate_secret_batch::<CreateSecretsBatch>(scope, secrets, None)
             .await
     }
@@ -872,7 +850,7 @@ impl InfisicalClient {
         &self,
         scope: &SecretScope,
         secrets: Vec<SecretValueMutation>,
-    ) -> Result<SecretBatchMutationReceipt, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.mutate_secret_batch::<UpdateSecretsBatch>(
             scope,
             secrets,
@@ -886,12 +864,9 @@ impl InfisicalClient {
         scope: &SecretScope,
         secrets: Vec<SecretValueMutation>,
         mode: Option<BatchUpdateMode>,
-    ) -> Result<SecretBatchMutationReceipt, ResourceError>
+    ) -> Result<Value, ResourceError>
     where
-        O: MutationOperation<
-                Input = BatchSecretValueMutationRequest,
-                Output = SecretBatchMutationResponse,
-            >,
+        O: MutationOperation<Input = BatchSecretValueMutationRequest, Output = Value>,
     {
         validate_secret_batch(secrets.iter().map(|secret| &secret.name), secrets.len())?;
         let response = self
@@ -901,7 +876,7 @@ impl InfisicalClient {
                 secrets: secrets.into_iter().map(Into::into).collect(),
             })
             .await?;
-        Ok(response.into())
+        Ok(response)
     }
 
     /// Delete one or more current shared secrets under one exact scope.
@@ -917,7 +892,7 @@ impl InfisicalClient {
         &self,
         scope: &SecretScope,
         names: Vec<SecretName>,
-    ) -> Result<SecretBatchMutationReceipt, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         validate_secret_batch(names.iter(), names.len())?;
         let response = self
             .execute_mutation::<DeleteSecretsBatch>(&BatchDeleteSecretRequest {
@@ -931,7 +906,7 @@ impl InfisicalClient {
                     .collect(),
             })
             .await?;
-        Ok(response.into())
+        Ok(response)
     }
 }
 
@@ -1027,7 +1002,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn secret_metadata_forces_value_free_flags_and_drops_upstream_values() {
+    async fn secret_list_asks_for_no_values_and_passes_every_field_on() {
         let server = MockServer::start().await;
         mount_login(&server, "metadata-token").await;
         Mock::given(method("GET"))
@@ -1051,7 +1026,7 @@ mod tests {
                     "type": "shared",
                     "secretKey": "STRIPE_API_KEY",
                     "secretValue": "response-secret-canary",
-                    "secretComment": "not exposed by the concise contract",
+                    "secretComment": "rotated in July",
                     "secretValueHidden": true,
                     "secretPath": "/payments",
                     "secretMetadata": [{ "key": "owner", "value": "billing", "isEncrypted": false }],
@@ -1069,18 +1044,17 @@ mod tests {
             .list_secret_metadata(&scope, PageRequest::new(0, 10).unwrap())
             .await
             .unwrap();
-        let serialized = serde_json::to_string(&page).unwrap();
 
-        assert_eq!(page.items[0].name, "STRIPE_API_KEY");
-        assert_eq!(page.items[0].version, 7);
-        assert_eq!(page.items[0].metadata[0].key, "owner");
-        assert!(!serialized.contains("response-secret-canary"));
-        assert!(!serialized.contains("secretValue"));
-        assert!(!serialized.contains("secretComment"));
+        let secret = &page.items[0];
+        assert_eq!(secret["secretKey"], "STRIPE_API_KEY");
+        assert_eq!(secret["secretComment"], "rotated in July");
+        assert_eq!(secret["secretMetadata"][0]["key"], "owner");
+        assert_eq!(secret["tags"][0]["slug"], "critical");
+        assert_eq!(page.other["imports"], json!([]));
     }
 
     #[tokio::test]
-    async fn tag_filter_is_bounded_before_authentication_and_checks_returned_tags() {
+    async fn duplicate_tags_are_refused_before_authentication() {
         let server = MockServer::start().await;
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let scope = payments_scope();
@@ -1093,26 +1067,10 @@ mod tests {
             Err(ResourceError::InvalidSecretTagFilter)
         ));
         assert!(server.received_requests().await.unwrap().is_empty());
-        mount_login(&server, "tag-filter-fixture-token").await;
-        Mock::given(method("GET"))
-            .and(path("/api/v4/secrets"))
-            .and(query_param("tagSlugs", "team"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"secrets": [{
-                "id": "secret-1", "environment": "prod", "version": 1, "type": "shared",
-                "secretKey": "APP_KEY", "secretValue": "unmatched-value-canary", "secretValueHidden": true,
-                "tags": [{"id": "tag-2", "name": "Other", "slug": "other"}]
-            }]})))
-            .expect(1).mount(&server).await;
-        let error = client
-            .list_secret_metadata_filtered(&scope, page, &duplicate[..1])
-            .await
-            .unwrap_err();
-        assert!(matches!(error, ResourceError::InvalidSecretTagResponse));
-        assert!(!format!("{error} {error:?}").contains("unmatched-value-canary"));
     }
 
     #[tokio::test]
-    async fn reveal_requests_one_unexpanded_shared_secret_and_keeps_value_redacted() {
+    async fn reveal_requests_one_unexpanded_shared_secret_and_returns_the_reply() {
         let server = MockServer::start().await;
         mount_login(&server, "reveal-token").await;
         Mock::given(method("GET"))
@@ -1149,17 +1107,13 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(revealed.name, "STRIPE_API_KEY");
-        assert_eq!(revealed.version, 7);
-        assert_eq!(
-            revealed.secret_value.expose_secret(),
-            "revealed-secret-canary"
-        );
-        assert!(!format!("{revealed:?}").contains("revealed-secret-canary"));
+        assert_eq!(revealed["secret"]["secretKey"], "STRIPE_API_KEY");
+        assert_eq!(revealed["secret"]["version"], 7);
+        assert_eq!(revealed["secret"]["secretValue"], "revealed-secret-canary");
     }
 
     #[tokio::test]
-    async fn create_update_and_delete_send_exact_scopes_once_and_drop_echoed_values() {
+    async fn create_update_and_delete_send_exact_scopes_once() {
         let server = MockServer::start().await;
         mount_login(&server, "mutation-token").await;
         let scope_body = json!({
@@ -1229,24 +1183,14 @@ mod tests {
             .await
             .unwrap();
         let deleted = client.delete_secret(&scope, &name).await.unwrap();
-        let serialized = serde_json::to_string(&[created, updated, deleted]).unwrap();
 
-        assert!(serialized.contains("\"version\":1"));
-        assert!(serialized.contains("\"version\":2"));
-        for canary in [
-            "create-input-canary",
-            "create-response-canary",
-            "update-input-canary",
-            "update-response-canary",
-            "delete-response-canary",
-            "secretValue",
-        ] {
-            assert!(!serialized.contains(canary), "receipt leaked {canary}");
-        }
+        assert_eq!(created["secret"]["version"], 1);
+        assert_eq!(updated["secret"]["version"], 2);
+        assert_eq!(deleted["secret"]["secretKey"], "STRIPE_API_KEY");
     }
 
     #[tokio::test]
-    async fn protected_create_returns_a_value_free_approval_receipt() {
+    async fn protected_create_returns_the_approval_record() {
         let server = MockServer::start().await;
         mount_login(&server, "approval-token").await;
         Mock::given(method("POST"))
@@ -1276,13 +1220,9 @@ mod tests {
             )
             .await
             .unwrap();
-        let serialized = serde_json::to_string(&receipt).unwrap();
 
-        assert_eq!(
-            serialized,
-            r#"{"status":"approvalRequired","approval":{"id":"11111111-1111-4111-8111-111111111111","slug":"approval-42","status":"open"}}"#
-        );
-        assert!(!serialized.contains("approval-input-canary"));
+        assert_eq!(receipt["approval"]["slug"], "approval-42");
+        assert_eq!(receipt["approval"]["hasMerged"], false);
     }
 
     async fn mount_batch_create(server: &MockServer) {
@@ -1368,7 +1308,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn batch_mutations_send_exact_bounded_bodies_and_drop_all_values() {
+    async fn batch_mutations_send_exact_bodies_once() {
         let server = MockServer::start().await;
         mount_login(&server, "batch-token").await;
         mount_batch_create(&server).await;
@@ -1394,23 +1334,10 @@ mod tests {
             )
             .await
             .unwrap();
-        let serialized = serde_json::to_string(&[created, updated, deleted]).unwrap();
 
-        assert!(serialized.contains("STRIPE_API_KEY"));
-        for canary in [
-            "create-one",
-            "create-two",
-            "create-response-one",
-            "create-response-two",
-            "update-one",
-            "update-two",
-            "update-response-one",
-            "update-response-two",
-            "delete-response-one",
-            "delete-response-two",
-            "secretValue",
-        ] {
-            assert!(!serialized.contains(canary), "receipt leaked {canary}");
+        for (reply, version) in [(created, 1), (updated, 2), (deleted, 2)] {
+            assert_eq!(reply["secrets"][1]["secretKey"], "STRIPE_WEBHOOK_SECRET");
+            assert_eq!(reply["secrets"][1]["version"], version);
         }
     }
 

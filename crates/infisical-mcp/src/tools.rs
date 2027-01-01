@@ -119,9 +119,8 @@ use infisical_api::{
     ProjectMembershipId, ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch,
     ProjectMembershipRole, ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectName,
     ProjectRoleSlug, ProjectSlug, ProjectUserInvitation, ProjectUserMembership, RenewedCertificate,
-    RevealedSecret, Role, RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug, RoleSummary,
-    RotationTimeOfDay, SecretBatchMutationReceipt, SecretImport, SecretImportChange,
-    SecretImportId, SecretImportPosition, SecretMetadata, SecretMutationReceipt, SecretName,
+    Role, RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug, RoleSummary,
+    RotationTimeOfDay, SecretImportChange, SecretImportId, SecretImportPosition, SecretName,
     SecretPath, SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation,
     SensitiveObject, SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
     SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
@@ -569,8 +568,6 @@ enum TypeName {
     TokenAuthToken,
     KubernetesAuthConfig,
     KmsKey,
-    SecretMetadata,
-    SecretImport,
     DynamicSecret,
     DynamicSecretProviderInput,
     DynamicSecretLease,
@@ -2663,12 +2660,6 @@ struct SecretMetadataListInput {
     /// Filter upstream by up to sixteen unique lowercase hyphen-separated tag slugs, each at most 64 characters.
     #[serde(default)]
     tag_slugs: Vec<String>,
-    /// Return operator metadata values, which may contain sensitive configuration.
-    #[serde(default)]
-    include_metadata: bool,
-    /// Return complete embedded tag details.
-    #[serde(default)]
-    include_tags: bool,
 }
 
 impl SecretMetadataListInput {
@@ -8984,123 +8975,47 @@ where
     }
 }
 
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct SecretRevealOutput {
-    /// Opaque Infisical secret identifier.
-    id: String,
-    /// Exact secret key name.
-    name: String,
-    /// Environment containing the secret.
-    environment: String,
-    /// Current secret version.
-    version: u64,
-    /// Infisical secret type.
-    #[schemars(rename = "type")]
-    secret_type: String,
-    /// Absolute secret-tree path containing the secret.
-    secret_path: String,
-    /// Explicitly revealed secret value, present only for inline delivery. This field is
-    /// sensitive.
-    #[schemars(with = "Option<String>")]
-    secret_value: Option<SecretValue>,
-    /// Out-of-context reference to the revealed value, present only for reference
-    /// delivery. The envelope's data carries a secretValue field.
-    secret_file: Option<SecretFileReference>,
+/// Infisical's reply under Infisical's own field names, with every field it sent.
+#[derive(JsonSchema)]
+struct InfisicalReply {
+    #[schemars(flatten)]
+    _fields: Map<String, Value>,
 }
 
-impl SecretRevealOutput {
-    fn deliver(
-        secret: RevealedSecret,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            SECRET_REVEAL_TOOL,
-            || serde_json::json!({ "secretValue": secret.secret_value.expose_secret() }),
-        )?;
-        Ok(Self {
-            id: secret.id,
-            name: secret.name,
-            environment: secret.environment,
-            version: secret.version,
-            secret_type: secret.secret_type,
-            secret_path: secret.secret_path,
-            secret_value: secret_file.is_none().then_some(secret.secret_value),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for SecretRevealOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("SecretRevealOutput", 7)?;
-        output.serialize_field("id", &self.id)?;
-        output.serialize_field("name", &self.name)?;
-        output.serialize_field("environment", &self.environment)?;
-        output.serialize_field("version", &self.version)?;
-        output.serialize_field("type", &self.secret_type)?;
-        output.serialize_field("secretPath", &self.secret_path)?;
-        if let Some(value) = &self.secret_value {
-            output.serialize_field("secretValue", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.end()
-    }
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
+/// Infisical's reply, with its secret values inline or in a file.
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-struct ImportedSecretsOutput {
-    /// Imported secrets, each with the environment and path it comes from.
-    secrets: Vec<SecretRevealOutput>,
-    /// Out-of-context reference to the values, present only for reference delivery. The
-    /// envelope's data carries a secrets list with environment, secretPath, name and
-    /// secretValue.
+struct RevealedReply {
+    /// Out-of-context reference to the values, present only for reference delivery.
+    /// The envelope's data carries them, and the reply then leaves out secretValue.
     #[serde(skip_serializing_if = "Option::is_none")]
     secret_file: Option<SecretFileReference>,
+    #[serde(flatten)]
+    reply: Map<String, Value>,
 }
 
-impl ImportedSecretsOutput {
+impl RevealedReply {
+    /// Deliver a reply; `data` selects what the envelope carries.
     fn deliver(
-        secrets: Vec<RevealedSecret>,
+        operation: &str,
+        mut reply: Value,
         disposition: SecretDisposition<'_>,
+        data: impl FnOnce(&Value) -> Value,
     ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(SECRET_IMPORTS_VALUES_READ_TOOL, || {
-            let values: Vec<_> = secrets
-                .iter()
-                .map(|secret| {
-                    serde_json::json!({
-                        "environment": secret.environment,
-                        "secretPath": secret.secret_path,
-                        "name": secret.name,
-                        "secretValue": secret.secret_value.expose_secret(),
-                    })
-                })
-                .collect();
-            serde_json::json!({ "secrets": values })
-        })?;
-        let inline = secret_file.is_none();
-        Ok(Self {
-            secrets: secrets
-                .into_iter()
-                .map(|secret| SecretRevealOutput {
-                    id: secret.id,
-                    name: secret.name,
-                    environment: secret.environment,
-                    version: secret.version,
-                    secret_type: secret.secret_type,
-                    secret_path: secret.secret_path,
-                    secret_value: inline.then_some(secret.secret_value),
-                    secret_file: None,
-                })
-                .collect(),
-            secret_file,
-        })
+        let mut secret_file = None;
+        if matches!(disposition, SecretDisposition::Reference(_)) {
+            let values = data(&reply);
+            if crate::secret_values::remove(&mut reply) {
+                secret_file = disposition.stage(operation, || values)?;
+            }
+        }
+        let Value::Object(reply) = reply else {
+            return Err(McpError::internal_error(
+                format!("{operation} needs an object from Infisical"),
+                None,
+            ));
+        };
+        Ok(Self { secret_file, reply })
     }
 }
 
@@ -10796,44 +10711,44 @@ fn kubernetes_auth_tools() -> [OperationDefinition; 4] {
 
 fn secret_tools() -> [OperationDefinition; 8] {
     [
-        read_tool::<SecretMetadataListInput, Page<crate::projections::SecretMetadataSummary>>(
+        read_tool::<SecretMetadataListInput, Page<InfisicalReply>>(
             SECRET_METADATA_LIST_TOOL,
-            "List bounded, value-free secret metadata under an exact scope; secret values, imports, references, and personal overrides stay disabled.",
+            "List the secrets under an exact scope, every field except values; secrets.reveal reads one value. Imports, references, and personal overrides stay disabled.",
             true,
         ),
-        read_tool::<SecretTargetOnlyInput, SecretRevealOutput>(
+        read_tool::<SecretTargetOnlyInput, RevealedReply>(
             SECRET_REVEAL_TOOL,
             "Reveal the current value of one exact shared secret; imports and reference expansion stay disabled.",
             true,
         ),
-        mutation_tool::<SecretValueMutationInput, SecretMutationReceipt>(
+        mutation_tool::<SecretValueMutationInput, InfisicalReply>(
             SECRET_CREATE_TOOL,
-            "Create one exact shared secret and return only value-free identity, version, timestamp, or approval metadata.",
+            "Create one exact shared secret and return Infisical's secret or approval record; secrets.reveal reads the value.",
             false,
         ),
-        mutation_tool::<SecretValueMutationInput, SecretMutationReceipt>(
+        mutation_tool::<SecretValueMutationInput, InfisicalReply>(
             SECRET_UPDATE_TOOL,
-            "Replace one exact shared secret value once and return only value-free identity, version, timestamp, or approval metadata.",
+            "Replace one exact shared secret value once and return Infisical's secret or approval record; secrets.reveal reads the value.",
             false,
         ),
-        mutation_tool::<SecretDeleteInput, SecretMutationReceipt>(
+        mutation_tool::<SecretDeleteInput, InfisicalReply>(
             SECRET_DELETE_TOOL,
-            "Permanently delete one exact shared secret and return value-free affected-secret or approval metadata.",
+            "Permanently delete one exact shared secret and return Infisical's secret or approval record without the value.",
             true,
         ),
-        mutation_tool::<SecretBatchValueMutationInput, SecretBatchMutationReceipt>(
+        mutation_tool::<SecretBatchValueMutationInput, InfisicalReply>(
             SECRET_BATCH_CREATE_TOOL,
-            "Create one or more uniquely named shared secrets under one exact scope and return only value-free affected-secret or approval metadata.",
+            "Create one or more uniquely named shared secrets under one exact scope and return Infisical's secret or approval records; secrets.reveal reads the values.",
             false,
         ),
-        mutation_tool::<SecretBatchValueMutationInput, SecretBatchMutationReceipt>(
+        mutation_tool::<SecretBatchValueMutationInput, InfisicalReply>(
             SECRET_BATCH_UPDATE_TOOL,
-            "Replace one or more uniquely named shared secret values under one exact scope, failing if any name is absent, and return only value-free metadata.",
+            "Replace one or more uniquely named shared secret values under one exact scope, failing if any name is absent, and return Infisical's secret or approval records; secrets.reveal reads the values.",
             false,
         ),
-        mutation_tool::<SecretBatchDeleteInput, SecretBatchMutationReceipt>(
+        mutation_tool::<SecretBatchDeleteInput, InfisicalReply>(
             SECRET_BATCH_DELETE_TOOL,
-            "Permanently delete one or more uniquely named shared secrets under one exact scope and return only value-free metadata.",
+            "Permanently delete one or more uniquely named shared secrets under one exact scope and return Infisical's secret or approval records without the values.",
             true,
         ),
     ]
@@ -10841,32 +10756,32 @@ fn secret_tools() -> [OperationDefinition; 8] {
 
 fn secret_import_tools() -> [OperationDefinition; 6] {
     [
-        read_tool::<SecretImportsListInput, Page<SecretImport>>(
+        read_tool::<SecretImportsListInput, Page<InfisicalReply>>(
             SECRET_IMPORTS_LIST_TOOL,
-            "List a bounded page of value-free secret-import mappings under one exact destination scope.",
+            "List a page of secret-import mappings under one exact destination scope.",
             true,
         ),
-        read_tool::<SecretImportGetInput, SecretImport>(
+        read_tool::<SecretImportGetInput, InfisicalReply>(
             SECRET_IMPORTS_GET_TOOL,
-            "Get one value-free secret-import mapping by exact opaque identifier.",
+            "Get one secret-import mapping by exact opaque identifier.",
             true,
         ),
-        read_tool::<SecretImportValuesReadInput, ImportedSecretsOutput>(
+        read_tool::<SecretImportValuesReadInput, RevealedReply>(
             SECRET_IMPORTS_VALUES_READ_TOOL,
             "Read every secret, with its value, that the imports of one exact scope bring in.",
             true,
         ),
-        mutation_tool::<SecretImportCreateInput, SecretImport>(
+        mutation_tool::<SecretImportCreateInput, InfisicalReply>(
             SECRET_IMPORTS_CREATE_TOOL,
             "Create one non-replicating secret import between exact destination and source scopes in the same project.",
             false,
         ),
-        mutation_tool::<SecretImportUpdateInput, SecretImport>(
+        mutation_tool::<SecretImportUpdateInput, InfisicalReply>(
             SECRET_IMPORTS_UPDATE_TOOL,
             "Replace one secret import's complete source coordinate or move it to one bounded position.",
             false,
         ),
-        mutation_tool::<SecretImportDeleteInput, SecretImport>(
+        mutation_tool::<SecretImportDeleteInput, InfisicalReply>(
             SECRET_IMPORTS_DELETE_TOOL,
             "Permanently delete one exact secret-import mapping.",
             true,
@@ -12346,8 +12261,6 @@ fn dispatch_local(
                 TypeName::TokenAuthToken => schema_value::<TokenAuthToken>(),
                 TypeName::KubernetesAuthConfig => schema_value::<KubernetesAuthConfig>(),
                 TypeName::KmsKey => schema_value::<KmsKey>(),
-                TypeName::SecretMetadata => schema_value::<SecretMetadata>(),
-                TypeName::SecretImport => schema_value::<SecretImport>(),
                 TypeName::DynamicSecret => schema_value::<DynamicSecret>(),
                 TypeName::DynamicSecretProviderInput => {
                     schema_value::<DynamicSecretProviderInput>()
@@ -12397,7 +12310,12 @@ async fn dispatch_secret_import_workflow(
             let disposition = resolve_delivery(files, input.delivery)?;
             let target = input.target.into_scope()?;
             delivered_result(client.read_imported_secrets(&target).await, |secrets| {
-                ImportedSecretsOutput::deliver(secrets, disposition)
+                RevealedReply::deliver(
+                    SECRET_IMPORTS_VALUES_READ_TOOL,
+                    secrets,
+                    disposition,
+                    |reply| serde_json::json!({ "secrets": reply["secrets"] }),
+                )
             })
         }
         SECRET_IMPORTS_GET_TOOL => {
@@ -12459,7 +12377,6 @@ async fn dispatch_secret_metadata_list(
         params,
         "secrets.metadata.list arguments do not match the declared schema",
     )?;
-    let (metadata, tags) = (input.include_metadata, input.include_tags);
     let tag_filter = input
         .tag_slugs
         .iter()
@@ -12470,8 +12387,13 @@ async fn dispatch_secret_metadata_list(
         client
             .list_secret_metadata_filtered(&scope, page, &tag_filter)
             .await
-            .map(|page| crate::projections::secrets(page, metadata, tags)),
-        "Select a more specific path, set recursive to false, or use tagSlugs. A smaller limit or projection does not reduce the upstream response.",
+            .map(|mut page| {
+                page.items
+                    .iter_mut()
+                    .for_each(crate::secret_values::name_the_reveal);
+                page
+            }),
+        "Select a more specific path, set recursive to false, or use tagSlugs. A smaller limit does not reduce the upstream response.",
     )
 }
 
@@ -16285,7 +16207,12 @@ async fn dispatch_secret_workflow(
             let disposition = resolve_delivery(files, input.delivery)?;
             let (scope, name) = input.target.into_parts()?;
             delivered_result(client.reveal_secret(&scope, &name).await, |secret| {
-                SecretRevealOutput::deliver(secret, disposition)
+                RevealedReply::deliver(
+                    SECRET_REVEAL_TOOL,
+                    secret,
+                    disposition,
+                    |reply| serde_json::json!({ "secretValue": reply["secret"]["secretValue"] }),
+                )
             })
         }
         SECRET_CREATE_TOOL => {
@@ -16294,7 +16221,7 @@ async fn dispatch_secret_workflow(
                 "secrets.create arguments do not match the declared schema",
             )?;
             let (scope, name, value) = input.into_parts(files)?;
-            tool_result(client.create_secret(&scope, &name, value).await)
+            written_secrets(client.create_secret(&scope, &name, value).await)
         }
         SECRET_UPDATE_TOOL => {
             let input = parse_arguments::<SecretValueMutationInput>(
@@ -16302,7 +16229,7 @@ async fn dispatch_secret_workflow(
                 "secrets.update arguments do not match the declared schema",
             )?;
             let (scope, name, value) = input.into_parts(files)?;
-            tool_result(client.update_secret(&scope, &name, value).await)
+            written_secrets(client.update_secret(&scope, &name, value).await)
         }
         SECRET_DELETE_TOOL => {
             let input = parse_arguments::<SecretDeleteInput>(
@@ -16310,7 +16237,7 @@ async fn dispatch_secret_workflow(
                 "secrets.delete arguments do not match the declared schema",
             )?;
             let (scope, name) = input.into_parts()?;
-            tool_result(client.delete_secret(&scope, &name).await)
+            written_secrets(client.delete_secret(&scope, &name).await)
         }
         SECRET_BATCH_CREATE_TOOL => {
             let input = parse_arguments::<SecretBatchValueMutationInput>(
@@ -16318,7 +16245,7 @@ async fn dispatch_secret_workflow(
                 "secrets.batch.create arguments do not match the declared schema",
             )?;
             let (scope, secrets) = input.into_parts()?;
-            tool_result(client.create_secrets_batch(&scope, secrets).await)
+            written_secrets(client.create_secrets_batch(&scope, secrets).await)
         }
         SECRET_BATCH_UPDATE_TOOL => {
             let input = parse_arguments::<SecretBatchValueMutationInput>(
@@ -16326,7 +16253,7 @@ async fn dispatch_secret_workflow(
                 "secrets.batch.update arguments do not match the declared schema",
             )?;
             let (scope, secrets) = input.into_parts()?;
-            tool_result(client.update_secrets_batch(&scope, secrets).await)
+            written_secrets(client.update_secrets_batch(&scope, secrets).await)
         }
         SECRET_BATCH_DELETE_TOOL => {
             let input = parse_arguments::<SecretBatchDeleteInput>(
@@ -16334,7 +16261,7 @@ async fn dispatch_secret_workflow(
                 "secrets.batch.delete arguments do not match the declared schema",
             )?;
             let (scope, names) = input.into_parts()?;
-            tool_result(client.delete_secrets_batch(&scope, names).await)
+            written_secrets(client.delete_secrets_batch(&scope, names).await)
         }
         _ => dispatch_secret_import_workflow(client, files, params).await,
     }
@@ -16955,6 +16882,16 @@ where
             Ok(crate::execution_error::ExecutionError::from_resource(&error).into_result())
         }
     }
+}
+
+/// Return the reply to a secret write; Infisical repeats the values in it.
+fn written_secrets(
+    result: Result<Value, infisical_api::ResourceError>,
+) -> Result<CallToolResult, McpError> {
+    tool_result(result.map(|mut reply| {
+        crate::secret_values::name_the_reveal(&mut reply);
+        reply
+    }))
 }
 
 fn result_value(output: impl Serialize) -> Result<Value, McpError> {
@@ -21267,14 +21204,14 @@ mod tests {
             .unwrap()
             .structured_content
             .unwrap();
-        let serialized = serde_json::to_string(&metadata).unwrap();
-        assert_eq!(metadata["items"][0]["name"], "STRIPE_API_KEY");
-        assert!(!serialized.contains("handler-secret-canary"));
-        assert!(!serialized.contains("secretValue"));
+        let secret = &metadata["items"][0];
+        assert_eq!(secret["secretKey"], "STRIPE_API_KEY");
+        assert_eq!(secret["secretValueFrom"], "secrets.reveal");
+        assert!(!metadata.to_string().contains("handler-secret-canary"));
     }
 
     #[tokio::test]
-    async fn read_handlers_dispatch_to_typed_client_and_never_return_secret_values() {
+    async fn read_handlers_dispatch_to_typed_client_and_name_the_reveal() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         mount_resource_fixtures(&server).await;
@@ -21545,8 +21482,8 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(reveal["secretValue"], "reveal-handler-canary");
-        assert_eq!(reveal["name"], "STRIPE_API_KEY");
+        assert_eq!(reveal["secret"]["secretValue"], "reveal-handler-canary");
+        assert_eq!(reveal["secret"]["secretKey"], "STRIPE_API_KEY");
 
         let created = dispatch_tool(
             client,
@@ -21589,14 +21526,18 @@ mod tests {
         .unwrap();
         let receipts = serde_json::to_string(&[created, updated, deleted]).unwrap();
 
-        assert!(receipts.contains("\"status\":\"applied\""));
+        assert_eq!(
+            receipts
+                .matches("\"secretValueFrom\":\"secrets.reveal\"")
+                .count(),
+            3
+        );
         for canary in [
             "create-input-canary",
             "create-response-canary",
             "update-input-canary",
             "update-response-canary",
             "delete-response-canary",
-            "secretValue",
         ] {
             assert!(!receipts.contains(canary), "tool result leaked {canary}");
         }
@@ -21657,14 +21598,18 @@ mod tests {
         let batch_receipts =
             serde_json::to_string(&[batch_created, batch_updated, batch_deleted]).unwrap();
 
-        assert!(batch_receipts.contains("\"status\":\"applied\""));
+        assert_eq!(
+            batch_receipts
+                .matches("\"secretValueFrom\":\"secrets.reveal\"")
+                .count(),
+            3
+        );
         for canary in [
             "batch-create-input-canary",
             "batch-create-response-canary",
             "batch-update-input-canary",
             "batch-update-response-canary",
             "batch-delete-response-canary",
-            "secretValue",
         ] {
             assert!(
                 !batch_receipts.contains(canary),
@@ -21761,17 +21706,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(listed["items"][0]["id"], "import-1");
-        assert_eq!(fetched["target"]["environment"], "prod");
-        assert_eq!(created["source"]["environment"]["slug"], "staging");
-        assert_eq!(updated["position"], 2);
-        assert_eq!(deleted["id"], "import-1");
-        for output in [listed, fetched, created, updated, deleted] {
-            assert!(
-                !serde_json::to_string(&output)
-                    .unwrap()
-                    .contains("secretValue")
-            );
-        }
+        assert_eq!(fetched["secretImport"]["environment"]["slug"], "prod");
+        assert_eq!(created["secretImport"]["importEnv"]["slug"], "staging");
+        assert_eq!(updated["secretImport"]["position"], 2);
+        assert_eq!(deleted["secretImport"]["id"], "import-1");
     }
 
     async fn mount_project_environment_admin_fixtures(server: &MockServer) {
@@ -26152,8 +26090,12 @@ mod tests {
         .unwrap();
         assert_eq!(
             result.structured_content.unwrap()["secrets"],
-            json!([{"id": "secret-id", "name": "TOKEN", "environment": "staging", "version": 2,
-                "type": "shared", "secretPath": "/shared", "secretValue": "imported-value"}])
+            json!([{
+                "secretPath": "/shared", "environment": "staging",
+                "environmentInfo": {"id": "environment-id", "name": "Staging", "slug": "staging"},
+                "secrets": [{"id": "secret-id", "version": 2, "type": "shared",
+                    "secretKey": "TOKEN", "secretValue": "imported-value"}]
+            }])
         );
 
         Mock::given(method("PATCH"))
@@ -26441,13 +26383,13 @@ mod tests {
         );
         let structured = result.structured_content.unwrap();
         assert!(
-            structured.get("secretValue").is_none(),
+            structured["secret"].get("secretValue").is_none(),
             "reference delivery must omit the inline field entirely"
         );
         let uri = structured["secretFile"]["uri"].as_str().unwrap();
         assert!(uri.starts_with(crate::files::STAGED_URI_PREFIX));
         assert_eq!(structured["secretFile"]["mimeType"], "application/json");
-        assert_eq!(structured["name"], "STRIPE_API_KEY");
+        assert_eq!(structured["secret"]["secretKey"], "STRIPE_API_KEY");
 
         let envelope = download_envelope(&plane, uri);
         assert_eq!(envelope["operation"], "secrets.reveal");
@@ -26479,7 +26421,7 @@ mod tests {
         .unwrap();
 
         let structured = result.structured_content.unwrap();
-        assert_eq!(structured["secretValue"], "inline-optin-canary");
+        assert_eq!(structured["secret"]["secretValue"], "inline-optin-canary");
         assert!(
             structured.get("secretFile").is_none(),
             "inline delivery stages nothing"
@@ -27280,7 +27222,7 @@ mod tests {
             .expect("types_describe is published with a description");
 
         // The examples the description offers, as the caller would send them.
-        for offered in ["project", "secretMetadata", "dynamicSecret"] {
+        for offered in ["project", "dynamicSecret"] {
             serde_json::from_value::<TypeName>(serde_json::Value::String(offered.to_owned()))
                 .unwrap_or_else(|e| panic!("`{offered}` is offered but not accepted: {e}"));
         }

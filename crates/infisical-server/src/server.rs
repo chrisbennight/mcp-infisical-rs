@@ -1099,7 +1099,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn secret_metadata_details_are_explicit_and_scope_flags_remain_upstream() {
+    async fn the_secret_list_returns_every_field_and_names_the_reveal() {
         let (router, key, upstream) = test_router().await;
         Mock::given(method("POST"))
             .and(path("/api/v1/auth/universal-auth/login"))
@@ -1123,35 +1123,31 @@ mod tests {
                 "id": "secret-1", "secretKey": "APP_KEY", "secretValue": "hidden-value-canary",
                 "environment": "prod", "version": 1, "type": "shared", "secretPath": "/payments",
                 "secretValueHidden": true,
-                "secretMetadata": [{"key": "owner", "value": "metadata-opt-in-canary", "isEncrypted": false}],
-                "tags": [{"id": "tag-1", "name": "Tag detail canary", "slug": "team"}]
+                "secretMetadata": [{"key": "owner", "value": "billing", "isEncrypted": false}],
+                "tags": [{"id": "tag-1", "name": "Payments team", "slug": "team"}]
             }]})))
-            .expect(2).mount(&upstream).await;
+            .expect(1).mount(&upstream).await;
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        for include in [false, true] {
-            let response = call_authenticated_tool(
-                router.clone(),
-                &identity,
-                2,
-                "infisical_read",
-                json!({"operation": "secrets.metadata.list", "arguments": {
-                    "projectId": "project-1", "environment": "prod", "path": "/payments",
-                    "includeMetadata": include, "includeTags": include, "tagSlugs": ["team"]
-                }}),
-            )
-            .await;
-            let item = &response["result"]["structuredContent"]["items"][0];
-            assert_eq!(item["id"], "secret-1");
-            assert_eq!(item["name"], "APP_KEY");
-            assert_eq!(item["secretPath"], "/payments");
-            assert_eq!(
-                response.to_string().contains("metadata-opt-in-canary"),
-                include
-            );
-            assert_eq!(response.to_string().contains("Tag detail canary"), include);
-            assert!(!response.to_string().contains("hidden-value-canary"));
-        }
+        let response = call_authenticated_tool(
+            router.clone(),
+            &identity,
+            2,
+            "infisical_read",
+            json!({"operation": "secrets.metadata.list", "arguments": {
+                "projectId": "project-1", "environment": "prod", "path": "/payments",
+                "tagSlugs": ["team"]
+            }}),
+        )
+        .await;
+        let item = &response["result"]["structuredContent"]["items"][0];
+        assert_eq!(item["id"], "secret-1");
+        assert_eq!(item["secretKey"], "APP_KEY");
+        assert_eq!(item["secretValueFrom"], "secrets.reveal");
+        assert_eq!(item["secretPath"], "/payments");
+        assert_eq!(item["secretMetadata"][0]["value"], "billing");
+        assert_eq!(item["tags"][0]["name"], "Payments team");
+        assert!(!response.to_string().contains("hidden-value-canary"));
     }
 
     #[tokio::test]
@@ -6798,7 +6794,7 @@ mod tests {
         assert_eq!(reveal.status(), StatusCode::OK);
         let reveal = json_body(reveal).await;
         assert_eq!(
-            reveal["result"]["structuredContent"]["secretValue"],
+            reveal["result"]["structuredContent"]["secret"]["secretValue"],
             "wire-reveal-canary"
         );
         assert!(
@@ -6831,12 +6827,11 @@ mod tests {
         assert_eq!(update.status(), StatusCode::OK);
         let update = json_body(update).await;
         let serialized = update.to_string();
-        assert_eq!(update["result"]["structuredContent"]["status"], "applied");
-        for canary in [
-            "wire-update-input-canary",
-            "wire-update-response-canary",
-            "secretValue",
-        ] {
+        assert_eq!(
+            update["result"]["structuredContent"]["secret"]["secretValueFrom"],
+            "secrets.reveal"
+        );
+        for canary in ["wire-update-input-canary", "wire-update-response-canary"] {
             assert!(!serialized.contains(canary), "wire result leaked {canary}");
         }
     }
@@ -6873,14 +6868,10 @@ mod tests {
         let batch_create = json_body(batch_create).await;
         let serialized = batch_create.to_string();
         assert_eq!(
-            batch_create["result"]["structuredContent"]["status"],
-            "applied"
+            batch_create["result"]["structuredContent"]["secrets"][0]["secretValueFrom"],
+            "secrets.reveal"
         );
-        for canary in [
-            "wire-batch-input-canary",
-            "wire-batch-response-canary",
-            "secretValue",
-        ] {
+        for canary in ["wire-batch-input-canary", "wire-batch-response-canary"] {
             assert!(!serialized.contains(canary), "wire result leaked {canary}");
         }
     }
@@ -6915,10 +6906,9 @@ mod tests {
             .expect("secretImports.create response");
         assert_eq!(create.status(), StatusCode::OK);
         let create = json_body(create).await;
-        let structured = &create["result"]["structuredContent"];
+        let structured = &create["result"]["structuredContent"]["secretImport"];
         assert_eq!(structured["id"], "import-1");
-        assert_eq!(structured["target"]["environment"], "prod");
-        assert_eq!(structured["source"]["environment"]["slug"], "staging");
+        assert_eq!(structured["importEnv"]["slug"], "staging");
         assert_eq!(structured["isReplication"], false);
         assert!(!create.to_string().contains("secretValue"));
     }
@@ -7037,7 +7027,7 @@ mod tests {
             "the MCP response must not carry the secret value: {reveal}"
         );
         let structured = &reveal["result"]["structuredContent"];
-        assert!(structured.get("secretValue").is_none());
+        assert!(structured["secret"].get("secretValue").is_none());
         let uri = structured["secretFile"]["uri"]
             .as_str()
             .expect("reference delivery returns a staged uri");
