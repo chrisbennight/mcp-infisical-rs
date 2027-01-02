@@ -11,7 +11,7 @@ function contracts(client: HostClient): void {
   // @ts-expect-error required project scope cannot be omitted
   const environment: InputByOperation['environments.list'] = {};
   void environment;
-  const names = (result: OutputByOperation['projects.list']): string[] => result.items.map(item => item.name);
+  const names = (result: OutputByOperation['projects.list']): unknown[] => result.items.map(item => item.name);
   void names;
 }
 void contracts;

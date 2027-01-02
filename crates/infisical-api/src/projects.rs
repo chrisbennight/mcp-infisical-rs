@@ -119,7 +119,7 @@ impl InfisicalClient {
 
     /// List environments embedded in one project response.
     ///
-    /// The project's own fields stand beside the page.
+    /// The rest of the reply, with the project under `project`, stands beside the page.
     ///
     /// # Errors
     ///
@@ -130,11 +130,15 @@ impl InfisicalClient {
         page: PageRequest,
     ) -> Result<Page<Value>, ResourceError> {
         let mut reply = self.get_project(project_id).await?;
-        let project = reply
+        let environments = reply
             .get_mut("project")
-            .map(Value::take)
+            .and_then(Value::as_object_mut)
+            .and_then(|project| project.remove("environments"))
             .unwrap_or_default();
-        local_page("environments.list", project, "environments", page)
+        if let Value::Object(fields) = &mut reply {
+            fields.insert("environments".to_owned(), environments);
+        }
+        local_page("environments.list", reply, "environments", page)
     }
 }
 
@@ -208,7 +212,7 @@ mod tests {
             environments.items,
             [json!({ "id": "env-1", "name": "Production", "slug": "prod" })]
         );
-        assert_eq!(environments.other["slug"], "bravo");
+        assert_eq!(environments.other["project"]["slug"], "bravo");
         assert_eq!(environments.total, Some(2));
         assert_eq!(environments.next, Some(PageRequest::new(1, 1).unwrap()));
     }

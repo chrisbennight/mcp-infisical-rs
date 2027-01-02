@@ -11,11 +11,14 @@ export async function summarizeProjects(client: HostClient, maximumPages = 10): 
   const selected = new Map<string, { id: string; name: string }>();
   let offset = 0;
   for (let page = 0; page < maximumPages; page++) {
-    const outcome = await client.invoke('projects.list', { limit: 100, offset, includeDetails: false });
+    const outcome = await client.invoke('projects.list', { limit: 100, offset });
     if (outcome.kind === 'approvalRequired') throw new ApprovalRequiredError(outcome.approval, outcome.error);
     if (outcome.kind === 'error') throw new Error('Project inventory failed; inspect the wrapped error in the host');
     const result = outcome.value.read();
-    for (const project of result.items) selected.set(project.id, { id: project.id, name: project.name });
+    for (const project of result.items) {
+      const id = String(project.id);
+      selected.set(id, { id, name: String(project.name) });
+    }
     if (!result.next) return { projects: [...selected.values()], complete: true };
     if (result.next.offset <= offset) throw new Error('Project continuation did not advance');
     offset = result.next.offset;
@@ -36,9 +39,8 @@ export async function summarizeProjectEnvironments(client: HostClient, namePrefi
     if (outcome.kind === 'approvalRequired') throw new ApprovalRequiredError(outcome.approval, outcome.error);
     if (outcome.kind === 'error') throw new Error('Environment inventory failed; inspect the wrapped error in the host');
     const result = outcome.value.read();
-    if (result.projectId !== project.id) throw new Error('Environment result does not match the requested project');
-    projects.push({ ...project, environments: result.environments?.items.map(item => item.slug) ?? [],
-      complete: result.environments != null && !result.environments.next });
+    if ((result.project as { id?: unknown } | undefined)?.id !== project.id) throw new Error('Environment result does not match the requested project');
+    projects.push({ ...project, environments: result.items.map(item => String(item.slug)), complete: !result.next });
   }
   return { projects, complete: inventory.complete && matches.length <= 10 && projects.every(project => project.complete) };
 }

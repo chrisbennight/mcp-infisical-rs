@@ -4,7 +4,7 @@ Generated from the executable `operation_policy` and `server_capabilities` expor
 Run `python3 scripts/catalog_summary.py --write` to regenerate;
 catalog validation checks this file for drift.
 
-Schema revision: `2027-01-01.1`. Pinned upstream: `0.160.12`.
+Schema revision: `2027-01-02.1`. Pinned upstream: `0.160.12`.
 
 This build serves **258 operations**. The separate capability ledger has
 **182 implemented** and
@@ -198,7 +198,7 @@ caller authority, complete lifecycle coverage, or permission to change scope.
 | Task | Source field | Consumer field | Scope to preserve |
 | --- | --- | --- | --- |
 | Project to environment inventory | `projects.list`: `items.[].id` | `environments.list`: `projectId` | Keep the selected project&#x27;s identifier. |
-| Environment to secret metadata | `environments.list`: `environments.items.[].slug` | `secrets.metadata.list`: `environment` | When environments is present, keep the same project and select an exact folder path. |
+| Environment to secret metadata | `environments.list`: `items.[].slug` | `secrets.metadata.list`: `environment` | Keep the same project and select an exact folder path. |
 | Secret metadata to exact reveal | `secrets.metadata.list`: `items.[].secretKey` | `secrets.reveal`: `target.name` | Keep the same project, environment, and normalized folder path. |
 | KMS inventory to exact key | `kms.keys.list`: `items.[].id` | `kms.keys.get`: `keyId` | Keep the same owning project. |
 | Certificate inventory to exact certificate | `certificates.list`: `items.[].id` | `certificates.get`: `certificateId` | Keep the same Certificate Manager project. |
