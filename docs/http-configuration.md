@@ -67,13 +67,10 @@ service names also reject loopback answers, while explicit localhost and
 loopback IP URLs retain their fixture behavior. The client ignores ambient
 proxy settings, disables redirects, and bounds request time
 (`INFISICAL_API_REQUEST_TIMEOUT_SECONDS`, default 10) and response bytes
-(`INFISICAL_API_MAX_RESPONSE_BYTES`, default 2 MiB and at most 16 MiB, because
-every file delivery reserves memory for the largest response). On a server with
-file transfer, a reply over the limit is read into the memory for files and
-delivered as a file; without file transfer, or when that memory is used up, the
-call returns an error that names the setting. Universal Auth access tokens are
-zeroized on drop, cached only until a pre-expiry deadline, and refreshed through
-one shared single-flight path. An authentication failure retries a declared idempotent read once; observable reads and mutations
+(`INFISICAL_API_MAX_RESPONSE_BYTES`, default 2 MiB). Universal Auth
+access tokens are zeroized on drop, cached only until a pre-expiry deadline,
+and refreshed through one shared single-flight path. An authentication failure
+retries a declared idempotent read once; observable reads and mutations
 invalidate the rejected token for the next call but are never replayed.
 
 `INFISICAL_MCP_MAX_CONCURRENT_REQUESTS` limits the combined number of active
@@ -144,9 +141,9 @@ their bytes when swept. Uploaded values leave this accounting when an operation
 consumes them. This limit covers transfer buffers and reservations, not total
 process memory or upstream decoding buffers.
 
-The output reservation accommodates the client’s maximum 16 MiB upstream body,
-even allowing six JSON bytes per decoded byte and another 2 MiB for fixed
-wrappers and identifiers.
+The output reservation is 128 MiB. It accommodates a 16 MiB upstream body, even
+allowing six JSON bytes per decoded byte and another 2 MiB for fixed wrappers
+and identifiers.
 
 Runtime capabilities report both aggregate and per-envelope limits. Large
 whole-result responses exceeding the envelope ceiling fail without an inline

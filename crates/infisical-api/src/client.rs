@@ -20,9 +20,6 @@ use crate::{
 const UNIVERSAL_AUTH_LOGIN_PATH: &str = "auth/universal-auth/login";
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-/// Largest response size that can be configured. Each file delivery sets aside
-/// memory for a response of this size before the operation runs.
-pub const MAXIMUM_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const DEFAULT_TOKEN_REFRESH_SKEW: Duration = Duration::from_secs(30);
 const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 32;
 const AUTH_FAILURE_COOLDOWN: Duration = Duration::from_secs(5);
@@ -68,7 +65,6 @@ impl ClientSettings {
 pub struct InfisicalClient {
     inner: Arc<ClientInner>,
     submission_guard: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
-    reply_memory: Option<Arc<dyn Fn(usize) -> bool + Send + Sync>>,
 }
 
 struct ClientInner {
@@ -266,15 +262,6 @@ impl InfisicalClient {
         self
     }
 
-    /// Ask the host for memory when a reply grows past the configured limit.
-    ///
-    /// The callback gets the total size needed and says whether to keep reading.
-    #[must_use]
-    pub fn with_reply_memory(mut self, grow: Arc<dyn Fn(usize) -> bool + Send + Sync>) -> Self {
-        self.reply_memory = Some(grow);
-        self
-    }
-
     fn check_submission(&self) -> Result<(), ClientError> {
         if self.submission_guard.as_ref().is_some_and(|guard| !guard()) {
             return Err(ClientError::SubmissionDenied);
@@ -304,7 +291,6 @@ impl InfisicalClient {
             .map_err(|error| ClientConfigError::HttpClient(error_chain(&error)))?;
         Ok(Self {
             submission_guard: None,
-            reply_memory: None,
             inner: Arc::new(ClientInner {
                 request_slots: Semaphore::new(settings.max_concurrent_requests),
                 settings,
@@ -525,7 +511,6 @@ impl InfisicalClient {
             let client = Self {
                 inner: Arc::clone(&self.inner),
                 submission_guard: None,
-                reply_memory: None,
             };
             // Refresh work outlives its initiating caller so cancellation cannot
             // strand waiters or provoke a duplicate login.
@@ -732,18 +717,16 @@ impl InfisicalClient {
                     .ok_or(ClientError::ResponseTooLarge {
                         limit: self.inner.settings.max_response_bytes,
                     })?;
-            let limit = self.inner.settings.max_response_bytes;
-            if new_length <= limit {
-                grow_response_buffer(&mut body, new_length, limit);
-            } else if new_length > body.capacity() {
-                let granted = |bytes: usize| self.reply_memory.as_ref().is_some_and(|g| g(bytes));
-                let doubled = new_length.max(body.capacity().saturating_mul(2));
-                let capacity = [doubled, new_length]
-                    .into_iter()
-                    .find(|bytes| granted(*bytes))
-                    .ok_or(ClientError::ResponseTooLarge { limit })?;
-                grow_response_buffer(&mut body, capacity, capacity);
+            if new_length > self.inner.settings.max_response_bytes {
+                return Err(ClientError::ResponseTooLarge {
+                    limit: self.inner.settings.max_response_bytes,
+                });
             }
+            grow_response_buffer(
+                &mut body,
+                new_length,
+                self.inner.settings.max_response_bytes,
+            );
             body.extend_from_slice(&chunk);
         }
         if body.is_empty() && accepts_empty_response {
@@ -822,7 +805,6 @@ fn validate_settings(settings: &ClientSettings) -> Result<ResolutionPolicy, Clie
     }
     if settings.request_timeout.is_zero()
         || settings.max_response_bytes == 0
-        || settings.max_response_bytes > MAXIMUM_RESPONSE_BYTES
         || settings.max_concurrent_requests == 0
         || settings.token_refresh_skew.is_zero()
     {
@@ -909,9 +891,7 @@ pub enum ClientConfigError {
         "Universal Auth organization slug must contain 1 to 64 lowercase letters, numbers, or hyphen-separated segments"
     )]
     InvalidOrganizationSlug,
-    #[error(
-        "the Infisical request timeout, concurrency and response size must be above zero, and the response size at most 16 MiB"
-    )]
+    #[error("the Infisical request timeout, concurrency and response size must be above zero")]
     InvalidBounds,
     #[error("failed to construct the Infisical HTTP client: {0}")]
     HttpClient(String),
@@ -1160,8 +1140,8 @@ mod tests {
     use super::{
         ApiErrorKind, ApiFailure, ApiVersion, CachedToken, CapabilityAvailability,
         ClientConfigError, ClientError, ClientSettings, DEFAULT_MAX_RESPONSE_BYTES, Endpoint,
-        InfisicalClient, MAXIMUM_RESPONSE_BYTES, MutationOperation, ObservableReadOperation,
-        ReadOperation, TransportErrorKind, sealed, url_policy,
+        InfisicalClient, MutationOperation, ObservableReadOperation, ReadOperation,
+        TransportErrorKind, sealed, url_policy,
     };
     use crate::{
         ResolutionPolicy, SecretValue,
@@ -1992,19 +1972,6 @@ mod tests {
                 .unwrap_err(),
             ClientError::ResponseTooLarge { limit: 512 }
         );
-        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
-        for (memory, fits) in [(4_096, true), (600, false)] {
-            let asked = Arc::clone(&asked);
-            let client = bounded_client
-                .clone()
-                .with_reply_memory(Arc::new(move |bytes| {
-                    asked.lock().unwrap().push(bytes);
-                    bytes <= memory
-                }));
-            let reply = client.execute_read::<TestRead>(&[]).await;
-            assert_eq!(reply.is_ok(), fits, "{memory}");
-        }
-        assert!(asked.lock().unwrap().iter().all(|bytes| *bytes > 1_024));
 
         let timeout_server = MockServer::start().await;
         mount_login(&timeout_server, "timeout-token").await;
@@ -2378,26 +2345,18 @@ mod tests {
     #[test]
     fn configuration_rejects_unbounded_transport_and_cache_settings() {
         let mut maximum_response = bounded_settings();
-        maximum_response.max_response_bytes = MAXIMUM_RESPONSE_BYTES;
+        maximum_response.max_response_bytes = usize::MAX;
         assert!(InfisicalClient::new(maximum_response).is_ok());
 
         let mut zero_timeout = bounded_settings();
         zero_timeout.request_timeout = Duration::ZERO;
         let mut zero_response = bounded_settings();
         zero_response.max_response_bytes = 0;
-        let mut excessive_response = bounded_settings();
-        excessive_response.max_response_bytes = 16 * 1024 * 1024 + 1;
         let mut zero_skew = bounded_settings();
         zero_skew.token_refresh_skew = Duration::ZERO;
         let mut zero_concurrency = bounded_settings();
         zero_concurrency.max_concurrent_requests = 0;
-        for invalid_bounds in [
-            zero_timeout,
-            zero_response,
-            excessive_response,
-            zero_skew,
-            zero_concurrency,
-        ] {
+        for invalid_bounds in [zero_timeout, zero_response, zero_skew, zero_concurrency] {
             assert_eq!(
                 InfisicalClient::new(invalid_bounds)
                     .err()

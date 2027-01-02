@@ -1426,10 +1426,8 @@ returns one fixed wrapper shape — the operation name plus a `resultFile`
 reference — so the response type stays a function of the request rather than of
 the payload; a host reads the staged result selectively instead of receiving it
 in context. `inline` (the default) returns the complete result. Without the
-plane, `resultDelivery: "file"` is refused before any upstream call. A reply
-over `INFISICAL_API_MAX_RESPONSE_BYTES` takes the same wrapper shape without
-being asked, as long as the memory for files has room. Tool errors are always
-returned inline.
+plane, `resultDelivery: "file"` is refused before any upstream call. Tool
+errors are always returned inline.
 
 The pinned `v0.160.12` secret-version listing route accepts user JWTs but not
 Universal Auth identity tokens. `server_capabilities` therefore reports version

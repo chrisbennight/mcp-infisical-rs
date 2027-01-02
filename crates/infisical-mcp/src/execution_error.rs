@@ -126,7 +126,7 @@ impl ExecutionError {
                 Unknown,
                 R::Reconcile,
                 format!(
-                    "{error}. Reconcile effects; for a later read, narrow the filters or raise INFISICAL_API_MAX_RESPONSE_BYTES. A server with file transfer delivers a larger reply as a file while INFISICAL_MCP_FILE_MAX_STAGED_BYTES has room."
+                    "{error}. Reconcile effects; for a later read, narrow the filters or raise INFISICAL_API_MAX_RESPONSE_BYTES."
                 ),
             ),
             ClientError::InvalidResponse(_) | ClientError::InvalidMutationResponse(_) => Self::new(

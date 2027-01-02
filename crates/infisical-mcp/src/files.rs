@@ -72,12 +72,6 @@ pub const UPLOAD_ROUTE_PREFIX: &str = "/files/upload/";
 /// Maximum serialized envelope, including the random padding bucket.
 pub const MAX_ENVELOPE_BYTES: usize = 128 * 1024 * 1024;
 
-// JSON escaping takes at most six bytes per decoded byte. Credential outputs
-// select material from one bounded response; typed PKI/SSH material is smaller.
-// Two MiB additionally covers fixed wrappers and bounded identifiers/metadata.
-const _: () =
-    assert!(6 * infisical_api::MAXIMUM_RESPONSE_BYTES + 2 * 1024 * 1024 <= MAX_ENVELOPE_BYTES);
-
 /// Media type of every staged envelope.
 pub const ENVELOPE_MEDIA_TYPE: &str = "application/json";
 
@@ -525,35 +519,6 @@ impl Drop for StageSlot<'_> {
     }
 }
 
-/// Memory for a reply over the response limit, charged to the file budget.
-pub(crate) struct LargeReply {
-    budget: Arc<ByteBudget>,
-    reservation: Mutex<Option<ByteReservation>>,
-}
-
-impl LargeReply {
-    /// Charge a reply of `bytes` and the envelope around it, or refuse.
-    pub(crate) fn grow(&self, bytes: usize) -> bool {
-        let bytes = bytes.saturating_add(2 * ENVELOPE_BUCKET_BYTES);
-        if bytes > MAX_ENVELOPE_BYTES {
-            return false;
-        }
-        let mut held = self.reservation.lock().expect("reply memory lock");
-        if let Some(reservation) = held.as_mut() {
-            return reservation.grow(bytes);
-        }
-        *held = self.budget.reserve(bytes);
-        held.is_some()
-    }
-
-    pub(crate) fn used(&self) -> bool {
-        self.reservation
-            .lock()
-            .expect("reply memory lock")
-            .is_some()
-    }
-}
-
 /// Envelope sizes are quantized to this bucket, so the size a staging intermediary
 /// publishes into model context is a coarse deterministic bucket count rather than a
 /// function of the secret's length. A bounded random pad would not be enough: values
@@ -578,7 +543,7 @@ impl std::io::Write for CountingWriter {
             .ok_or_else(|| {
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
-                    "file envelope exceeds its byte limit",
+                    format!("the file would exceed {MAX_ENVELOPE_BYTES} bytes"),
                 )
             })?;
         Ok(buffer.len())
@@ -737,45 +702,6 @@ impl SecretFilePlane {
             consumed: false,
             reservation: Some(reservation),
         })
-    }
-
-    pub(crate) fn large_reply(&self) -> Arc<LargeReply> {
-        Arc::new(LargeReply {
-            budget: Arc::clone(&self.byte_budget),
-            reservation: Mutex::new(None),
-        })
-    }
-
-    /// Stage a reply over the response limit in the memory it already holds.
-    ///
-    /// The operation has run, so the number of staged files does not refuse it.
-    pub(crate) fn stage_large_reply(
-        &self,
-        reply: &LargeReply,
-        operation: &str,
-        envelope: SecretEnvelope,
-    ) -> Result<SecretFileReference, FileError> {
-        let access = FileAccess::current();
-        if !access.active() {
-            return Err(FileError::UnknownReference);
-        }
-        let mut reservation = reply
-            .reservation
-            .lock()
-            .expect("reply memory lock")
-            .take()
-            .ok_or(FileError::ByteCapacity)?;
-        if !reservation.grow(envelope.len()) {
-            return Err(FileError::ByteCapacity);
-        }
-        self.state.lock().expect("transfer state lock").reserved += 1;
-        let slot = StageSlot {
-            access,
-            plane: self,
-            consumed: false,
-            reservation: Some(reservation),
-        };
-        Ok(slot.stage(operation, envelope))
     }
 
     /// Stage one envelope into a reserved slot and mint the reference a tool result
@@ -1206,8 +1132,9 @@ mod tests {
     }
 
     #[test]
-    fn maximum_upstream_string_fits_even_with_worst_case_json_escaping() {
-        let material = "\u{0001}".repeat(infisical_api::MAXIMUM_RESPONSE_BYTES);
+    fn a_16_mib_string_fits_even_with_worst_case_json_escaping() {
+        const MATERIAL_BYTES: usize = 16 * 1024 * 1024;
+        let material = "\u{0001}".repeat(MATERIAL_BYTES);
         let envelope = secret_envelope(
             "identityTokenAuth.tokens.create",
             serde_json::json!({
@@ -1215,7 +1142,7 @@ mod tests {
             }),
         )
         .unwrap();
-        assert!(envelope.len() > 6 * infisical_api::MAXIMUM_RESPONSE_BYTES);
+        assert!(envelope.len() > 6 * MATERIAL_BYTES);
         assert!(envelope.len() <= MAX_ENVELOPE_BYTES);
         assert_eq!(envelope.len() % ENVELOPE_BUCKET_BYTES, 0);
     }
