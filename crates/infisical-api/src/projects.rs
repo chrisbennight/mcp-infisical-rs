@@ -1,30 +1,11 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    ClientError, InfisicalClient, Page, PageRequest, ProjectId, ReadOperation, ResourceError,
+    InfisicalClient, Page, PageRequest, ProjectId, ReadOperation, ResourceError,
     client::{ApiVersion, Endpoint, sealed},
     reply::local_page,
 };
-
-/// The project fields that other reads and changes check first.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Project {
-    pub(crate) id: String,
-    #[serde(rename = "type")]
-    pub(crate) kind: String,
-    #[serde(default)]
-    pub(crate) environments: Vec<Environment>,
-}
-
-/// One environment of a project that another read or change checks first.
-#[derive(Clone, Deserialize)]
-pub(crate) struct Environment {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) slug: String,
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -98,23 +79,6 @@ impl InfisicalClient {
             })
             .await?;
         Ok(response)
-    }
-
-    /// Read the project fields that another read or change checks first.
-    pub(crate) async fn checked_project(
-        &self,
-        project_id: &ProjectId,
-    ) -> Result<Option<Project>, ResourceError> {
-        let mut reply = self.get_project(project_id).await?;
-        serde_json::from_value(
-            reply
-                .get_mut("project")
-                .map(Value::take)
-                .unwrap_or_default(),
-        )
-        .map_err(|error| {
-            ClientError::InvalidResponse(format!("`project` of this project read: {error}")).into()
-        })
     }
 
     /// List environments embedded in one project response.

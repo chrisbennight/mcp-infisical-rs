@@ -30,11 +30,11 @@ The catalog will cover these resource workflows:
 Provider-specific app connection, sync, and rotation mutation models are
 represented as tagged Rust variants. `types_describe` returns each implemented
 variant's exact configuration schema and constraints on demand, and CRUD tools
-reject unknown or mixed fields. Inventory returns a closed provider tag plus
-common value-free metadata. The implemented `githubAppConnectionInput`,
+reject unknown or mixed fields. Inventory returns Infisical's records
+unchanged. The implemented `githubAppConnectionInput`,
 `githubSecretSyncConfig`, and `dynamicSecretProviderInput` descriptions expose
-the GitHub connection, GitHub secret-sync, and SQL-database contracts.
-The implemented `sqlSecretRotationConfig` description exposes the shared SQL
+the GitHub connection, GitHub secret-sync, and SQL-database contracts. The
+implemented `sqlSecretRotationConfig` description exposes the shared SQL
 credential-rotation parameter and secret-mapping contract.
 
 ## Published catalog
@@ -302,63 +302,55 @@ The upstream collections are unpaginated, remain bounded by the client response
 limit, and are locally paged.
 
 Infisical writes an audit event for each inventory GET, so these tools are
-observable, non-idempotent, and sent exactly once. Their output validates the
-closed v0.160.12 provider/destination/rotation enums, scope, timestamps, and
-joined connection, environment, and folder ownership. Sync and rotation listing
-performs one ordinary exact-project read after the audited inventory call and
-requires every joined environment ID, name, and slug to match the requested
-project's embedded environment catalog. Credential hashes,
-provider configuration, sync options, secret mappings, generated credentials,
-job IDs, and provider status messages are consumed or ignored without entering
-the typed MCP result.
-These three inventory operations are audited reads reached through
-`infisical_readAudited`, which the manifest classifies high risk and
-PII-bearing. Each invocation creates an Infisical audit event and exposes
-privileged automation topology, even though the projected records are
-value-free.
+observable, non-idempotent, and sent exactly once. Each item is Infisical's
+record unchanged, including provider configuration, sync options, secret
+mappings and provider status messages. These three inventory operations are
+audited reads reached through `infisical_readAudited`, which the manifest
+classifies high risk and PII-bearing. Each invocation creates an Infisical
+audit event and exposes privileged automation topology.
 
 The five `appConnections.github.*` tools implement exact get, create, update,
 credential rotation, and delete for the pinned GitHub provider. Creation
 accepts closed GitHub App, OAuth, and personal-access-token credentials plus
 GitHub Cloud, an optional Enterprise Cloud host, or a validated GitHub
-Enterprise Server host. Secret values deserialize directly into secret types
-and never appear in results. Exact gets are audited observable reads.
-Credential update performs that exact read first and requires the replacement
-to preserve the stored authentication method because the pinned update route
-cannot change methods. The update tool is classified destructive because its
-optional credential path can overwrite the stored authorization credential.
-Credential rotation sends the pinned bodyless action exactly once without
-automatic replay and returns only value-free metadata.
+Enterprise Server host. Results are Infisical's JSON reply unchanged.
+Infisical leaves the stored credentials out of it. Exact gets are audited
+observable reads. Credential update performs that exact read first and
+requires the replacement to preserve the stored authentication method because
+the pinned update route cannot change methods. The update tool is classified
+destructive because its optional credential path can overwrite the stored
+authorization credential. Credential rotation sends the pinned bodyless action
+exactly once without automatic replay.
 
 The six `secretSyncs.github.*` tools implement exact get, create, update,
-delete, manual sync, and manual remote-secret removal. The closed configuration
-supports organization, repository, and repository-environment destinations;
-organization visibility is restricted to all, private, or a unique set of
-positive repository IDs. The key schema must contain exactly one
+delete, manual sync, and manual remote-secret removal. The closed
+configuration supports organization, repository, and repository-environment
+destinations; organization visibility is restricted to all, private, or a
+unique set of positive repository IDs. The key schema must contain exactly one
 `{{secretKey}}` placeholder and may contain zero or more `{{environment}}`
 placeholders. Creation fixes the initial behavior to destination overwrite.
-ID-only operations first perform the audited exact GitHub sync read and prove
-project and environment ownership before one non-replayed mutation. Delete
-transmits the independent remote-removal choice as the pinned `removeSecrets`
-query parameter rather than an undocumented body.
+ID-only operations first perform the audited exact GitHub sync read and check
+its project before one non-replayed mutation. Delete transmits the independent
+remote-removal choice as the pinned `removeSecrets` query parameter rather
+than an undocumented body.
 
-The nine `secretRotations.sql.*` tools implement the shared credential-rotation
-lifecycle for PostgreSQL, MySQL, Microsoft SQL Server, and Oracle Database.
-Exact ID and name reads validate the selected provider, project, app
-connection, environment, and folder. Creation accepts two distinct alternating
-usernames, an optional rotation statement restricted to the `username`,
-`password`, and `database` templates, a coherent password policy, and two
-distinct mapped secret names. Infisical immediately creates a database
-principal and both mapped secrets.
+The nine `secretRotations.sql.*` tools implement the shared
+credential-rotation lifecycle for PostgreSQL, MySQL, Microsoft SQL Server, and
+Oracle Database. Results are Infisical's JSON reply unchanged. Exact ID reads
+check the stated project. Creation accepts two distinct alternating usernames,
+an optional rotation statement restricted to the `username`, `password`, and
+`database` templates, a coherent password policy, and two distinct mapped
+secret names. Infisical immediately creates a database principal and both
+mapped secrets.
 
 ID-only update, delete, generated-credential reveal, move, rotate, and check
-perform the audited exact provider read before the action and prove project and
-provider ownership. Mapped-secret changes rename live secrets, and scheduling
-changes can queue an imminent rotation. Deletion represents mapped-secret
-cleanup and generated-principal cleanup as independent tagged choices. Move
-overwrites destination secrets only when the caller selects that. Manual rotate
-and external credential check are sent exactly once. Generated credential
-reveal returns one or two typed username/password pairs with a validated active
+perform the audited exact provider read before the action and check its
+project. Mapped-secret changes rename live secrets, and scheduling changes can
+queue an imminent rotation. Deletion represents mapped-secret cleanup and
+generated-principal cleanup as independent tagged choices. Move overwrites
+destination secrets only when the caller selects that. Manual rotate and
+external credential check are sent exactly once. Generated credential reveal
+returns the username/password pairs in `generatedCredentials` with the active
 index, and is the only SQL rotation result that contains credential values.
 
 `server_capabilities` reports GitHub connection administration, GitHub sync

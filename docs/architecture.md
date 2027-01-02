@@ -141,31 +141,25 @@ returned counts.
 
 App-connection, secret-sync, and secret-rotation inventory is another
 observable-read boundary. The pinned generic routes accept Machine Identity
-tokens and write audit events, so each GET is attempted once and never retried.
-The API layer projects the large provider unions onto common value-free records
-and validates provider tags plus joined project, connection, environment, and
-folder ownership. Sync and rotation results are followed by one ordinary exact
-project read, and each joined environment must exactly match that project's
-embedded environment catalog. It drops credential hashes, provider
-configuration, sync options, secret mappings, generated credentials, job IDs,
-and provider status messages before MCP serialization.
+tokens and write audit events, so each GET is attempted once and never
+retried. App-automation results are Infisical's JSON reply unchanged,
+including provider configuration, sync options, secret mappings and provider
+status messages.
 
 GitHub is the first provider-specific app-automation boundary. Connection
 administration accepts only the pinned GitHub App, OAuth, or personal-access
-token credential variants and validated GitHub Cloud, optional Enterprise Cloud
-host, or Enterprise Server routing. Credential updates perform the audited
-exact-connection read, then require the new secret to preserve the stored
-authentication method; the pinned PATCH route cannot change that method. GitHub
-secret-sync administration accepts only organization, repository, or
-repository-environment destinations and the pinned options contract. The
-initial sync overwrites destination values. Sync ID operations perform the
-audited exact-provider read and validate its project and environment before the
-one non-replayed mutation. Results remain value-free, including provider
-tokens, installation IDs, job identifiers, and status messages. GitHub import
-is unavailable in the pinned provider contract. Credential rotation sends the
-pinned bodyless action exactly once without replay; the result is the same
-value-free connection projection. Other providers remain unavailable without a
-generic JSON escape hatch.
+token credential variants and validated GitHub Cloud, optional Enterprise
+Cloud host, or Enterprise Server routing. Credential updates perform the
+audited exact-connection read, then require the new secret to preserve the
+stored authentication method; the pinned PATCH route cannot change that
+method. GitHub secret-sync administration accepts only organization,
+repository, or repository-environment destinations and the pinned options
+contract. The initial sync overwrites destination values. Sync ID operations
+perform the audited exact-provider read and check its project before the one
+non-replayed mutation. GitHub import is unavailable in the pinned provider
+contract. Credential rotation sends the pinned bodyless action exactly once
+without replay. Other providers remain unavailable without a generic JSON
+escape hatch.
 
 KMS is a separate high-risk boundary. The API layer owns the exact v1 routes,
 closed key-usage, key-algorithm, and signing-algorithm enums, bounded base64

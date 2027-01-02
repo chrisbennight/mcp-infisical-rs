@@ -1454,17 +1454,17 @@ mod tests {
                 (
                     "appConnections.list",
                     "List app connections",
-                    "List one locally bounded page of value-free app connections; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+                    "List one locally bounded page of app connections; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
                 ),
                 (
                     "appConnections.github.get",
                     "Get GitHub app connection",
-                    "Get one exact value-free GitHub app connection; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+                    "Get one exact GitHub app connection; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
                 ),
                 (
                     "appConnections.github.create",
                     "Create GitHub app connection",
-                    "Create one typed GitHub app connection; authorization codes and tokens are sent only to Infisical and never returned.",
+                    "Create one typed GitHub app connection; authorization codes and tokens are sent only to Infisical.",
                 ),
                 (
                     "appConnections.github.update",
@@ -1474,7 +1474,7 @@ mod tests {
                 (
                     "appConnections.github.rotateCredentials",
                     "Rotate GitHub app-connection credentials",
-                    "Rotate the stored credential of one exact GitHub app connection; the bodyless action is sent once and returns value-free metadata.",
+                    "Rotate the stored credential of one exact GitHub app connection; the bodyless action is sent once.",
                 ),
                 (
                     "appConnections.github.delete",
@@ -1484,12 +1484,12 @@ mod tests {
                 (
                     "secretSyncs.list",
                     "List secret syncs",
-                    "List one locally bounded project page of value-free secret-sync inventory; provider destination configuration and status messages never cross the MCP boundary.",
+                    "List one locally bounded project page of secret syncs, including destination configuration and status messages.",
                 ),
                 (
                     "secretSyncs.github.get",
                     "Get GitHub secret sync",
-                    "Get one exact typed GitHub secret sync after validating its project and joined environment; the audited provider GET is sent once.",
+                    "Get one exact typed GitHub secret sync after checking its project; the audited provider GET is sent once.",
                 ),
                 (
                     "secretSyncs.github.create",
@@ -1519,7 +1519,7 @@ mod tests {
                 (
                     "secretRotations.list",
                     "List secret rotations",
-                    "List one locally bounded project page of value-free secret-rotation inventory; provider parameters, mappings, generated credentials, and status messages never cross the MCP boundary.",
+                    "List one locally bounded project page of secret rotations; generated credentials are available only through the generated-credentials reveal.",
                 ),
             ],
         );
@@ -1532,12 +1532,12 @@ mod tests {
                 (
                     "secretRotations.sql.get",
                     "Get SQL secret rotation",
-                    "Get one exact value-free SQL credential rotation after validating its project, provider, connection, and joined environment; the audited provider GET is sent once.",
+                    "Get one exact SQL credential rotation after checking its project; the audited provider GET is sent once.",
                 ),
                 (
                     "secretRotations.sql.getByName",
                     "Get SQL secret rotation by name",
-                    "Get one exact value-free SQL credential rotation by canonical project scope and name; the audited provider GET is sent once.",
+                    "Get one exact SQL credential rotation by canonical project scope and name; the audited provider GET is sent once.",
                 ),
                 (
                     "secretRotations.sql.create",
@@ -1557,7 +1557,7 @@ mod tests {
                 (
                     "secretRotations.sql.generatedCredentials.get",
                     "Reveal SQL rotation credentials",
-                    "Reveal one exact SQL rotation's one or two live credential slots after an audited ownership preflight.",
+                    "Reveal one exact SQL rotation's one or two live credential pairs after an audited project check.",
                 ),
                 (
                     "secretRotations.sql.move",
@@ -1922,20 +1922,6 @@ mod tests {
         );
     }
 
-    fn assert_definition_property_descriptions(schema: &Map<String, Value>, definition: &str) {
-        let properties = schema["$defs"][definition]["properties"]
-            .as_object()
-            .expect("definition properties");
-        for (field, property) in properties {
-            assert!(
-                property["description"]
-                    .as_str()
-                    .is_some_and(|description| !description.is_empty()),
-                "{definition}.{field} must have a schema description"
-            );
-        }
-    }
-
     fn assert_catalog_schema_fields(tools: &[Tool]) {
         assert_discovery_catalog_schema_fields(&tools[..2]);
         assert_admin_catalog_schema_fields(&tools[2..11]);
@@ -1967,28 +1953,6 @@ mod tests {
     }
 
     type ToolSchemaFields<'a> = (&'a str, &'a [&'a str], &'a [&'a str]);
-
-    const SECRET_ROTATION_FIELDS: &[&str] = &[
-        "activeIndex",
-        "connection",
-        "createdAt",
-        "description",
-        "environment",
-        "folder",
-        "id",
-        "isAutoRotationEnabled",
-        "isLastRotationManual",
-        "lastRotatedAt",
-        "lastRotationAttemptedAt",
-        "name",
-        "nextRotationAt",
-        "projectId",
-        "rotateAtUtc",
-        "rotationIntervalDays",
-        "rotationStatus",
-        "rotationType",
-        "updatedAt",
-    ];
 
     fn assert_discovery_catalog_schema_fields(tools: &[Tool]) {
         let expected: [ToolSchemaFields<'_>; 2] = [
@@ -2526,15 +2490,11 @@ mod tests {
                 &["limit", "offset", "projectId"][..],
                 PAGE_OUTPUT_FIELDS,
             ),
-            (
-                "appConnections.github.get",
-                &["connectionId"][..],
-                &["connection", "instance", "method"][..],
-            ),
+            ("appConnections.github.get", &["connectionId"][..], &[][..]),
             (
                 "appConnections.github.create",
                 &["description", "name", "projectId", "provider"][..],
-                &["connection", "instance", "method"][..],
+                &[][..],
             ),
             (
                 "appConnections.github.update",
@@ -2545,17 +2505,17 @@ mod tests {
                     "name",
                     "route",
                 ][..],
-                &["connection", "instance", "method"][..],
+                &[][..],
             ),
             (
                 "appConnections.github.rotateCredentials",
                 &["connectionId"][..],
-                &["connection", "instance", "method"][..],
+                &[][..],
             ),
             (
                 "appConnections.github.delete",
                 &["connectionId"][..],
-                &["connection", "instance", "method"][..],
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &inventory_and_connection);
@@ -2571,7 +2531,7 @@ mod tests {
             (
                 "secretSyncs.github.get",
                 &["projectId", "syncId"][..],
-                &["destination", "options", "sync"][..],
+                &[][..],
             ),
             (
                 "secretSyncs.github.create",
@@ -2585,7 +2545,7 @@ mod tests {
                     "projectId",
                     "secretPath",
                 ][..],
-                &["destination", "options", "sync"][..],
+                &[][..],
             ),
             (
                 "secretSyncs.github.update",
@@ -2600,22 +2560,22 @@ mod tests {
                     "secretPath",
                     "syncId",
                 ][..],
-                &["destination", "options", "sync"][..],
+                &[][..],
             ),
             (
                 "secretSyncs.github.delete",
                 &["projectId", "removeSecrets", "syncId"][..],
-                &["destination", "options", "sync"][..],
+                &[][..],
             ),
             (
                 "secretSyncs.github.run",
                 &["projectId", "syncId"][..],
-                &["destination", "options", "sync"][..],
+                &[][..],
             ),
             (
                 "secretSyncs.github.removeSecrets",
                 &["projectId", "syncId"][..],
-                &["destination", "options", "sync"][..],
+                &[][..],
             ),
             (
                 "secretRotations.list",
@@ -2632,12 +2592,12 @@ mod tests {
             (
                 "secretRotations.sql.get",
                 &["projectId", "provider", "rotationId"][..],
-                SECRET_ROTATION_FIELDS,
+                &[][..],
             ),
             (
                 "secretRotations.sql.getByName",
                 &["environment", "name", "projectId", "provider", "secretPath"][..],
-                SECRET_ROTATION_FIELDS,
+                &[][..],
             ),
             (
                 "secretRotations.sql.create",
@@ -2654,7 +2614,7 @@ mod tests {
                     "rotationIntervalDays",
                     "secretPath",
                 ][..],
-                SECRET_ROTATION_FIELDS,
+                &[][..],
             ),
             (
                 "secretRotations.sql.update",
@@ -2670,7 +2630,7 @@ mod tests {
                     "rotationIntervalDays",
                     "secretsMapping",
                 ][..],
-                SECRET_ROTATION_FIELDS,
+                &[][..],
             ),
             (
                 "secretRotations.sql.delete",
@@ -2681,18 +2641,12 @@ mod tests {
                     "provider",
                     "rotationId",
                 ][..],
-                SECRET_ROTATION_FIELDS,
+                &[][..],
             ),
             (
                 "secretRotations.sql.generatedCredentials.get",
                 &["delivery", "projectId", "provider", "rotationId"][..],
-                &[
-                    "activeIndex",
-                    "credentials",
-                    "provider",
-                    "rotationId",
-                    "secretFile",
-                ][..],
+                &["secretFile"][..],
             ),
             (
                 "secretRotations.sql.move",
@@ -2704,12 +2658,12 @@ mod tests {
                     "provider",
                     "rotationId",
                 ][..],
-                SECRET_ROTATION_FIELDS,
+                &[][..],
             ),
             (
                 "secretRotations.sql.rotate",
                 &["projectId", "provider", "rotationId"][..],
-                SECRET_ROTATION_FIELDS,
+                &[][..],
             ),
             (
                 "secretRotations.sql.checkCredentials",
@@ -3781,7 +3735,6 @@ mod tests {
     fn assert_catalog_resource_fields(tools: &[Tool]) {
         assert_secret_resource_fields(tools);
         assert_secret_import_resource_fields(tools);
-        assert_app_automation_resource_fields(tools);
         assert_kms_resource_fields(tools);
     }
 
@@ -3807,102 +3760,6 @@ mod tests {
                     !encoded.contains(secret_field),
                     "{name} exposed {secret_field}"
                 );
-            }
-        }
-    }
-
-    fn assert_app_automation_resource_fields(tools: &[Tool]) {
-        let forbidden = [
-            "credentialsHash",
-            "configuration",
-            "destinationConfig",
-            "syncOptions",
-            "parameters",
-            "secretsMapping",
-            "lastSyncMessage",
-            "lastRotationMessage",
-        ];
-        for name in [
-            APP_CONNECTIONS_LIST_TOOL,
-            SECRET_SYNCS_LIST_TOOL,
-            SECRET_ROTATIONS_LIST_TOOL,
-            SQL_SECRET_ROTATION_GET_TOOL,
-            SQL_SECRET_ROTATION_GET_BY_NAME_TOOL,
-            SQL_SECRET_ROTATION_CREATE_TOOL,
-            SQL_SECRET_ROTATION_UPDATE_TOOL,
-            SQL_SECRET_ROTATION_DELETE_TOOL,
-            SQL_SECRET_ROTATION_MOVE_TOOL,
-            SQL_SECRET_ROTATION_ROTATE_TOOL,
-            SQL_SECRET_ROTATION_CHECK_TOOL,
-        ] {
-            let schema = tools
-                .iter()
-                .find(|tool| tool.name == name)
-                .unwrap()
-                .output_schema
-                .as_ref()
-                .unwrap();
-            let schema = serde_json::to_string(schema).unwrap();
-            for field in forbidden {
-                assert!(
-                    !schema.contains(&format!("\"{field}\"")),
-                    "{name} exposed {field}"
-                );
-            }
-        }
-        for (name, definitions) in [
-            (APP_CONNECTIONS_LIST_TOOL, &["AppConnection"][..]),
-            (
-                GITHUB_APP_CONNECTION_GET_TOOL,
-                &["AppConnection", "GitHubInstanceMetadata"][..],
-            ),
-            (
-                GITHUB_APP_CONNECTION_CREATE_TOOL,
-                &["AppConnection", "GitHubInstanceMetadata"][..],
-            ),
-            (
-                SECRET_SYNCS_LIST_TOOL,
-                &[
-                    "AutomationConnection",
-                    "AutomationEnvironment",
-                    "AutomationFolder",
-                    "SecretSync",
-                ][..],
-            ),
-            (
-                GITHUB_SECRET_SYNC_GET_TOOL,
-                &[
-                    "AutomationConnection",
-                    "AutomationEnvironment",
-                    "AutomationFolder",
-                    "GitHubSecretSyncOptions",
-                    "SecretSync",
-                ][..],
-            ),
-            (
-                GITHUB_SECRET_SYNC_CREATE_TOOL,
-                &[
-                    "AutomationConnection",
-                    "AutomationEnvironment",
-                    "AutomationFolder",
-                    "GitHubSecretSyncOptions",
-                    "SecretSync",
-                ][..],
-            ),
-            (
-                SECRET_ROTATIONS_LIST_TOOL,
-                &["RotationTimeOfDay", "SecretRotation"][..],
-            ),
-        ] {
-            let schema = tools
-                .iter()
-                .find(|tool| tool.name == name)
-                .unwrap()
-                .output_schema
-                .as_ref()
-                .unwrap();
-            for definition in definitions {
-                assert_definition_property_descriptions(schema, definition);
             }
         }
     }

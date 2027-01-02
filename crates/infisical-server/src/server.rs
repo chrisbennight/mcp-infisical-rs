@@ -4998,37 +4998,10 @@ mod tests {
                     "updatedAt": "2026-07-20T12:00:00.000Z",
                     "isPlatformManagedCredentials": false,
                     "isAutoRotationEnabled": false,
-                    "credentialsHash": "automation-wire-canary"
+                    "credentialsHash": "automation wire detail"
                 }]
             })))
             .expect(1)
-            .mount(upstream_server)
-            .await;
-    }
-
-    async fn mount_app_automation_project_wire_fixture(
-        upstream_server: &MockServer,
-        project_id: &str,
-        environment_id: &str,
-    ) {
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .and(wire_header("authorization", "Bearer automation-wire-token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Platform",
-                    "slug": "platform",
-                    "type": "secret-manager",
-                    "orgId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    "environments": [{
-                        "id": environment_id,
-                        "name": "Production",
-                        "slug": "prod"
-                    }]
-                }
-            })))
-            .expect(2)
             .mount(upstream_server)
             .await;
     }
@@ -5066,8 +5039,8 @@ mod tests {
                     "lastRemovedAt": null,
                     "createdAt": "2026-07-20T12:00:00.000Z",
                     "updatedAt": "2026-07-20T12:01:00.000Z",
-                    "destinationConfig": { "secret": "automation-wire-canary" },
-                    "lastSyncMessage": "automation-wire-canary"
+                    "destinationConfig": { "secret": "automation wire detail" },
+                    "lastSyncMessage": "automation wire detail"
                 }]
             })))
             .expect(1)
@@ -5109,8 +5082,8 @@ mod tests {
                     "isLastRotationManual": true,
                     "createdAt": "2026-07-20T12:00:00.000Z",
                     "updatedAt": "2026-07-20T12:01:00.000Z",
-                    "parameters": { "password": "automation-wire-canary" },
-                    "lastRotationMessage": "automation-wire-canary"
+                    "parameters": { "password": "automation wire detail" },
+                    "lastRotationMessage": "automation wire detail"
                 }]
             })))
             .expect(1)
@@ -5119,15 +5092,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_app_automation_inventory_preserves_value_free_wire_contracts() {
+    async fn authenticated_app_automation_inventory_returns_provider_details() {
         let (router, key, upstream_server) = test_router().await;
         let project_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
         let connection_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
         let folder_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
         let environment_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
         mount_app_automation_wire_login(&upstream_server).await;
-        mount_app_automation_project_wire_fixture(&upstream_server, project_id, environment_id)
-            .await;
         mount_app_connection_wire_fixture(&upstream_server, project_id, connection_id).await;
         mount_secret_sync_wire_fixture(
             &upstream_server,
@@ -5167,18 +5138,7 @@ mod tests {
                 &body["result"]["content"],
             ] {
                 let wire = representation.to_string();
-                assert!(!wire.contains("automation-wire-canary"), "{name}");
-                for forbidden in [
-                    "credentialsHash",
-                    "destinationConfig",
-                    "syncOptions",
-                    "parameters",
-                    "secretsMapping",
-                    "lastSyncMessage",
-                    "lastRotationMessage",
-                ] {
-                    assert!(!wire.contains(forbidden), "{name} exposed {forbidden}");
-                }
+                assert!(wire.contains("automation wire detail"), "{name}");
             }
         }
     }
@@ -5230,7 +5190,7 @@ mod tests {
                     "isAutoRotationEnabled": false,
                     "gatewayId": null,
                     "gatewayPoolId": null,
-                    "credentialsHash": "github-wire-response-canary"
+                    "credentialsHash": "github wire detail"
                 }
             })))
             .expect(1)
@@ -5257,27 +5217,7 @@ mod tests {
                     "isAutoRotationEnabled": false,
                     "gatewayId": null,
                     "gatewayPoolId": null,
-                    "credentialsHash": "github-wire-response-canary"
-                }
-            })))
-            .expect(1)
-            .mount(&upstream_server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .and(wire_header("authorization", "Bearer automation-wire-token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Platform",
-                    "slug": "platform",
-                    "type": "secret-manager",
-                    "orgId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    "environments": [{
-                        "id": environment_id,
-                        "name": "Production",
-                        "slug": "prod"
-                    }]
+                    "credentialsHash": "github wire detail"
                 }
             })))
             .expect(1)
@@ -5340,7 +5280,7 @@ mod tests {
                         "keySchema": "{{environment}}/{{secretKey}}",
                         "disableSecretDeletion": false
                     },
-                    "lastSyncMessage": "github-wire-response-canary"
+                    "lastSyncMessage": "github wire detail"
                 }
             })))
             .expect(1)
@@ -5412,14 +5352,8 @@ mod tests {
                 &body["result"]["content"],
             ] {
                 let wire = representation.to_string();
-                for forbidden in [
-                    "github-wire-input-canary",
-                    "github-wire-response-canary",
-                    "credentialsHash",
-                    "lastSyncMessage",
-                ] {
-                    assert!(!wire.contains(forbidden), "{name} exposed {forbidden}");
-                }
+                assert!(!wire.contains("github-wire-input-canary"), "{name}");
+                assert!(wire.contains("github wire detail"), "{name}");
             }
         }
     }

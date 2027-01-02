@@ -14,6 +14,7 @@ use crate::{
     InfisicalClient, MutationOperation, ObservableReadOperation, Page, PageRequest, ProjectId,
     ResourceError, SecretValue,
     client::{ApiVersion, DeserializedSecret, Endpoint, sealed},
+    reply::require,
     resources::{is_bounded_text, is_uuid},
 };
 
@@ -1087,10 +1088,8 @@ fn updated_kms_key_from_wire(
 
 impl InfisicalClient {
     async fn ensure_kms_project(&self, project_id: &ProjectId) -> Result<(), ResourceError> {
-        let project = self.checked_project(project_id).await?;
-        if project.as_ref().map(|project| project.id.as_str()) != Some(project_id.as_str()) {
-            return Err(ResourceError::InvalidKmsKeyScope);
-        }
+        let project = self.get_project(project_id).await?;
+        require("kms.keys", &project, "/project/id", project_id.as_str())?;
         Ok(())
     }
 

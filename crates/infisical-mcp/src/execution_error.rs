@@ -330,12 +330,10 @@ impl ExecutionError {
             ResourceError::Pagination(_)
             | ResourceError::Precondition(_)
             | ResourceError::InvalidAppAutomationScope
-            | ResourceError::InvalidKmsKeyScope
             | ResourceError::InvalidKmsKeyUsage
             | ResourceError::KmsKeyDisabled
             | ResourceError::InvalidCertificateAuthorityScope
             | ResourceError::InvalidCertificateAuthorityCertificateState
-            | ResourceError::InvalidCertificateAuthorityProjectKind
             | ResourceError::InvalidCertificatePolicyScope
             | ResourceError::InvalidCertificateInventoryScope
             | ResourceError::CertificatePrivateKeyUnavailable
@@ -356,7 +354,6 @@ impl ExecutionError {
             ),
             ResourceError::CertificateIssuanceResponseUnverified { .. }
             | ResourceError::CollectionTooLarge
-            | ResourceError::InvalidAppAutomationResponse
             | ResourceError::InvalidKmsResponse
             | ResourceError::InvalidCertificateAuthorityResponse
             | ResourceError::InvalidCertificatePolicyResponse

@@ -48,14 +48,11 @@ mod tags;
 mod test_support;
 
 pub use app_automations::{
-    AppAutomationInputError, AppConnection, AppConnectionProvider, AppConnectionRoute,
-    AutomationConnection, AutomationDescriptionChange, AutomationEnvironment, AutomationFolder,
-    GitHubAppConnection, GitHubAppConnectionChange, GitHubAppConnectionCreation,
-    GitHubAppConnectionCredentials, GitHubConnectionMethod, GitHubInstance, GitHubInstanceMetadata,
-    GitHubInstanceType, GitHubSecretSync, GitHubSecretSyncChange, GitHubSecretSyncCreation,
+    AppAutomationInputError, AppConnectionRoute, AutomationDescriptionChange,
+    GitHubAppConnectionChange, GitHubAppConnectionCreation, GitHubAppConnectionCredentials,
+    GitHubConnectionMethod, GitHubInstance, GitHubSecretSyncChange, GitHubSecretSyncCreation,
     GitHubSecretSyncDestination, GitHubSecretSyncOptions, GitHubSecretSyncSource,
-    GitHubSyncVisibility, RotationTimeOfDay, SecretRotation, SecretRotationStatus,
-    SecretRotationType, SecretSync, SecretSyncDestination, SecretSyncStatus,
+    GitHubSyncVisibility, RotationTimeOfDay,
 };
 pub use audit_logs::{
     AuditLogActorType, AuditLogEventType, AuditLogInputError, AuditLogListRequest,
@@ -196,7 +193,6 @@ pub use project_admin::{
 pub use project_memberships::{
     ProjectMembershipInputError, ProjectMembershipRoles, ProjectRoleSlug, ProjectUserInvitation,
 };
-pub(crate) use projects::{Environment, Project};
 pub use resources::{
     AdditionalPrivilegeId, EnvironmentId, EnvironmentName, EnvironmentPosition, EnvironmentSlug,
     FolderDescription, FolderId, FolderName, GroupId, IdentityId, IdentityName, NewProjectSlug,
@@ -208,11 +204,10 @@ pub use resources::{
 pub use roles::{RoleFields, RoleInputError, RoleMutation, RolePermission, RoleSlug};
 pub use secret_imports::SecretImportChange;
 pub use secret_rotation_sql::{
-    SqlGeneratedCredential, SqlGeneratedCredentialCleanup, SqlGeneratedCredentials,
-    SqlMappedSecretCleanup, SqlSecretRotationChange, SqlSecretRotationCreation,
-    SqlSecretRotationInputError, SqlSecretRotationName, SqlSecretRotationNameTarget,
-    SqlSecretRotationParameters, SqlSecretRotationProvider, SqlSecretRotationSecretsMapping,
-    SqlSecretRotationTarget,
+    SqlGeneratedCredentialCleanup, SqlMappedSecretCleanup, SqlSecretRotationChange,
+    SqlSecretRotationCreation, SqlSecretRotationInputError, SqlSecretRotationName,
+    SqlSecretRotationNameTarget, SqlSecretRotationParameters, SqlSecretRotationProvider,
+    SqlSecretRotationSecretsMapping, SqlSecretRotationTarget,
 };
 pub use secrets::SecretValueMutation;
 pub use ssh_certificate_authorities::{

@@ -920,10 +920,6 @@ pub enum ResourceError {
     DuplicateFolderId,
     #[error("{0}")]
     InvalidGroupInput(&'static str),
-    #[error(
-        "Infisical app-connection, secret-sync, or secret-rotation response violated the bounded value-free contract"
-    )]
-    InvalidAppAutomationResponse,
     #[error("audit environment, secret-path, and secret-key filters require a project ID")]
     AuditLogMetadataFilterRequiresProject,
     #[error("audit metadata filters require at least one filterable secret event type")]
@@ -936,8 +932,6 @@ pub enum ResourceError {
     DynamicSecretRenameWouldBeNoop,
     #[error("SQL secret-rotation target and change providers must match")]
     SqlSecretRotationProviderMismatch,
-    #[error("the KMS key does not belong to the supplied project")]
-    InvalidKmsKeyScope,
     #[error("the KMS key usage does not support the requested operation")]
     InvalidKmsKeyUsage,
     #[error("the KMS key is disabled")]
@@ -965,8 +959,6 @@ pub enum ResourceError {
         "the certificate authority state or hierarchy does not support this certificate operation"
     )]
     InvalidCertificateAuthorityCertificateState,
-    #[error("certificate-authority operations require a Certificate Manager project")]
-    InvalidCertificateAuthorityProjectKind,
     #[error("Infisical certificate-authority response violated the bounded typed contract")]
     InvalidCertificateAuthorityResponse,
     #[error("the certificate policy does not belong to the supplied Certificate Manager project")]

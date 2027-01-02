@@ -12,6 +12,7 @@ use url::Url;
 use crate::{
     InfisicalClient, MutationOperation, ObservableReadOperation, ProjectId, ResourceError,
     client::{ApiVersion, Endpoint, sealed},
+    reply::require,
     resources::{is_text, is_uuid, utc_timestamp_millis},
 };
 
@@ -986,18 +987,13 @@ impl InfisicalClient {
         &self,
         project_id: &CertificateAuthorityProjectId,
     ) -> Result<(), ResourceError> {
-        let project = self.checked_project(project_id.as_project_id()).await?;
-        let Some(project) = project.as_ref() else {
-            return Err(ResourceError::InvalidCertificateAuthorityScope);
-        };
-        let response_project_id = CertificateAuthorityProjectId::new(project.id.as_str())
-            .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-        if &response_project_id != project_id {
-            return Err(ResourceError::InvalidCertificateAuthorityScope);
-        }
-        if project.kind != CERTIFICATE_MANAGER_PROJECT_TYPE {
-            return Err(ResourceError::InvalidCertificateAuthorityProjectKind);
-        }
+        let project = self.get_project(project_id.as_project_id()).await?;
+        require(
+            "certificateAuthorities",
+            &project,
+            "/project/type",
+            CERTIFICATE_MANAGER_PROJECT_TYPE,
+        )?;
         Ok(())
     }
 
@@ -1754,7 +1750,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert_eq!(error, ResourceError::InvalidCertificateAuthorityProjectKind);
+        assert!(matches!(error, ResourceError::Precondition(_)));
         assert!(
             server
                 .received_requests()

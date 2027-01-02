@@ -7,11 +7,10 @@ use thiserror::Error;
 use crate::{
     AutomationDescriptionChange, EnvironmentSlug, InfisicalClient, MutationOperation,
     ObservableReadOperation, ProjectId, ResourceError, RotationTimeOfDay, SecretName, SecretPath,
-    SecretRotation, SecretRotationType, SecretValue, SqlDynamicSecretClient,
-    SqlDynamicSecretPasswordRequirements,
-    app_automations::{RawSecretRotation, project_environments},
-    client::{ApiVersion, DeserializedSecret, Endpoint, sealed},
+    SqlDynamicSecretClient, SqlDynamicSecretPasswordRequirements,
+    client::{ApiVersion, Endpoint, sealed},
     dynamic_secret_sql::validate_sql_template,
+    reply::require,
     resources::{is_text, is_uuid},
 };
 
@@ -85,15 +84,6 @@ impl SqlSecretRotationProvider {
             Self::MySql => "mysql-credentials",
             Self::MsSql => "mssql-credentials",
             Self::OracleDb => "oracledb-credentials",
-        }
-    }
-
-    const fn rotation_type(self) -> SecretRotationType {
-        match self {
-            Self::Postgres => SecretRotationType::PostgresCredentials,
-            Self::MySql => SecretRotationType::MySqlCredentials,
-            Self::MsSql => SecretRotationType::MsSqlCredentials,
-            Self::OracleDb => SecretRotationType::OracleDbCredentials,
         }
     }
 
@@ -426,43 +416,6 @@ impl SqlSecretRotationChange {
     }
 }
 
-/// One generated SQL credential. The password is sensitive.
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-pub struct SqlGeneratedCredential {
-    /// Provider-created database username.
-    pub username: String,
-    /// Provider-created database password.
-    #[schemars(with = "String")]
-    pub password: SecretValue,
-}
-
-impl Serialize for SqlGeneratedCredential {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_map(Some(2))?;
-        output.serialize_entry("username", &self.username)?;
-        output.serialize_entry("password", self.password.expose_secret())?;
-        output.end()
-    }
-}
-
-/// Generated credential slots and the active slot index for one exact rotation.
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct SqlGeneratedCredentials {
-    /// Exact rotation identifier validated against the request.
-    pub rotation_id: String,
-    /// Exact provider validated against the request.
-    pub provider: SqlSecretRotationProvider,
-    /// Active zero-based credential slot.
-    pub active_index: u8,
-    /// One or two generated credential slots.
-    pub credentials: Vec<SqlGeneratedCredential>,
-}
-
 /// Explicit mapped-secret cleanup selected for rotation deletion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SqlMappedSecretCleanup {
@@ -481,44 +434,13 @@ pub enum SqlGeneratedCredentialCleanup {
     Revoke,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawSqlSecretRotation {
-    #[serde(flatten)]
-    common: RawSecretRotation,
-    parameters: Value,
-    secrets_mapping: Value,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SqlSecretRotationResponse {
-    secret_rotation: RawSqlSecretRotation,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawGeneratedCredentials {
-    generated_credentials: Vec<RawGeneratedCredential>,
-    active_index: u32,
-    rotation_id: String,
-    #[serde(rename = "type")]
-    rotation_type: SecretRotationType,
-}
-
-#[derive(Deserialize)]
-struct RawGeneratedCredential {
-    username: String,
-    password: DeserializedSecret,
-}
-
 struct GetSqlSecretRotation;
 
 impl sealed::Sealed for GetSqlSecretRotation {}
 
 impl ObservableReadOperation for GetSqlSecretRotation {
     type Query = SqlSecretRotationTarget;
-    type Output = SqlSecretRotationResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -538,7 +460,7 @@ impl sealed::Sealed for GetSqlSecretRotationByName {}
 
 impl ObservableReadOperation for GetSqlSecretRotationByName {
     type Query = SqlSecretRotationNameTarget;
-    type Output = SqlSecretRotationResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -559,7 +481,7 @@ impl sealed::Sealed for CreateSqlSecretRotation {}
 
 impl MutationOperation for CreateSqlSecretRotation {
     type Input = SqlSecretRotationCreation;
-    type Output = SqlSecretRotationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -621,7 +543,7 @@ impl sealed::Sealed for UpdateSqlSecretRotation {}
 
 impl MutationOperation for UpdateSqlSecretRotation {
     type Input = UpdateSqlSecretRotationWire;
-    type Output = SqlSecretRotationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -648,7 +570,7 @@ impl sealed::Sealed for DeleteSqlSecretRotation {}
 
 impl MutationOperation for DeleteSqlSecretRotation {
     type Input = DeleteSqlSecretRotationWire;
-    type Output = SqlSecretRotationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -679,7 +601,7 @@ impl sealed::Sealed for GetSqlGeneratedCredentials {}
 
 impl ObservableReadOperation for GetSqlGeneratedCredentials {
     type Query = SqlSecretRotationTarget;
-    type Output = RawGeneratedCredentials;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -710,7 +632,7 @@ impl sealed::Sealed for MoveSqlSecretRotation {}
 
 impl MutationOperation for MoveSqlSecretRotation {
     type Input = MoveSqlSecretRotationWire;
-    type Output = SqlSecretRotationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -733,7 +655,7 @@ impl sealed::Sealed for RotateSqlSecretRotation {}
 
 impl MutationOperation for RotateSqlSecretRotation {
     type Input = SqlSecretRotationActionWire;
-    type Output = SqlSecretRotationResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -778,153 +700,115 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a typed client, permission, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_sql_secret_rotation(
         &self,
         target: &SqlSecretRotationTarget,
-    ) -> Result<SecretRotation, ResourceError> {
-        self.preflight_sql_secret_rotation(target)
-            .await
-            .map(|(rotation, _)| rotation)
+    ) -> Result<Value, ResourceError> {
+        let reply = self
+            .execute_observable_read::<GetSqlSecretRotation>(target)
+            .await?;
+        require(
+            "secretRotations.sql.get",
+            &reply,
+            "/secretRotation/projectId",
+            target.project_id.as_str(),
+        )?;
+        Ok(reply)
     }
 
     /// Get one exact SQL rotation by canonical project scope and name.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, permission, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_sql_secret_rotation_by_name(
         &self,
         target: &SqlSecretRotationNameTarget,
-    ) -> Result<SecretRotation, ResourceError> {
-        let environments = self.rotation_environments(&target.project_id).await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        Ok(self
             .execute_observable_read::<GetSqlSecretRotationByName>(target)
-            .await?;
-        let rotation = response
-            .secret_rotation
-            .common
-            .into_validated(&target.project_id, &environments)?;
-        if rotation.rotation_type != target.provider.rotation_type()
-            || rotation.name != target.name.as_str()
-            || rotation.environment.slug != target.environment.as_str()
-            || rotation.folder.path != target.secret_path.as_str()
-        {
-            return Err(ResourceError::InvalidAppAutomationResponse);
-        }
-        Ok(rotation)
+            .await?)
     }
 
     /// Create external SQL credentials and mapped secrets exactly once.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, permission, provider, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn create_sql_secret_rotation(
         &self,
         creation: SqlSecretRotationCreation,
-    ) -> Result<SecretRotation, ResourceError> {
-        let environments = self.rotation_environments(&creation.project_id).await?;
-        let expected_parameters = serde_json::to_value(&creation.parameters)
-            .map_err(|_| ResourceError::InvalidAppAutomationResponse)?;
-        let expected_mapping = serde_json::to_value(&creation.secrets_mapping)
-            .map_err(|_| ResourceError::InvalidAppAutomationResponse)?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        Ok(self
             .execute_mutation::<CreateSqlSecretRotation>(&creation)
-            .await?;
-        let target = SqlSecretRotationTarget {
-            provider: creation.provider,
-            project_id: creation.project_id.clone(),
-            rotation_id: response.secret_rotation.common.id().to_owned(),
-        };
-        let (rotation, parameters, mapping) =
-            validate_rotation_response(response, &target, &environments)?;
-        if rotation.name != creation.name.as_str()
-            || rotation.description != creation.description
-            || rotation.connection.id != creation.connection_id
-            || rotation.environment.slug != creation.environment.as_str()
-            || rotation.folder.path != creation.secret_path.as_str()
-            || rotation.is_auto_rotation_enabled != creation.is_auto_rotation_enabled
-            || rotation.rotation_interval_days != creation.rotation_interval
-            || rotation.rotate_at_utc != creation.rotate_at_utc
-            || parameters != expected_parameters
-            || mapping != expected_mapping
-        {
-            return Err(ResourceError::InvalidAppAutomationResponse);
-        }
-        Ok(rotation)
+            .await?)
     }
 
     /// Update one exact SQL rotation after an audited ownership preflight.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, permission, provider, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn update_sql_secret_rotation(
         &self,
         target: SqlSecretRotationTarget,
         change: SqlSecretRotationChange,
-    ) -> Result<SecretRotation, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         if target.provider != change.provider {
             return Err(ResourceError::SqlSecretRotationProviderMismatch);
         }
-        let (_, environments) = self.preflight_sql_secret_rotation(&target).await?;
-        let wire = UpdateSqlSecretRotationWire { target, change };
-        let response = self
-            .execute_mutation::<UpdateSqlSecretRotation>(&wire)
-            .await?;
-        let (rotation, parameters, mapping) =
-            validate_rotation_response(response, &wire.target, &environments)?;
-        validate_change_result(&rotation, &parameters, &mapping, &wire.change)?;
-        Ok(rotation)
+        self.get_sql_secret_rotation(&target).await?;
+        Ok(self
+            .execute_mutation::<UpdateSqlSecretRotation>(&UpdateSqlSecretRotationWire {
+                target,
+                change,
+            })
+            .await?)
     }
 
     /// Delete one exact SQL rotation with independent secret and credential cleanup choices.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, permission, provider, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn delete_sql_secret_rotation(
         &self,
         target: SqlSecretRotationTarget,
         mapped_secret_cleanup: SqlMappedSecretCleanup,
         generated_credential_cleanup: SqlGeneratedCredentialCleanup,
-    ) -> Result<SecretRotation, ResourceError> {
-        let (_, environments) = self.preflight_sql_secret_rotation(&target).await?;
-        let wire = DeleteSqlSecretRotationWire {
-            target,
-            delete_secrets: mapped_secret_cleanup == SqlMappedSecretCleanup::Delete,
-            revoke_generated_credentials: generated_credential_cleanup
-                == SqlGeneratedCredentialCleanup::Revoke,
-        };
-        let response = self
-            .execute_mutation::<DeleteSqlSecretRotation>(&wire)
-            .await?;
-        validate_rotation_response(response, &wire.target, &environments)
-            .map(|(rotation, _, _)| rotation)
+    ) -> Result<Value, ResourceError> {
+        self.get_sql_secret_rotation(&target).await?;
+        Ok(self
+            .execute_mutation::<DeleteSqlSecretRotation>(&DeleteSqlSecretRotationWire {
+                target,
+                delete_secrets: mapped_secret_cleanup == SqlMappedSecretCleanup::Delete,
+                revoke_generated_credentials: generated_credential_cleanup
+                    == SqlGeneratedCredentialCleanup::Revoke,
+            })
+            .await?)
     }
 
-    /// Reveal one exact SQL rotation's one or two generated credential slots.
+    /// Reveal the generated credentials of one SQL rotation.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, permission, provider, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_sql_generated_credentials(
         &self,
         target: &SqlSecretRotationTarget,
-    ) -> Result<SqlGeneratedCredentials, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.get_sql_secret_rotation(target).await?;
-        let response = self
+        Ok(self
             .execute_observable_read::<GetSqlGeneratedCredentials>(target)
-            .await?;
-        validate_generated_credentials(response, target)
+            .await?)
     }
 
     /// Move one exact SQL rotation and its mapped secrets.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, permission, provider, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     #[allow(clippy::too_many_arguments)]
     pub async fn move_sql_secret_rotation(
         &self,
@@ -932,49 +816,38 @@ impl InfisicalClient {
         destination_environment: EnvironmentSlug,
         destination_secret_path: SecretPath,
         overwrite_destination: bool,
-    ) -> Result<SecretRotation, ResourceError> {
-        let (_, environments) = self.preflight_sql_secret_rotation(&target).await?;
-        let wire = MoveSqlSecretRotationWire {
-            target,
-            destination_environment,
-            destination_secret_path,
-            overwrite_destination,
-        };
-        let response = self
-            .execute_mutation::<MoveSqlSecretRotation>(&wire)
-            .await?;
-        let (rotation, _, _) = validate_rotation_response(response, &wire.target, &environments)?;
-        if rotation.environment.slug != wire.destination_environment.as_str()
-            || rotation.folder.path != wire.destination_secret_path.as_str()
-        {
-            return Err(ResourceError::InvalidAppAutomationResponse);
-        }
-        Ok(rotation)
+    ) -> Result<Value, ResourceError> {
+        self.get_sql_secret_rotation(&target).await?;
+        Ok(self
+            .execute_mutation::<MoveSqlSecretRotation>(&MoveSqlSecretRotationWire {
+                target,
+                destination_environment,
+                destination_secret_path,
+                overwrite_destination,
+            })
+            .await?)
     }
 
     /// Rotate one exact SQL credential pair and mapped secrets once.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, permission, provider, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn rotate_sql_secret_rotation(
         &self,
         target: SqlSecretRotationTarget,
-    ) -> Result<SecretRotation, ResourceError> {
-        let (_, environments) = self.preflight_sql_secret_rotation(&target).await?;
-        let wire = SqlSecretRotationActionWire { target };
-        let response = self
-            .execute_mutation::<RotateSqlSecretRotation>(&wire)
-            .await?;
-        validate_rotation_response(response, &wire.target, &environments)
-            .map(|(rotation, _, _)| rotation)
+    ) -> Result<Value, ResourceError> {
+        self.get_sql_secret_rotation(&target).await?;
+        Ok(self
+            .execute_mutation::<RotateSqlSecretRotation>(&SqlSecretRotationActionWire { target })
+            .await?)
     }
 
     /// Check one exact rotation's active credentials against its SQL provider once.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, permission, provider, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn check_sql_secret_rotation_credentials(
         &self,
         target: SqlSecretRotationTarget,
@@ -984,125 +857,6 @@ impl InfisicalClient {
             .await?;
         Ok(())
     }
-
-    async fn rotation_environments(
-        &self,
-        project_id: &ProjectId,
-    ) -> Result<Vec<crate::Environment>, ResourceError> {
-        self.checked_project(project_id)
-            .await?
-            .ok_or(ResourceError::InvalidAppAutomationResponse)
-            .and_then(|project| project_environments(project, project_id))
-    }
-
-    async fn preflight_sql_secret_rotation(
-        &self,
-        target: &SqlSecretRotationTarget,
-    ) -> Result<(SecretRotation, Vec<crate::Environment>), ResourceError> {
-        let environments = self.rotation_environments(&target.project_id).await?;
-        let response = self
-            .execute_observable_read::<GetSqlSecretRotation>(target)
-            .await?;
-        let (rotation, _, _) = validate_rotation_response(response, target, &environments)?;
-        Ok((rotation, environments))
-    }
-}
-
-fn validate_rotation_response(
-    response: SqlSecretRotationResponse,
-    target: &SqlSecretRotationTarget,
-    environments: &[crate::Environment],
-) -> Result<(SecretRotation, Value, Value), ResourceError> {
-    let RawSqlSecretRotation {
-        common,
-        parameters,
-        secrets_mapping,
-    } = response.secret_rotation;
-    let rotation = common.into_validated(&target.project_id, environments)?;
-    if rotation.id != target.rotation_id
-        || rotation.rotation_type != target.provider.rotation_type()
-    {
-        return Err(ResourceError::InvalidAppAutomationResponse);
-    }
-    Ok((rotation, parameters, secrets_mapping))
-}
-
-fn validate_change_result(
-    rotation: &SecretRotation,
-    parameters: &Value,
-    mapping: &Value,
-    change: &SqlSecretRotationChange,
-) -> Result<(), ResourceError> {
-    let description_matches = match &change.description {
-        AutomationDescriptionChange::Keep => true,
-        AutomationDescriptionChange::Clear => rotation.description.is_none(),
-        AutomationDescriptionChange::Set(value) => rotation.description.as_ref() == Some(value),
-    };
-    let parameters_match = change.parameters.as_ref().is_none_or(|value| {
-        serde_json::to_value(value).is_ok_and(|expected| expected == *parameters)
-    });
-    let mapping_matches = change
-        .secrets_mapping
-        .as_ref()
-        .is_none_or(|value| serde_json::to_value(value).is_ok_and(|expected| expected == *mapping));
-    if change
-        .name
-        .as_ref()
-        .is_some_and(|value| rotation.name != value.as_str())
-        || !description_matches
-        || change
-            .is_auto_rotation_enabled
-            .is_some_and(|value| rotation.is_auto_rotation_enabled != value)
-        || change
-            .rotation_interval
-            .is_some_and(|value| rotation.rotation_interval_days != value)
-        || change
-            .rotate_at_utc
-            .is_some_and(|value| rotation.rotate_at_utc != value)
-        || !parameters_match
-        || !mapping_matches
-    {
-        return Err(ResourceError::InvalidAppAutomationResponse);
-    }
-    Ok(())
-}
-
-fn validate_generated_credentials(
-    response: RawGeneratedCredentials,
-    target: &SqlSecretRotationTarget,
-) -> Result<SqlGeneratedCredentials, ResourceError> {
-    if response.rotation_id != target.rotation_id
-        || response.rotation_type != target.provider.rotation_type()
-        || response.active_index > 1
-        || !(1..=2).contains(&response.generated_credentials.len())
-        || usize::try_from(response.active_index)
-            .ok()
-            .is_none_or(|index| index >= response.generated_credentials.len())
-    {
-        return Err(ResourceError::InvalidAppAutomationResponse);
-    }
-    let credentials = response
-        .generated_credentials
-        .into_iter()
-        .map(|credential| {
-            if !sql_username_is_valid(&credential.username)
-                || !is_text(credential.password.0.expose_secret())
-            {
-                return Err(ResourceError::InvalidAppAutomationResponse);
-            }
-            Ok(SqlGeneratedCredential {
-                username: credential.username,
-                password: credential.password.0,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(SqlGeneratedCredentials {
-        rotation_id: response.rotation_id,
-        provider: target.provider,
-        active_index: u8::try_from(response.active_index)
-            .map_err(|_| ResourceError::InvalidAppAutomationResponse)?,
-        credentials,
-    })
 }
 
 fn rotation_endpoint(target: &SqlSecretRotationTarget) -> Endpoint {
@@ -1168,12 +922,10 @@ mod tests {
     };
 
     use super::{
-        RawGeneratedCredentials, SqlSecretRotationChange, SqlSecretRotationCreation,
-        SqlSecretRotationInputError, SqlSecretRotationName, SqlSecretRotationNameTarget,
-        SqlSecretRotationParameters, SqlSecretRotationProvider, SqlSecretRotationResponse,
-        SqlSecretRotationSecretsMapping, SqlSecretRotationTarget, sql_username_is_valid,
-        validate_change_result, validate_description, validate_generated_credentials,
-        validate_rotation_response,
+        SqlSecretRotationChange, SqlSecretRotationCreation, SqlSecretRotationInputError,
+        SqlSecretRotationName, SqlSecretRotationNameTarget, SqlSecretRotationParameters,
+        SqlSecretRotationProvider, SqlSecretRotationSecretsMapping, SqlSecretRotationTarget,
+        sql_username_is_valid, validate_description,
     };
     use crate::{
         AutomationDescriptionChange, EnvironmentSlug, InfisicalClient, ProjectId, ResourceError,
@@ -1386,10 +1138,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn create_uses_exact_provider_body_and_validates_reflected_configuration() {
+    async fn create_uses_exact_provider_body_and_returns_the_reply() {
         let server = MockServer::start().await;
         mount_login(&server, "rotation-token").await;
-        mount_project(&server, 1).await;
         Mock::given(method("POST"))
             .and(path("/api/v2/secret-rotations/postgres-credentials"))
             .and(header("authorization", "Bearer rotation-token"))
@@ -1422,41 +1173,13 @@ mod tests {
             .create_sql_secret_rotation(creation())
             .await
             .unwrap();
-        assert_eq!(rotation.id, ROTATION_ID);
-        assert_eq!(rotation.folder.path, "/apps");
-    }
-
-    #[tokio::test]
-    async fn create_rejects_each_reflected_field_drift_independently() {
-        for (field, response) in create_drift_cases() {
-            let server = MockServer::start().await;
-            mount_login(&server, "rotation-token").await;
-            mount_project(&server, 1).await;
-            Mock::given(method("POST"))
-                .and(path("/api/v2/secret-rotations/postgres-credentials"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "secretRotation": response
-                })))
-                .expect(1)
-                .mount(&server)
-                .await;
-
-            let result = InfisicalClient::new(settings(&server))
-                .unwrap()
-                .create_sql_secret_rotation(creation())
-                .await;
-            assert!(
-                matches!(result, Err(ResourceError::InvalidAppAutomationResponse)),
-                "{field}"
-            );
-        }
+        assert_eq!(rotation["secretRotation"], rotation_fixture());
     }
 
     #[tokio::test]
     async fn update_preflights_scope_and_sends_only_the_declared_patch() {
         let server = MockServer::start().await;
         mount_login(&server, "rotation-token").await;
-        mount_project(&server, 1).await;
         mount_exact_rotation(&server, 1).await;
         let mut updated = rotation_fixture();
         updated["description"] = Value::Null;
@@ -1495,15 +1218,13 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(changed.description, None);
-        assert_eq!(changed.rotation_interval_days, 14);
+        assert_eq!(changed["secretRotation"]["rotationInterval"], 14);
     }
 
     #[tokio::test]
     async fn delete_transmits_independent_cleanup_flags_without_a_body() {
         let server = MockServer::start().await;
         mount_login(&server, "rotation-token").await;
-        mount_project(&server, 1).await;
         mount_exact_rotation(&server, 1).await;
         Mock::given(method("DELETE"))
             .and(path(format!(
@@ -1536,10 +1257,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn generated_credentials_are_exact_bounded_and_explicitly_sensitive() {
+    async fn generated_credentials_are_returned_unchanged() {
         let server = MockServer::start().await;
         mount_login(&server, "rotation-token").await;
-        mount_project(&server, 1).await;
         mount_exact_rotation(&server, 1).await;
         Mock::given(method("GET"))
             .and(path(format!(
@@ -1563,16 +1283,17 @@ mod tests {
             .get_sql_generated_credentials(&target())
             .await
             .unwrap();
-        assert_eq!(credentials.active_index, 1);
-        let encoded = serde_json::to_value(credentials).unwrap();
-        assert_eq!(encoded["credentials"][1]["password"], "second-secret");
+        assert_eq!(credentials["activeIndex"], 1);
+        assert_eq!(
+            credentials["generatedCredentials"][1]["password"],
+            "second-secret"
+        );
     }
 
     #[tokio::test]
     async fn name_read_and_bodyless_check_use_exact_non_replayed_routes() {
         let server = MockServer::start().await;
         mount_login(&server, "rotation-token").await;
-        mount_project(&server, 2).await;
         mount_exact_rotation(&server, 1).await;
         Mock::given(method("GET"))
             .and(path(
@@ -1607,7 +1328,7 @@ mod tests {
             ))
             .await
             .unwrap();
-        assert_eq!(named.id, ROTATION_ID);
+        assert_eq!(named["secretRotation"]["id"], ROTATION_ID);
         client
             .check_sql_secret_rotation_credentials(target())
             .await
@@ -1621,44 +1342,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn name_read_rejects_each_provider_and_scope_drift_independently() {
-        for (field, response) in name_read_drift_cases() {
-            let server = MockServer::start().await;
-            mount_login(&server, "rotation-token").await;
-            mount_project(&server, 1).await;
-            Mock::given(method("GET"))
-                .and(path(
-                    "/api/v2/secret-rotations/postgres-credentials/rotation-name/database-password",
-                ))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "secretRotation": response
-                })))
-                .expect(1)
-                .mount(&server)
-                .await;
-
-            let result = InfisicalClient::new(settings(&server))
-                .unwrap()
-                .get_sql_secret_rotation_by_name(&SqlSecretRotationNameTarget::new(
-                    SqlSecretRotationProvider::Postgres,
-                    ProjectId::new(PROJECT_ID).unwrap(),
-                    SqlSecretRotationName::new("database-password").unwrap(),
-                    EnvironmentSlug::new("prod").unwrap(),
-                    SecretPath::new("/apps").unwrap(),
-                ))
-                .await;
-            assert!(
-                matches!(result, Err(ResourceError::InvalidAppAutomationResponse)),
-                "{field}"
-            );
-        }
-    }
-
-    #[tokio::test]
     async fn manual_rotation_uses_the_exact_bodyless_provider_route() {
         let server = MockServer::start().await;
         mount_login(&server, "rotation-token").await;
-        mount_project(&server, 1).await;
         mount_exact_rotation(&server, 1).await;
         Mock::given(method("POST"))
             .and(path(format!(
@@ -1676,7 +1362,7 @@ mod tests {
             .rotate_sql_secret_rotation(target())
             .await
             .unwrap();
-        assert_eq!(rotated.id, ROTATION_ID);
+        assert_eq!(rotated["secretRotation"]["id"], ROTATION_ID);
         let requests = server.received_requests().await.unwrap();
         let rotation = requests
             .iter()
@@ -1686,113 +1372,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn move_binds_the_exact_destination() {
-        for (field, response, succeeds) in move_response_cases() {
-            let server = MockServer::start().await;
-            mount_login(&server, "rotation-token").await;
-            mount_project(&server, 1).await;
-            mount_exact_rotation(&server, 1).await;
-            Mock::given(method("POST"))
-                .and(path(format!(
-                    "/api/v2/secret-rotations/postgres-credentials/{ROTATION_ID}/move"
-                )))
-                .and(body_json(json!({
-                    "destinationEnvironment": "prod",
-                    "destinationSecretPath": "/moved",
-                    "overwriteDestination": true
-                })))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "secretRotation": response
-                })))
-                .expect(1)
-                .mount(&server)
-                .await;
+    async fn move_sends_the_destination_and_another_project_is_refused() {
+        let server = MockServer::start().await;
+        mount_login(&server, "rotation-token").await;
+        mount_exact_rotation(&server, 2).await;
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/api/v2/secret-rotations/postgres-credentials/{ROTATION_ID}/move"
+            )))
+            .and(body_json(json!({
+                "destinationEnvironment": "prod",
+                "destinationSecretPath": "/moved",
+                "overwriteDestination": true
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "secretRotation": rotation_fixture()
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
 
-            let result = InfisicalClient::new(settings(&server))
-                .unwrap()
-                .move_sql_secret_rotation(
-                    target(),
-                    EnvironmentSlug::new("prod").unwrap(),
-                    SecretPath::new("/moved").unwrap(),
-                    true,
-                )
-                .await;
-            assert_eq!(result.is_ok(), succeeds, "{field}");
-        }
-    }
-
-    #[test]
-    fn exact_response_and_update_reflection_reject_each_independent_drift() {
-        let environments = project_environments();
-        let valid = response_parts(&rotation_fixture(), &environments).unwrap();
-        let expected_change = complete_change();
-        assert!(validate_change_result(&valid.0, &valid.1, &valid.2, &expected_change).is_ok());
-
-        for (field, response) in exact_target_drift_cases() {
-            assert!(response_parts(&response, &environments).is_err(), "{field}");
-        }
-        for (field, response) in update_drift_cases() {
-            let (rotation, parameters, mapping) = response_parts(&response, &environments).unwrap();
-            assert!(
-                validate_change_result(&rotation, &parameters, &mapping, &complete_change())
-                    .is_err(),
-                "{field}"
-            );
-        }
-
-        let mut cleared = rotation_fixture();
-        cleared["description"] = Value::Null;
-        let (cleared, parameters, mapping) = response_parts(&cleared, &environments).unwrap();
-        let clear_change = SqlSecretRotationChange::new(
-            SqlSecretRotationProvider::Postgres,
-            None,
-            AutomationDescriptionChange::Clear,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-        .unwrap();
-        assert!(validate_change_result(&cleared, &parameters, &mapping, &clear_change).is_ok());
-        let (not_cleared, parameters, mapping) =
-            response_parts(&rotation_fixture(), &environments).unwrap();
-        assert!(
-            validate_change_result(&not_cleared, &parameters, &mapping, &clear_change).is_err()
-        );
-    }
-
-    #[test]
-    fn generated_credentials_reject_each_bound_and_target_drift_independently() {
-        let valid = raw_generated_credentials(json!({
-            "generatedCredentials": [
-                { "username": "app_user_a", "password": "first-secret" },
-                { "username": "app_user_b", "password": "second-secret" }
-            ],
-            "activeIndex": 1,
-            "rotationId": ROTATION_ID,
-            "type": "postgres-credentials"
-        }));
-        assert!(validate_generated_credentials(valid, &target()).is_ok());
-
-        let zero_index = raw_generated_credentials(json!({
-            "generatedCredentials": [
-                { "username": "app_user_a", "password": "first-secret" }
-            ],
-            "activeIndex": 0,
-            "rotationId": ROTATION_ID,
-            "type": "postgres-credentials"
-        }));
-        let zero_index = validate_generated_credentials(zero_index, &target()).unwrap();
-        assert_eq!(zero_index.active_index, 0);
-
-        for (field, response) in generated_credential_drift_cases() {
-            assert!(
-                validate_generated_credentials(raw_generated_credentials(response), &target())
-                    .is_err(),
-                "{field}"
-            );
-        }
+        let client = InfisicalClient::new(settings(&server)).unwrap();
+        client
+            .move_sql_secret_rotation(
+                target(),
+                EnvironmentSlug::new("prod").unwrap(),
+                SecretPath::new("/moved").unwrap(),
+                true,
+            )
+            .await
+            .unwrap();
+        let mut other = target();
+        other.project_id = ProjectId::new(CONNECTION_ID).unwrap();
+        let refused = client.rotate_sql_secret_rotation(other).await;
+        assert!(matches!(refused, Err(ResourceError::Precondition(_))));
     }
 
     fn creation() -> SqlSecretRotationCreation {
@@ -1842,89 +1455,6 @@ mod tests {
         .unwrap()
     }
 
-    fn complete_change() -> SqlSecretRotationChange {
-        SqlSecretRotationChange::new(
-            SqlSecretRotationProvider::Postgres,
-            Some(SqlSecretRotationName::new("database-password").unwrap()),
-            AutomationDescriptionChange::Set("Database credential rotation".to_owned()),
-            Some(true),
-            Some(30),
-            Some(RotationTimeOfDay {
-                hours: 3,
-                minutes: 15,
-            }),
-            Some(
-                SqlSecretRotationParameters::new(
-                    SqlSecretRotationProvider::Postgres,
-                    "app_user_a",
-                    "app_user_b",
-                    Some("ALTER USER {{username}} PASSWORD '{{password}}'".to_owned()),
-                    None,
-                )
-                .unwrap(),
-            ),
-            Some(
-                SqlSecretRotationSecretsMapping::new(
-                    SecretName::new("DB_USER").unwrap(),
-                    SecretName::new("DB_PASSWORD").unwrap(),
-                )
-                .unwrap(),
-            ),
-        )
-        .unwrap()
-    }
-
-    fn response_parts(
-        fixture: &Value,
-        environments: &[crate::Environment],
-    ) -> Result<(crate::SecretRotation, Value, Value), ResourceError> {
-        validate_rotation_response(
-            serde_json::from_value::<SqlSecretRotationResponse>(json!({
-                "secretRotation": fixture
-            }))
-            .unwrap(),
-            &target(),
-            environments,
-        )
-    }
-
-    fn raw_generated_credentials(value: Value) -> RawGeneratedCredentials {
-        serde_json::from_value(value).unwrap()
-    }
-
-    fn project_environments() -> Vec<crate::Environment> {
-        vec![
-            serde_json::from_value(json!({
-                "id": ENVIRONMENT_ID,
-                "name": "Production",
-                "slug": "prod"
-            }))
-            .unwrap(),
-        ]
-    }
-
-    async fn mount_project(server: &MockServer, expected: u64) {
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{PROJECT_ID}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": PROJECT_ID,
-                    "name": "Platform",
-                    "slug": "platform",
-                    "type": "secret-manager",
-                    "orgId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    "environments": [{
-                        "id": ENVIRONMENT_ID,
-                        "name": "Production",
-                        "slug": "prod"
-                    }]
-                }
-            })))
-            .expect(expected)
-            .mount(server)
-            .await;
-    }
-
     async fn mount_exact_rotation(server: &MockServer, expected: u64) {
         Mock::given(method("GET"))
             .and(path(format!(
@@ -1969,133 +1499,5 @@ mod tests {
             "secretsMapping": { "username": "DB_USER", "password": "DB_PASSWORD" },
             "lastRotationMessage": null
         })
-    }
-
-    fn name_read_drift_cases() -> Vec<(&'static str, Value)> {
-        let mut cases = Vec::new();
-        let mut provider = rotation_fixture();
-        provider["type"] = json!("mysql-credentials");
-        provider["connection"]["app"] = json!("mysql");
-        cases.push(("provider", provider));
-        let mut name = rotation_fixture();
-        name["name"] = json!("other-rotation");
-        cases.push(("name", name));
-        let mut environment = rotation_fixture();
-        environment["environment"]["slug"] = json!("other");
-        cases.push(("environment", environment));
-        let mut path = rotation_fixture();
-        path["folder"]["path"] = json!("/other");
-        cases.push(("path", path));
-        cases
-    }
-
-    fn create_drift_cases() -> Vec<(&'static str, Value)> {
-        let mut cases = Vec::new();
-        for (field, value) in [
-            ("name", json!("other-rotation")),
-            ("description", json!("Other description")),
-            ("isAutoRotationEnabled", json!(false)),
-            ("rotationInterval", json!(31)),
-        ] {
-            let mut fixture = rotation_fixture();
-            fixture[field] = value;
-            cases.push((field, fixture));
-        }
-        let mut connection = rotation_fixture();
-        connection["connectionId"] = json!("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
-        connection["connection"]["id"] = json!("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
-        cases.push(("connection", connection));
-        let mut environment = rotation_fixture();
-        environment["environment"]["slug"] = json!("other");
-        cases.push(("environment", environment));
-        let mut path = rotation_fixture();
-        path["folder"]["path"] = json!("/other");
-        cases.push(("path", path));
-        let mut time = rotation_fixture();
-        time["rotateAtUtc"]["minutes"] = json!(16);
-        cases.push(("rotateAtUtc", time));
-        let mut parameters = rotation_fixture();
-        parameters["parameters"]["username1"] = json!("other_user");
-        cases.push(("parameters", parameters));
-        let mut mapping = rotation_fixture();
-        mapping["secretsMapping"]["password"] = json!("OTHER_PASSWORD");
-        cases.push(("secretsMapping", mapping));
-        cases
-    }
-
-    fn move_response_cases() -> Vec<(&'static str, Value, bool)> {
-        let mut valid = rotation_fixture();
-        valid["folder"]["path"] = json!("/moved");
-        let mut wrong_environment = valid.clone();
-        wrong_environment["environment"]["slug"] = json!("other");
-        let mut wrong_path = valid.clone();
-        wrong_path["folder"]["path"] = json!("/other");
-        vec![
-            ("valid", valid, true),
-            ("environment", wrong_environment, false),
-            ("path", wrong_path, false),
-        ]
-    }
-
-    fn exact_target_drift_cases() -> Vec<(&'static str, Value)> {
-        let mut id = rotation_fixture();
-        id["id"] = json!("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
-        let mut provider = rotation_fixture();
-        provider["type"] = json!("mysql-credentials");
-        provider["connection"]["app"] = json!("mysql");
-        vec![("rotationId", id), ("provider", provider)]
-    }
-
-    fn update_drift_cases() -> Vec<(&'static str, Value)> {
-        let mut cases = create_drift_cases();
-        cases.retain(|(field, _)| {
-            *field != "connection" && *field != "environment" && *field != "path"
-        });
-        cases
-    }
-
-    fn generated_credential_drift_cases() -> Vec<(&'static str, Value)> {
-        let base = json!({
-            "generatedCredentials": [
-                { "username": "app_user_a", "password": "first-secret" },
-                { "username": "app_user_b", "password": "second-secret" }
-            ],
-            "activeIndex": 1,
-            "rotationId": ROTATION_ID,
-            "type": "postgres-credentials"
-        });
-        let mut cases = Vec::new();
-        let mut id = base.clone();
-        id["rotationId"] = json!("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
-        cases.push(("rotationId", id));
-        let mut provider = base.clone();
-        provider["type"] = json!("mysql-credentials");
-        cases.push(("provider", provider));
-        let mut active_index = base.clone();
-        active_index["activeIndex"] = json!(2);
-        cases.push(("activeIndex", active_index));
-        let mut empty = base.clone();
-        empty["generatedCredentials"] = json!([]);
-        empty["activeIndex"] = json!(0);
-        cases.push(("empty", empty));
-        let mut too_many = base.clone();
-        too_many["generatedCredentials"] = json!([
-            { "username": "app_user_a", "password": "first-secret" },
-            { "username": "app_user_b", "password": "second-secret" },
-            { "username": "app_user_c", "password": "third-secret" }
-        ]);
-        cases.push(("tooMany", too_many));
-        let mut missing_active = base.clone();
-        missing_active["generatedCredentials"] = json!([
-            { "username": "app_user_a", "password": "first-secret" }
-        ]);
-        cases.push(("missingActive", missing_active));
-        let mut username = base.clone();
-        username["generatedCredentials"][0]["username"] = json!("");
-        cases.push(("username", username));
-        let mut password = base;
-        password["generatedCredentials"][0]["password"] = json!("");
-        cases.push(("password", password));
-        cases
     }
 }

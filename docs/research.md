@@ -49,47 +49,40 @@ capability states by executing the same serialized registry returned by the
 `server_capabilities` MCP tool.
 
 The pinned generic `GET /api/v1/app-connections`, `GET /api/v1/secret-syncs`,
-and `GET /api/v2/secret-rotations` routes accept Universal Auth identity access
-tokens and each records an audit event. Their responses join provider-specific
-records with connection, project, environment, and folder metadata while
-retaining provider configuration, credential hashes, sync options, secret
-mappings, generated-credential state, and encrypted or decrypted status-message
-surfaces. The inventory foundation therefore uses the non-replaying
-observable-read path, validates the closed provider unions and ownership joins,
-and emits only common value-free metadata. Because the generic records do not
-echo the environment's owning project, sync and rotation inventory follows the
-audited list with one ordinary exact-project read and accepts joined
-environment metadata only when it exactly matches that project's embedded
-environment catalog. The first provider-specific implementation follows the
-pinned [GitHub connection
+and `GET /api/v2/secret-rotations` routes accept Universal Auth identity
+access tokens and each records an audit event. Their responses join
+provider-specific records with connection, project, environment, and folder
+metadata while retaining provider configuration, credential hashes, sync
+options, secret mappings, generated-credential state, and encrypted or
+decrypted status-message surfaces. The inventory tools use the non-replaying
+observable-read path and return Infisical's records unchanged. The first
+provider-specific implementation follows the pinned [GitHub connection
 router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/app-connection-routers/github-connection-router.ts)
 and [GitHub secret-sync
 router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/secret-sync-routers/github-sync-router.ts).
 The connection routes accept GitHub App, OAuth, and personal-access-token
 credentials plus GitHub Cloud, optional Enterprise Cloud host, or Enterprise
-Server routing. Their safe response surface exposes only instance type and
-host; repository, organization, and environment discovery routes require a user
-JWT and are not exposed. The sync routes support organization, repository, and
-repository-environment destinations, complete options replacement, manual sync,
-manual removal, and a delete-time `removeSecrets` query flag. The provider
-fixes initial behavior to destination overwrite and declares import
+Server routing. Their response leaves out the stored credential; repository,
+organization, and environment discovery routes require a user JWT and are not
+exposed. The sync routes support organization, repository, and
+repository-environment destinations, complete options replacement, manual
+sync, manual removal, and a delete-time `removeSecrets` query flag. The
+provider fixes initial behavior to destination overwrite and declares import
 unsupported. The MCP contract makes each destructive or externally mutating
-choice explicit, validates scope before the mutation,
-and returns no provider job or status payload. The pinned connection endpoint
-also supports Machine Identity-authenticated credential rotation. Its typed
-lifecycle sends the bodyless mutation exactly once, and returns only value-free
-connection metadata.
+choice explicit, and checks the project before the mutation. The pinned
+connection endpoint also supports Machine Identity-authenticated credential
+rotation. Its typed lifecycle sends the bodyless mutation exactly once.
 
-The same pinned source defines one reusable v2 lifecycle for PostgreSQL, MySQL,
-Microsoft SQL Server, and Oracle Database credential rotations. Each provider
-supports exact ID and scoped-name reads, create, update, delete, generated
-credential reveal, move, manual rotate, and active-credential check. Creation
-immediately creates an external database principal and mapped Infisical
-secrets; mapping updates rename secrets; move can overwrite destination
-secrets; delete can independently remove mapped secrets and revoke generated
-principals. The MCP tools therefore validate the closed SQL parameter and
-mapping schemas. Other provider-specific rotation contracts, including AWS IAM,
-remain unavailable rather than accepting arbitrary parameter maps.
+The same pinned source defines one reusable v2 lifecycle for PostgreSQL,
+MySQL, Microsoft SQL Server, and Oracle Database credential rotations. Each
+provider supports exact ID and scoped-name reads, create, update, delete,
+generated credential reveal, move, manual rotate, and active-credential check.
+Creation immediately creates an external database principal and mapped
+Infisical secrets; mapping updates rename secrets; move can overwrite
+destination secrets; delete can independently remove mapped secrets and revoke
+generated principals. The MCP tools accept the closed SQL parameter and
+mapping schemas. Other provider-specific rotation contracts, including AWS
+IAM, remain unavailable rather than accepting arbitrary parameter maps.
 
 The pinned [KMS
 router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/cmek-router.ts)

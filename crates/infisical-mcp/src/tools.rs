@@ -42,7 +42,7 @@ use crate::policy::{OperationProfile, PolicyFacts};
 use infisical_api::{
     AdditionalPrivilegeChange, AdditionalPrivilegeCreation, AdditionalPrivilegeId,
     AdditionalPrivilegeLifetime, AdditionalPrivilegeSlug, AdditionalPrivilegeStartTime,
-    AppConnection, AppConnectionRoute, AuditLogActorType, AuditLogEventType, AuditLogListRequest,
+    AppConnectionRoute, AuditLogActorType, AuditLogEventType, AuditLogListRequest,
     AuditLogTimestamp, AuditLogUserAgentType, AutomationDescriptionChange, Certificate,
     CertificateAuthorityCertificate, CertificateAuthorityCertificateGeneration,
     CertificateAuthorityCertificateImport, CertificateAuthorityCertificateRenewal,
@@ -96,42 +96,40 @@ use infisical_api::{
     ExternalCertificateAuthority, ExternalCertificateAuthorityChange,
     ExternalCertificateAuthorityProvider, ExternalCertificateAuthorityStatus, FolderBatchUpdate,
     FolderCreation, FolderDescription, FolderId, FolderName, FolderParent, FolderUpdate,
-    GitHubAppConnection, GitHubAppConnectionChange, GitHubAppConnectionCreation,
-    GitHubAppConnectionCredentials, GitHubInstance, GitHubSecretSync, GitHubSecretSyncChange,
-    GitHubSecretSyncCreation, GitHubSecretSyncDestination, GitHubSecretSyncOptions,
-    GitHubSyncVisibility, GroupChanges, GroupId, GroupMemberChange, GroupMemberTypeFilter,
-    GroupProjectFilter, IdentityChange, IdentityCreation, IdentityId, IdentityName,
-    InfisicalClient, InternalCertificateAuthority, InternalCertificateAuthorityChange,
-    InternalCertificateAuthorityCreation, InternalCertificateAuthorityType, KmsBulkImportEntry,
-    KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData, KmsDecryptedData, KmsKey,
-    KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId, KmsKeyListRequest, KmsKeyMaterial,
-    KmsKeyName, KmsKeyUsage, KmsPrivateKey, KmsPublicKey, KmsSignature, KmsSigningAlgorithm,
-    KmsSigningAlgorithms, KmsVerification, KubernetesAuthChange, KubernetesAuthSettings,
-    KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
-    KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, NewProjectSlug, OrganizationId,
-    OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, ProjectChange, ProjectCreation,
-    ProjectDescription, ProjectId, ProjectKind, ProjectMembershipId, ProjectMembershipRoles,
-    ProjectName, ProjectRoleSlug, ProjectSlug, ProjectUserInvitation, RenewedCertificate,
-    RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug, RotationTimeOfDay,
-    SecretImportChange, SecretImportId, SecretImportPosition, SecretName, SecretPath,
-    SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation, SensitiveObject,
+    GitHubAppConnectionChange, GitHubAppConnectionCreation, GitHubAppConnectionCredentials,
+    GitHubInstance, GitHubSecretSyncChange, GitHubSecretSyncCreation, GitHubSecretSyncDestination,
+    GitHubSecretSyncOptions, GitHubSyncVisibility, GroupChanges, GroupId, GroupMemberChange,
+    GroupMemberTypeFilter, GroupProjectFilter, IdentityChange, IdentityCreation, IdentityId,
+    IdentityName, InfisicalClient, InternalCertificateAuthority,
+    InternalCertificateAuthorityChange, InternalCertificateAuthorityCreation,
+    InternalCertificateAuthorityType, KmsBulkImportEntry, KmsBulkImportResult, KmsBulkPrivateKey,
+    KmsCiphertext, KmsData, KmsDecryptedData, KmsKey, KmsKeyAlgorithm, KmsKeyChange,
+    KmsKeyCreation, KmsKeyId, KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage,
+    KmsPrivateKey, KmsPublicKey, KmsSignature, KmsSigningAlgorithm, KmsSigningAlgorithms,
+    KmsVerification, KubernetesAuthChange, KubernetesAuthSettings, KubernetesAuthTokenReviewMode,
+    KubernetesGateway, KubernetesReviewer, KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS,
+    NewProjectSlug, OrganizationId, OrganizationRole, Page, PageRequest, PointInTimeVersionLimit,
+    ProjectChange, ProjectCreation, ProjectDescription, ProjectId, ProjectKind,
+    ProjectMembershipId, ProjectMembershipRoles, ProjectName, ProjectRoleSlug, ProjectSlug,
+    ProjectUserInvitation, RenewedCertificate, RoleFields, RoleId, RoleMutation, RolePermission,
+    RoleSlug, RotationTimeOfDay, SecretImportChange, SecretImportId, SecretImportPosition,
+    SecretName, SecretPath, SecretScope, SecretValue, SecretValueMutation, SensitiveObject,
     SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
     SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
-    SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredential,
-    SqlGeneratedCredentialCleanup, SqlGeneratedCredentials, SqlMappedSecretCleanup,
-    SqlSecretRotationChange, SqlSecretRotationCreation, SqlSecretRotationName,
-    SqlSecretRotationNameTarget, SqlSecretRotationParameters, SqlSecretRotationProvider,
-    SqlSecretRotationSecretsMapping, SqlSecretRotationTarget, SshCaKeyMaterial, SshCaReplacement,
-    SshCaStatus, SshCertificateAuthorityCreation, SshCertificateAuthorityId,
-    SshCertificateIssueRequest, SshCertificateRequest, SshCertificateSignRequest,
-    SshCertificateTemplateCreation, SshCertificateTemplateId, SshCertificateTemplateReplacement,
-    SshCertificateTemplateStatus, SshCertificateType, SshDuration, SshHostCreation,
-    SshHostDuration, SshHostGroupId, SshHostGroupMembershipFilter, SshHostGroupPolicy, SshHostId,
-    SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId, SshPublicKey,
-    TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId, TagSelector, TagSlug, TagUpdate,
-    TokenAuthChange, TokenAuthSettings, TokenAuthTokenCreation, TokenAuthTokenId, TrustedIpRanges,
-    UniversalAuthChange, UniversalAuthClientSecretCreation, UniversalAuthClientSecretId,
-    UniversalAuthLockoutPolicy, UniversalAuthSettings,
+    SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredentialCleanup,
+    SqlMappedSecretCleanup, SqlSecretRotationChange, SqlSecretRotationCreation,
+    SqlSecretRotationName, SqlSecretRotationNameTarget, SqlSecretRotationParameters,
+    SqlSecretRotationProvider, SqlSecretRotationSecretsMapping, SqlSecretRotationTarget,
+    SshCaKeyMaterial, SshCaReplacement, SshCaStatus, SshCertificateAuthorityCreation,
+    SshCertificateAuthorityId, SshCertificateIssueRequest, SshCertificateRequest,
+    SshCertificateSignRequest, SshCertificateTemplateCreation, SshCertificateTemplateId,
+    SshCertificateTemplateReplacement, SshCertificateTemplateStatus, SshCertificateType,
+    SshDuration, SshHostCreation, SshHostDuration, SshHostGroupId, SshHostGroupMembershipFilter,
+    SshHostGroupPolicy, SshHostId, SshHostReplacement, SshKeyAlgorithm, SshLoginMapping,
+    SshProjectId, SshPublicKey, TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId,
+    TagSelector, TagSlug, TagUpdate, TokenAuthChange, TokenAuthSettings, TokenAuthTokenCreation,
+    TokenAuthTokenId, TrustedIpRanges, UniversalAuthChange, UniversalAuthClientSecretCreation,
+    UniversalAuthClientSecretId, UniversalAuthLockoutPolicy, UniversalAuthSettings,
 };
 use rmcp::{
     ErrorData as McpError,
@@ -520,13 +518,10 @@ struct Capability {
 #[serde(rename_all = "camelCase")]
 enum TypeName {
     ExecutionError,
-    AppConnection,
     #[serde(rename = "githubAppConnectionInput")]
     GitHubAppConnectionInput,
-    SecretSync,
     #[serde(rename = "githubSecretSyncConfig")]
     GitHubSecretSyncConfig,
-    SecretRotation,
     #[serde(rename = "sqlSecretRotationConfig")]
     SqlSecretRotationConfig,
     KmsKey,
@@ -1578,57 +1573,6 @@ struct SqlGeneratedCredentialsGetInput {
     /// reference when this server's transfer plane is enabled and inlineValue otherwise.
     #[serde(default)]
     delivery: Option<SecretDeliveryMode>,
-}
-
-/// Reveal result for one SQL rotation, shaped by delivery mode.
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SqlGeneratedCredentialsOutput {
-    /// Exact rotation identifier validated against the request.
-    rotation_id: String,
-    /// Exact provider validated against the request.
-    provider: SqlSecretRotationProvider,
-    /// Active zero-based credential slot.
-    active_index: u8,
-    /// One or two generated credential slots, present only for inline delivery. The
-    /// passwords are sensitive.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    credentials: Option<Vec<SqlGeneratedCredential>>,
-    /// Out-of-context reference to every credential pair, present only for reference
-    /// delivery. The envelope's data carries a credentials array of username and
-    /// password fields.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    secret_file: Option<SecretFileReference>,
-}
-
-impl SqlGeneratedCredentialsOutput {
-    fn deliver(
-        value: SqlGeneratedCredentials,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file =
-            disposition.stage(SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL, || {
-                serde_json::json!({
-                    "credentials": value
-                        .credentials
-                        .iter()
-                        .map(|credential| {
-                            serde_json::json!({
-                                "username": credential.username,
-                                "password": credential.password.expose_secret(),
-                            })
-                        })
-                        .collect::<Vec<_>>(),
-                })
-            })?;
-        Ok(Self {
-            rotation_id: value.rotation_id,
-            provider: value.provider,
-            active_index: value.active_index,
-            credentials: secret_file.is_none().then_some(value.credentials),
-            secret_file,
-        })
-    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -9626,109 +9570,109 @@ fn audit_log_tools() -> [OperationDefinition; 1] {
 
 fn app_automation_tools() -> [OperationDefinition; 14] {
     [
-        observable_read_tool::<AppConnectionsListInput, Page<AppConnection>>(
+        observable_read_tool::<AppConnectionsListInput, Page<InfisicalReply>>(
             APP_CONNECTIONS_LIST_TOOL,
-            "List one locally bounded page of value-free app connections; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+            "List one locally bounded page of app connections; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        observable_read_tool::<GitHubAppConnectionTargetInput, GitHubAppConnection>(
+        observable_read_tool::<GitHubAppConnectionTargetInput, InfisicalReply>(
             GITHUB_APP_CONNECTION_GET_TOOL,
-            "Get one exact value-free GitHub app connection; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+            "Get one exact GitHub app connection; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        mutation_tool::<GitHubAppConnectionCreateInput, GitHubAppConnection>(
+        mutation_tool::<GitHubAppConnectionCreateInput, InfisicalReply>(
             GITHUB_APP_CONNECTION_CREATE_TOOL,
-            "Create one typed GitHub app connection; authorization codes and tokens are sent only to Infisical and never returned.",
+            "Create one typed GitHub app connection; authorization codes and tokens are sent only to Infisical.",
             false,
         ),
-        mutation_tool::<GitHubAppConnectionUpdateInput, GitHubAppConnection>(
+        mutation_tool::<GitHubAppConnectionUpdateInput, InfisicalReply>(
             GITHUB_APP_CONNECTION_UPDATE_TOOL,
             "Update one exact GitHub app connection; credential replacement requires the stored immutable method, and the mutation is sent once.",
             true,
         ),
-        mutation_tool::<GitHubAppConnectionCredentialRotationInput, GitHubAppConnection>(
+        mutation_tool::<GitHubAppConnectionCredentialRotationInput, InfisicalReply>(
             GITHUB_APP_CONNECTION_ROTATE_CREDENTIALS_TOOL,
-            "Rotate the stored credential of one exact GitHub app connection; the bodyless action is sent once and returns value-free metadata.",
+            "Rotate the stored credential of one exact GitHub app connection; the bodyless action is sent once.",
             true,
         ),
-        mutation_tool::<GitHubAppConnectionDeleteInput, GitHubAppConnection>(
+        mutation_tool::<GitHubAppConnectionDeleteInput, InfisicalReply>(
             GITHUB_APP_CONNECTION_DELETE_TOOL,
             "Permanently delete one exact GitHub app connection.",
             true,
         ),
-        observable_read_tool::<ProjectPageInput, Page<SecretSync>>(
+        observable_read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             SECRET_SYNCS_LIST_TOOL,
-            "List one locally bounded project page of value-free secret-sync inventory; provider destination configuration and status messages never cross the MCP boundary.",
+            "List one locally bounded project page of secret syncs, including destination configuration and status messages.",
         ),
-        observable_read_tool::<GitHubSecretSyncTargetInput, GitHubSecretSync>(
+        observable_read_tool::<GitHubSecretSyncTargetInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_GET_TOOL,
-            "Get one exact typed GitHub secret sync after validating its project and joined environment; the audited provider GET is sent once.",
+            "Get one exact typed GitHub secret sync after checking its project; the audited provider GET is sent once.",
         ),
-        mutation_tool::<GitHubSecretSyncCreateInput, GitHubSecretSync>(
+        mutation_tool::<GitHubSecretSyncCreateInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_CREATE_TOOL,
             "Create one typed GitHub secret sync. Its initial run overwrites destination keys.",
             true,
         ),
-        mutation_tool::<GitHubSecretSyncUpdateInput, GitHubSecretSync>(
+        mutation_tool::<GitHubSecretSyncUpdateInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_UPDATE_TOOL,
             "Update one exact GitHub secret sync after an audited project-scope preflight.",
             true,
         ),
-        mutation_tool::<GitHubSecretSyncDeleteInput, GitHubSecretSync>(
+        mutation_tool::<GitHubSecretSyncDeleteInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_DELETE_TOOL,
             "Delete one exact GitHub secret sync, optionally removing its destination secrets.",
             true,
         ),
-        mutation_tool::<GitHubSecretSyncActionInput, GitHubSecretSync>(
+        mutation_tool::<GitHubSecretSyncActionInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_RUN_TOOL,
             "Manually overwrite one GitHub sync destination from Infisical after an audited scope preflight.",
             true,
         ),
-        mutation_tool::<GitHubSecretSyncActionInput, GitHubSecretSync>(
+        mutation_tool::<GitHubSecretSyncActionInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_REMOVE_SECRETS_TOOL,
             "Remove previously synchronized secrets from one exact GitHub destination after an audited scope preflight.",
             true,
         ),
-        observable_read_tool::<ProjectPageInput, Page<SecretRotation>>(
+        observable_read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             SECRET_ROTATIONS_LIST_TOOL,
-            "List one locally bounded project page of value-free secret-rotation inventory; provider parameters, mappings, generated credentials, and status messages never cross the MCP boundary.",
+            "List one locally bounded project page of secret rotations; generated credentials are available only through the generated-credentials reveal.",
         ),
     ]
 }
 
 fn sql_secret_rotation_tools() -> [OperationDefinition; 9] {
     [
-        observable_read_tool::<SqlSecretRotationTargetInput, SecretRotation>(
+        observable_read_tool::<SqlSecretRotationTargetInput, InfisicalReply>(
             SQL_SECRET_ROTATION_GET_TOOL,
-            "Get one exact value-free SQL credential rotation after validating its project, provider, connection, and joined environment; the audited provider GET is sent once.",
+            "Get one exact SQL credential rotation after checking its project; the audited provider GET is sent once.",
         ),
-        observable_read_tool::<SqlSecretRotationNameTargetInput, SecretRotation>(
+        observable_read_tool::<SqlSecretRotationNameTargetInput, InfisicalReply>(
             SQL_SECRET_ROTATION_GET_BY_NAME_TOOL,
-            "Get one exact value-free SQL credential rotation by canonical project scope and name; the audited provider GET is sent once.",
+            "Get one exact SQL credential rotation by canonical project scope and name; the audited provider GET is sent once.",
         ),
-        mutation_tool::<SqlSecretRotationCreateInput, SecretRotation>(
+        mutation_tool::<SqlSecretRotationCreateInput, InfisicalReply>(
             SQL_SECRET_ROTATION_CREATE_TOOL,
             "Create one provider-tagged SQL credential rotation after complete validation; database principals and mapped secrets are created immediately.",
             true,
         ),
-        mutation_tool::<SqlSecretRotationUpdateInput, SecretRotation>(
+        mutation_tool::<SqlSecretRotationUpdateInput, InfisicalReply>(
             SQL_SECRET_ROTATION_UPDATE_TOOL,
             "Update one exact SQL credential rotation after an audited scope preflight; this can rename mapped secrets or trigger an imminent scheduled rotation.",
             true,
         ),
-        mutation_tool::<SqlSecretRotationDeleteInput, SecretRotation>(
+        mutation_tool::<SqlSecretRotationDeleteInput, InfisicalReply>(
             SQL_SECRET_ROTATION_DELETE_TOOL,
             "Delete one exact SQL credential rotation with independent choices for mapped-secret deletion and generated-credential revocation.",
             true,
         ),
-        observable_read_tool::<SqlGeneratedCredentialsGetInput, SqlGeneratedCredentialsOutput>(
+        observable_read_tool::<SqlGeneratedCredentialsGetInput, RevealedReply>(
             SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
-            "Reveal one exact SQL rotation's one or two live credential slots after an audited ownership preflight.",
+            "Reveal one exact SQL rotation's one or two live credential pairs after an audited project check.",
         ),
-        mutation_tool::<SqlSecretRotationMoveInput, SecretRotation>(
+        mutation_tool::<SqlSecretRotationMoveInput, InfisicalReply>(
             SQL_SECRET_ROTATION_MOVE_TOOL,
             "Move one exact SQL rotation and its mapped secrets; destination secrets are overwritten only when overwriteDestination is true.",
             true,
         ),
-        mutation_tool::<SqlSecretRotationActionInput, SecretRotation>(
+        mutation_tool::<SqlSecretRotationActionInput, InfisicalReply>(
             SQL_SECRET_ROTATION_ROTATE_TOOL,
             "Rotate one exact SQL credential pair and mapped secrets after an audited scope preflight.",
             true,
@@ -11874,13 +11818,10 @@ fn dispatch_local(
                 TypeName::ExecutionError => {
                     schema_value::<crate::execution_error::ExecutionError>()
                 }
-                TypeName::AppConnection => schema_value::<AppConnection>(),
                 TypeName::GitHubAppConnectionInput => {
                     schema_value::<GitHubAppConnectionProviderInput>()
                 }
-                TypeName::SecretSync => schema_value::<SecretSync>(),
                 TypeName::GitHubSecretSyncConfig => schema_value::<GitHubSecretSyncConfigInput>(),
-                TypeName::SecretRotation => schema_value::<SecretRotation>(),
                 TypeName::SqlSecretRotationConfig => schema_value::<SqlSecretRotationConfigInput>(),
                 TypeName::KmsKey => schema_value::<KmsKey>(),
                 TypeName::DynamicSecretProviderInput => {
@@ -14027,7 +13968,14 @@ async fn dispatch_sql_secret_rotation_sensitive_workflow(
             let target = input.target.into_target()?;
             delivered_result(
                 client.get_sql_generated_credentials(&target).await,
-                |credentials| SqlGeneratedCredentialsOutput::deliver(credentials, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
+                        reply,
+                        disposition,
+                        &["generatedCredentials"],
+                    )
+                },
             )
         }
         SQL_SECRET_ROTATION_MOVE_TOOL => {
@@ -16920,10 +16868,7 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
 
-    use infisical_api::{
-        CertificateRequestMaterial, ClientSettings, SecretValue, SqlGeneratedCredential,
-        SqlGeneratedCredentials, SqlSecretRotationProvider,
-    };
+    use infisical_api::{CertificateRequestMaterial, ClientSettings, SecretValue};
     use serde::de::DeserializeOwned;
     use serde_json::{Value, json};
     use wiremock::{
@@ -16932,7 +16877,9 @@ mod tests {
     };
 
     use crate::files::SecretFilePlane;
-    use crate::tools::{SecretDisposition, SqlGeneratedCredentialsOutput};
+    use crate::tools::{
+        RevealedReply, SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL, SecretDisposition,
+    };
 
     use super::{
         AppConnectionsListInput, AuditLogsListInput, CERTIFICATES_BUNDLE_REVEAL_TOOL,
@@ -19404,36 +19351,10 @@ mod tests {
                     "updatedAt": "2026-07-20T12:00:00.000Z",
                     "isPlatformManagedCredentials": false,
                     "isAutoRotationEnabled": false,
-                    "credentialsHash": "handler-sensitive-canary"
+                    "credentialsHash": "provider detail"
                 }]
             })))
             .expect(1)
-            .mount(server)
-            .await;
-    }
-
-    async fn mount_app_automation_project_fixture(
-        server: &MockServer,
-        project_id: &str,
-        environment_id: &str,
-    ) {
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Platform",
-                    "slug": "platform",
-                    "type": "secret-manager",
-                    "orgId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    "environments": [{
-                        "id": environment_id,
-                        "name": "Production",
-                        "slug": "prod"
-                    }]
-                }
-            })))
-            .expect(2)
             .mount(server)
             .await;
     }
@@ -19470,7 +19391,7 @@ mod tests {
                     "lastRemovedAt": null,
                     "createdAt": "2026-07-20T12:00:00.000Z",
                     "updatedAt": "2026-07-20T12:01:00.000Z",
-                    "destinationConfig": { "token": "handler-sensitive-canary" }
+                    "destinationConfig": { "token": "provider detail" }
                 }]
             })))
             .expect(1)
@@ -19511,7 +19432,7 @@ mod tests {
                     "isLastRotationManual": true,
                     "createdAt": "2026-07-20T12:00:00.000Z",
                     "updatedAt": "2026-07-20T12:01:00.000Z",
-                    "parameters": { "password": "handler-sensitive-canary" }
+                    "parameters": { "password": "provider detail" }
                 }]
             })))
             .expect(1)
@@ -19536,7 +19457,7 @@ mod tests {
             "isAutoRotationEnabled": false,
             "gatewayId": null,
             "gatewayPoolId": null,
-            "credentialsHash": "handler-sensitive-canary"
+            "credentialsHash": "provider detail"
         })
     }
 
@@ -19577,46 +19498,18 @@ mod tests {
                 "keySchema": "{{environment}}/{{secretKey}}",
                 "disableSecretDeletion": false
             },
-            "lastSyncMessage": "handler-sensitive-canary"
+            "lastSyncMessage": "provider detail"
         })
     }
 
-    async fn mount_github_project_fixture(
-        server: &MockServer,
-        project_id: &str,
-        environment_id: &str,
-        expected: u64,
-    ) {
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Platform",
-                    "slug": "platform",
-                    "type": "secret-manager",
-                    "orgId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    "environments": [{
-                        "id": environment_id,
-                        "name": "Production",
-                        "slug": "prod"
-                    }]
-                }
-            })))
-            .expect(expected)
-            .mount(server)
-            .await;
-    }
-
     #[tokio::test]
-    async fn app_automation_inventory_handlers_dispatch_value_free_observable_reads() {
+    async fn app_automation_inventory_handlers_return_provider_details() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let project_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
         let connection_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
         let folder_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
         let environment_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-        mount_app_automation_project_fixture(&server, project_id, environment_id).await;
         mount_app_connection_inventory_fixture(&server, project_id, connection_id).await;
         mount_secret_sync_inventory_fixture(
             &server,
@@ -19653,7 +19546,7 @@ mod tests {
             .structured_content
             .unwrap();
             assert_eq!(result["items"][0]["id"], expected_id);
-            assert!(!result.to_string().contains("handler-sensitive-canary"));
+            assert!(result.to_string().contains("provider detail"), "{name}");
         }
     }
 
@@ -19676,7 +19569,6 @@ mod tests {
             folder_id,
             environment_id,
         );
-        mount_github_project_fixture(&server, project_id, environment_id, 6).await;
         Mock::given(method("GET"))
             .and(path(format!(
                 "/api/v1/app-connections/github/{connection_id}"
@@ -19834,7 +19726,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(app_get["connection"]["id"], connection_id);
+        assert_eq!(app_get["appConnection"]["id"], connection_id);
         let app_create = dispatch_tool(
             &client,
             None,
@@ -19859,7 +19751,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(app_create["method"], "pat");
+        assert_eq!(app_create["appConnection"]["method"], "pat");
         let app_update = dispatch_tool(
             &client,
             None,
@@ -19880,7 +19772,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(app_update["connection"]["gatewayId"], gateway_id);
+        assert_eq!(app_update["appConnection"]["gatewayId"], gateway_id);
         let app_rotate = dispatch_tool(
             &client,
             None,
@@ -19893,7 +19785,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(app_rotate["connection"]["id"], connection_id);
+        assert_eq!(app_rotate["appConnection"]["id"], connection_id);
         dispatch_tool(
             &client,
             None,
@@ -19911,7 +19803,7 @@ mod tests {
             .unwrap()
             .structured_content
             .unwrap();
-        assert_eq!(sync_get["sync"]["id"], sync_id);
+        assert_eq!(sync_get["secretSync"]["id"], sync_id);
         let sync_create = dispatch_tool(
             &client,
             None,
@@ -19938,7 +19830,10 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(sync_create["destination"]["scope"], "repository");
+        assert_eq!(
+            sync_create["secretSync"]["destinationConfig"]["scope"],
+            "repository"
+        );
         let sync_update = dispatch_tool(
             &client,
             None,
@@ -19955,7 +19850,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(sync_update["sync"]["isAutoSyncEnabled"], false);
+        assert_eq!(sync_update["secretSync"]["isAutoSyncEnabled"], false);
         for (name, action) in [
             ("secretSyncs.github.run", "run"),
             ("secretSyncs.github.removeSecrets", "remove"),
@@ -19969,7 +19864,7 @@ mod tests {
             .unwrap()
             .structured_content
             .unwrap();
-            assert_eq!(result["sync"]["id"], sync_id, "{action}");
+            assert_eq!(result["secretSync"]["id"], sync_id, "{action}");
         }
         dispatch_tool(
             &client,
@@ -26399,35 +26294,39 @@ mod tests {
         let plane = test_plane();
         let disposition = SecretDisposition::Reference(plane.reserve().expect("reserve a slot"));
 
-        let output = SqlGeneratedCredentialsOutput::deliver(
-            SqlGeneratedCredentials {
-                rotation_id: "rotation-1".into(),
-                provider: SqlSecretRotationProvider::Postgres,
-                active_index: 0,
-                credentials: vec![SqlGeneratedCredential {
-                    username: "app_user".into(),
-                    password: SecretValue::new("sql-envelope-canary"),
-                }],
-            },
+        let output = RevealedReply::deliver_fields(
+            SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
+            json!({
+                "rotationId": "rotation-1",
+                "activeIndex": 0,
+                "generatedCredentials": [
+                    { "username": "app_user", "password": "sql-envelope-canary" }
+                ]
+            }),
             disposition,
+            &["generatedCredentials"],
         )
         .unwrap();
 
         let serialized = serde_json::to_value(&output).unwrap();
         assert!(
             !serialized.to_string().contains("sql-envelope-canary"),
-            "the inline part must be value-free"
+            "the inline part must not hold the password"
         );
-        assert!(serialized.get("credentials").is_none());
+        assert!(serialized.get("generatedCredentials").is_none());
+        assert_eq!(serialized["rotationId"], "rotation-1");
 
         let envelope = download_envelope(&plane, serialized["secretFile"]["uri"].as_str().unwrap());
         assert_eq!(
             envelope["operation"],
             "secretRotations.sql.generatedCredentials.get"
         );
-        assert_eq!(envelope["data"]["credentials"][0]["username"], "app_user");
         assert_eq!(
-            envelope["data"]["credentials"][0]["password"],
+            envelope["data"]["generatedCredentials"][0]["username"],
+            "app_user"
+        );
+        assert_eq!(
+            envelope["data"]["generatedCredentials"][0]["password"],
             "sql-envelope-canary"
         );
     }
