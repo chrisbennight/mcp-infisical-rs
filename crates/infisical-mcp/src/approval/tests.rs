@@ -754,6 +754,11 @@ fn the_page_and_the_reply_show_every_submitted_argument() {
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .into()
     );
+    let again = store.sessions().pop().unwrap().1;
+    assert!(
+        Arc::ptr_eq(&session.target, &again.target),
+        "the arguments must be shared, not copied for every event"
+    );
     assert!(
         serde_json::to_string(&reply)
             .unwrap()

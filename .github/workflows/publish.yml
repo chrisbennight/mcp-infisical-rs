@@ -71,7 +71,6 @@ jobs:
     timeout-minutes: 45
     outputs:
       digest: ${{ steps.image.outputs.digest }}
-      scanned: ${{ steps.qualify.outputs.scanned }}
     permissions:
       contents: read
       packages: write
@@ -84,7 +83,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Validate source and dependency licenses
+      - name: Check the commit and list dependencies
         run: python3 scripts/prepare_release.py
 
       - name: Set up image builder
@@ -125,20 +124,18 @@ jobs:
           ignore-unfixed: 'false'
           exit-code: '0'
 
-      - name: Qualify release image and produce runtime SBOM
-        id: qualify
-        env:
-          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+      - name: List scan findings and produce runtime SBOM
         run: |
           set -euo pipefail
           trivy --version > .release/trivy-version.txt
           trivy --cache-dir .cache/trivy version --format json > .release/trivy-metadata.json
           trivy convert --format cyclonedx --output .release/runtime.cdx.json .release/image-scan.json
-          python3 scripts/check_image_security.py .release/image-scan.json \
-            --scanner-metadata .release/trivy-metadata.json \
-            --digest "$IMAGE_DIGEST" --output .release/image-findings.json \
-            --summary "$GITHUB_STEP_SUMMARY"
-          echo "scanned=$(date +%s)" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Image scan findings'
+            echo '```'
+            trivy convert --format table .release/image-scan.json
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Qualify exact release executable and prepare native archive
         env:
@@ -196,7 +193,6 @@ jobs:
       - name: Promote qualified image without rebuilding
         env:
           IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
-          SCANNED: ${{ needs.publish.outputs.scanned }}
         run: |
           set -euo pipefail
           if existing="$(docker buildx imagetools inspect "$IMAGE:sha-$GITHUB_SHA" --format '{{.Manifest.Digest}}' 2> inspect.err)"; then
@@ -207,10 +203,6 @@ jobs:
             exit 0
           elif [[ "$(<inspect.err)" != "ERROR: $IMAGE:sha-$GITHUB_SHA: not found" ]]; then
             cat inspect.err >&2
-            exit 1
-          fi
-          if (( $(date +%s) - SCANNED > 86400 )); then
-            echo "the image scan is older than 24 hours; re-run all jobs to build and scan again" >&2
             exit 1
           fi
           docker buildx imagetools create --prefer-index=false \

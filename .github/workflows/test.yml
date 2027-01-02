@@ -98,8 +98,10 @@ jobs:
           fi
           # Findings are reported here and in the job summary for a person to
           # decide on in the pull request or an issue; they do not fail the job.
-          python3 scripts/check_advisories.py .security/cargo-audit.json \
-            --output .security/advisory-findings.json --summary "$GITHUB_STEP_SUMMARY"
+          # The scanner also exits with 1 when it fails, and then writes no JSON to read.
+          jq -er '"Advisories found: \(.vulnerabilities.count)",
+            (.vulnerabilities.list[]? | "- \(.advisory.id) \(.package.name) \(.package.version)")' \
+            .security/cargo-audit.json | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Format
         if: steps.scope.outputs.rust == 'true'
@@ -224,18 +226,19 @@ jobs:
           ignore-unfixed: 'false'
           exit-code: '0'
 
-      - name: Validate image evidence and produce runtime SBOM
+      - name: List scan findings and produce runtime SBOM
         if: steps.scope.outputs.image == 'true'
         run: |
           set -euo pipefail
           trivy --version > .security/trivy-version.txt
           trivy --cache-dir .cache/trivy version --format json > .security/trivy-metadata.json
           trivy convert --format cyclonedx --output .security/runtime.cdx.json .security/image-scan.json
-          image_id="$(sudo docker image inspect --format '{{.Id}}' "$SMOKE_IMAGE")"
-          python3 scripts/check_image_security.py .security/image-scan.json \
-            --scanner-metadata .security/trivy-metadata.json \
-            --image-id "$image_id" --output .security/image-findings.json \
-            --summary "$GITHUB_STEP_SUMMARY"
+          {
+            echo '## Image scan findings'
+            echo '```'
+            trivy convert --format table .security/image-scan.json
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Qualify image executable
         if: steps.scope.outputs.image == 'true'

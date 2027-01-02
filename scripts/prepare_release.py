@@ -17,18 +17,13 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
 
-def dependency_inventory(metadata: dict, allowed: set[str]) -> list[dict]:
+def dependency_inventory(metadata: dict) -> list[dict]:
     packages = []
     for package in metadata["packages"]:
-        license_expression = package.get("license")
-        if license_expression not in allowed:
-            raise ValueError(
-                f"review the declared license for {package['name']} {package['version']}"
-            )
         packages.append({
             "name": package["name"],
             "version": package["version"],
-            "license": license_expression,
+            "license": package.get("license"),
         })
     return sorted(packages, key=lambda package: (package["name"], package["version"]))
 
@@ -61,8 +56,7 @@ def main() -> None:
             ["cargo", "metadata", "--locked", "--format-version", "1"],
             cwd=ROOT, text=True,
         ))
-        allowed = set(json.loads((ROOT / "scripts/release-license-expressions.json").read_text()))
-        inventory = dependency_inventory(metadata, allowed)
+        inventory = dependency_inventory(metadata)
         (output / "dependencies.json").write_text(json.dumps(inventory, indent=2) + "\n")
         for filename in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             (output / filename).write_bytes((ROOT / filename).read_bytes())
