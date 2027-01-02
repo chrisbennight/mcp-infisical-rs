@@ -576,7 +576,7 @@ mod tests {
                 (
                     CERTIFICATES_GET_TOOL,
                     "Get certificate metadata",
-                    "Get the record of one exact certificate after checking its Certificate Manager project.",
+                    "Get the record of one exact certificate after checking its Certificate Manager project; certificates.list also reports hasPrivateKey and enrollmentType.",
                 ),
                 (
                     CERTIFICATES_ISSUE_TOOL,
@@ -586,7 +586,7 @@ mod tests {
                 (
                     CERTIFICATES_RENEW_TOOL,
                     "Renew certificate",
-                    "Renew an API-enrolled managed-key certificate, returning the replacement with governed private-key delivery.",
+                    "Renew an API-enrolled managed-key certificate, returning the replacement with governed private-key delivery. An empty certificate means an external authority still has to issue it; follow certificateRequestId.",
                 ),
                 (
                     CERTIFICATES_REVOKE_TOOL,
@@ -796,7 +796,7 @@ mod tests {
                 (
                     CODE_SIGNER_MEMBERS_ADD_TOOL,
                     "Add code-signer member",
-                    "Add one direct signer member with a built-in role after an audited project check.",
+                    "Add one direct signer member with a built-in role after an audited project check. A user listed in skipped or unresolved was not added.",
                 ),
                 (
                     CODE_SIGNER_MEMBER_ROLE_UPDATE_TOOL,

@@ -49,6 +49,10 @@ pub(super) fn references(operation: &str, payload: &Value) -> Vec<Reconciliation
                 Value::Number(number) if number.is_u64() => number.to_string(),
                 _ => return None,
             };
+            // A renewal still waiting at an external authority names its order, not a certificate.
+            if matches!(kind, ResourceKind::Certificate) && payload["certificate"] == "" {
+                return None;
+            }
             if id.is_empty()
                 || !id
                     .bytes()
@@ -74,6 +78,12 @@ mod tests {
             json!([{"kind":"token","id":"token-1"}])
         );
         assert!(references("future.operation", &payload).is_empty());
+        let waiting =
+            json!({"certificate":"","certificateId":"order-1","certificateRequestId":"request-1"});
+        assert_eq!(
+            serde_json::to_value(references("certificates.renew", &waiting)).unwrap(),
+            json!([{"kind":"certificateRequest","id":"request-1"}])
+        );
         for id in [String::new(), "bad\nidentifier".to_owned()] {
             assert!(
                 references(

@@ -8707,7 +8707,7 @@ fn code_signer_tools() -> [OperationDefinition; 23] {
         ),
         mutation_tool::<CodeSignerMemberRoleMutationInput, InfisicalReply>(
             CODE_SIGNER_MEMBERS_ADD_TOOL,
-            "Add one direct signer member with a built-in role after an audited project check.",
+            "Add one direct signer member with a built-in role after an audited project check. A user listed in skipped or unresolved was not added.",
             false,
         ),
         mutation_tool::<CodeSignerMemberRoleMutationInput, InfisicalReply>(
@@ -8799,7 +8799,7 @@ fn certificate_tools() -> [OperationDefinition; 15] {
         ),
         observable_read_tool::<CertificateTargetInput, InfisicalReply>(
             CERTIFICATES_GET_TOOL,
-            "Get the record of one exact certificate after checking its Certificate Manager project.",
+            "Get the record of one exact certificate after checking its Certificate Manager project; certificates.list also reports hasPrivateKey and enrollmentType.",
         ),
         mutation_tool::<CertificateIssueInput, RevealedReply>(
             CERTIFICATES_ISSUE_TOOL,
@@ -8808,7 +8808,7 @@ fn certificate_tools() -> [OperationDefinition; 15] {
         ),
         mutation_tool::<CertificateRenewInput, RevealedReply>(
             CERTIFICATES_RENEW_TOOL,
-            "Renew an API-enrolled managed-key certificate, returning the replacement with governed private-key delivery.",
+            "Renew an API-enrolled managed-key certificate, returning the replacement with governed private-key delivery. An empty certificate means an external authority still has to issue it; follow certificateRequestId.",
             false,
         ),
         mutation_tool::<CertificateRevokeInput, InfisicalReply>(

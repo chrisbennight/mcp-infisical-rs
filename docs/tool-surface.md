@@ -443,11 +443,12 @@ pinned service requires; Infisical enforces plan entitlement for ML-DSA
 algorithms.
 
 Initial generation and import require the target to be `pending-certificate`,
-because Infisical would otherwise replace the installed certificate.
-Intermediate signing verifies the PKCS #10 proof-of-possession signature before
-contacting Infisical. Imported certificates must assert CA Basic Constraints
-and `keyCertSign`; import has no private-key field. Every mutation sends
-exactly one request.
+because Infisical would otherwise replace the installed certificate. A parent
+CA is accepted only for an intermediate CA, because Infisical would chain a
+root to it. Intermediate signing verifies the PKCS #10 proof-of-possession
+signature before contacting Infisical. Imported certificates must assert CA
+Basic Constraints and `keyCertSign`; import has no private-key field. Every
+mutation sends exactly one request.
 
 `certificateAuthorities.external.*` lists, gets, creates, updates, and deletes
 certificate authorities run by an external provider: ACME, Azure AD CS, AWS

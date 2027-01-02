@@ -1824,6 +1824,20 @@ impl InfisicalClient {
                     .unwrap_or_default(),
             )?;
         }
+        if let Some(CertificateProfileEnrollmentChange::Scep {
+            challenge_type: None,
+            challenge_password: Some(_),
+            ..
+        }) = &change.enrollment
+        {
+            // Infisical stores the password but never uses it with dynamic challenges.
+            require(
+                "certificateProfiles.update",
+                &reply,
+                "/certificateProfile/scepConfig/challengeType",
+                "static",
+            )?;
+        }
         Ok(self
             .execute_mutation::<UpdateProfile>(&update_request(profile_id, change))
             .await?)
@@ -2621,6 +2635,48 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("needs acme"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_scep_password_is_refused_while_challenges_are_dynamic() {
+        let server = MockServer::start().await;
+        mount_login(&server, "profile-scep-token").await;
+        let mut profile = profile_value("scep-profile", "api", None, true);
+        profile["enrollmentType"] = json!("scep");
+        profile["scepConfig"] = json!({ "challengeType": "dynamic" });
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "certificateProfile": profile })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+        let change = CertificateProfileChange::new(
+            None,
+            None,
+            Some(CertificateProfileEnrollmentChange::Scep {
+                challenge_type: None,
+                challenge_password: Some(crate::SecretValue::new("fixture-password")),
+                include_ca_cert_in_response: None,
+                allow_cert_based_renewal: None,
+                dynamic_challenge_expiry_minutes: None,
+                dynamic_challenge_max_pending: None,
+            }),
+            None,
+            None,
+        )
+        .unwrap();
+        let error = InfisicalClient::new(settings(&server))
+            .unwrap()
+            .update_certificate_profile(
+                &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
+                &CertificateProfileId::new(PROFILE_ID).unwrap(),
+                change,
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("needs static"), "{error}");
     }
 
     #[allow(clippy::too_many_lines)]

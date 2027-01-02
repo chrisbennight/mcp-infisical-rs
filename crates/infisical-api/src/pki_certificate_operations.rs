@@ -550,6 +550,15 @@ impl InfisicalClient {
             "/status",
             "pending-certificate",
         )?;
+        if generation.parent_ca_id.is_some() {
+            // Infisical would chain a root authority to the parent without an error.
+            require(
+                "certificateAuthorities.internal.certificate.generate",
+                &authority,
+                "/configuration/type",
+                "intermediate",
+            )?;
+        }
         Ok(self
             .execute_mutation::<GenerateCaCertificate>(&GenerateCertificateRequest {
                 ca_id: ca_id.clone(),
@@ -768,15 +777,6 @@ mod tests {
             .and(path(format!("/api/v1/cert-manager/ca/internal/{ca_id}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(ca_value(ca_id)))
             .expect(count)
-            .mount(server)
-            .await;
-    }
-
-    async fn mount_scope_response(server: &MockServer, response: serde_json::Value) {
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/cert-manager/ca/internal/{CA_ID}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(response))
-            .expect(1)
             .mount(server)
             .await;
     }
@@ -1072,7 +1072,12 @@ mod tests {
         root["configuration"]["type"] = json!("root");
         root["status"] = json!("pending-certificate");
         root["configuration"]["activeCaCertId"] = serde_json::Value::Null;
-        mount_scope_response(&server, root).await;
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v1/cert-manager/ca/internal/{CA_ID}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(root))
+            .expect(2)
+            .mount(&server)
+            .await;
         Mock::given(method("POST"))
             .and(path(format!(
                 "/api/v1/cert-manager/ca/internal/{CA_ID}/certificate"
@@ -1105,6 +1110,24 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(generated["certId"], CERTIFICATE_ID);
+
+        let chained = client
+            .generate_internal_ca_certificate(
+                &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
+                &ca_id,
+                CertificateAuthorityCertificateGeneration::new(
+                    &ca_id,
+                    "2036-01-01T00:00:00Z",
+                    "2037-01-01T00:00:00Z",
+                    1,
+                    Some(CertificateAuthorityId::new(PROJECT_ID).unwrap()),
+                )
+                .unwrap(),
+            )
+            .await;
+        assert!(
+            matches!(chained, Err(ResourceError::Precondition(text)) if text.contains("intermediate"))
+        );
     }
 
     #[tokio::test]
