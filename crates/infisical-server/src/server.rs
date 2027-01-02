@@ -4589,8 +4589,8 @@ mod tests {
                     assert!(output["items"][0]["joinedGroupAt"].is_string());
                 }
                 "projectGroupMemberships.get" => {
-                    assert_eq!(output["projectId"], "project-1");
-                    assert_eq!(output["groupId"], "group-1");
+                    assert_eq!(output["groupMembership"]["projectId"], "project-1");
+                    assert_eq!(output["groupMembership"]["groupId"], "group-1");
                 }
                 _ => {}
             }

@@ -388,10 +388,8 @@ family as unavailable rather than weakening the dedicated Universal Auth
 boundary.
 
 Project membership administration uses the pinned v1 project route families.
-Human-user reads are locally paginated and return sanitized profile metadata,
-membership IDs, and role assignments; machine-identity reads use the upstream
-bounded page. Existing temporary-role scheduling metadata remains visible on
-reads even though this server does not mutate it. User invitation accepts
+Human-user lists are locally paginated; machine-identity lists use the upstream
+bounded page. Results are Infisical's JSON reply unchanged. User invitation accepts
 unique lowercase emails or usernames. Create and update mutations send a
 complete, non-empty set of permanent built-in or custom role slugs, avoiding a
 read-await-write window. A complete replacement removes every omitted
@@ -400,13 +398,11 @@ destructive. Human removals address the opaque membership ID, while
 machine-identity operations address the identity ID; both validate the exact
 project before deletion. Temporary-role creation and scheduling are
 capability-marked unavailable; a complete replacement can remove an omitted
-temporary assignment. Every membership mutation is attempted once. Human
-profiles are PII but never contain password hashes, public keys, devices, MFA
-state, or credentials.
+temporary assignment. Every membership mutation is attempted once.
 
 Role discovery uses exact project or authenticated-organization scope and
 selects roles by validated stable slug. Results are Infisical's JSON reply
-unchanged; only exact reads carry permission rules. Infisical generates
+unchanged; lists do not carry permission rules. Infisical generates
 built-in project role IDs and timestamps per response, and its built-in
 organization IDs are dummy values, so only custom role IDs can be used for
 updates and deletion. Each change submits one request through the
@@ -414,11 +410,8 @@ existing executor and approval flow. Infisical enforces authority and plan limit
 
 Group discovery uses the authenticated organization for list and exact group
 reads, and validates explicit group and project IDs before project-assignment
-or project group-membership requests. Human group members expose sanitized PII;
-machine members expose only identity ID and display name. Project-assignment
-pages retain an explicit nullable join timestamp so assigned and unassigned
-projects cannot be confused. Returned project group memberships must echo their
-requested project and group scope. Group and project membership updates submit
+or project group-membership requests. Results are Infisical's JSON reply
+unchanged. Group and project membership updates submit
 only the requested fields or the complete role assignment. The organization
 membership routes accept identity tokens for reads and require a user JWT for
 writes.

@@ -917,12 +917,6 @@ pub enum ResourceError {
     DuplicateFolderId,
     #[error("{0}")]
     InvalidGroupInput(&'static str),
-    #[error("Infisical group membership omitted or mismatched its owning scope")]
-    InvalidGroupMembershipScope,
-    #[error("Infisical group response mismatched the requested identifier or member type")]
-    InvalidGroupResponse,
-    #[error("Infisical group project response mismatched the requested assignment filter")]
-    InvalidGroupProjectAssignment,
     #[error("Infisical additional privilege response mismatched its requested scope")]
     InvalidAdditionalPrivilegeScope,
     #[error("Infisical additional privilege response contained an incoherent lifetime")]

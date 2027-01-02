@@ -100,11 +100,7 @@ pub use dynamic_secrets::{
     DynamicSecretProvider, DynamicSecretScope, DynamicSecretStatus, DynamicSecretTtlSeconds,
 };
 pub use folders::{FolderBatchUpdate, FolderCreation, FolderParent, FolderUpdate};
-pub use groups::{
-    Group, GroupChanges, GroupIdentity, GroupIdentityReceipt, GroupMember, GroupMemberChange,
-    GroupMemberTypeFilter, GroupProject, GroupProjectFilter, GroupReference, GroupUser,
-    OrganizationGroupMembership, ProjectGroupMembership, ProjectGroupRemoval,
-};
+pub use groups::{GroupChanges, GroupMemberChange, GroupMemberTypeFilter, GroupProjectFilter};
 pub use identities::{IdentityChange, IdentityCreation, OrganizationRole};
 pub use identity_kubernetes_auth::{
     KubernetesAuthChange, KubernetesAuthConfig, KubernetesAuthInputError, KubernetesAuthSettings,
@@ -203,10 +199,7 @@ pub use project_admin::{
     EnvironmentChange, EnvironmentCreation, ProjectChange, ProjectCreation, ProjectKind,
 };
 pub use project_memberships::{
-    ProjectIdentityMembership, ProjectMemberIdentity, ProjectMemberUser,
-    ProjectMembershipInputError, ProjectMembershipMutationReceipt,
-    ProjectMembershipMutationReceiptBatch, ProjectMembershipRole, ProjectMembershipRoleSet,
-    ProjectMembershipRoles, ProjectRoleSlug, ProjectUserInvitation, ProjectUserMembership,
+    ProjectMembershipInputError, ProjectMembershipRoles, ProjectRoleSlug, ProjectUserInvitation,
 };
 pub(crate) use projects::{Environment, Project};
 pub use resources::{

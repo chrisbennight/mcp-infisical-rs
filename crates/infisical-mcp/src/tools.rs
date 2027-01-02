@@ -100,9 +100,8 @@ use infisical_api::{
     GitHubAppConnection, GitHubAppConnectionChange, GitHubAppConnectionCreation,
     GitHubAppConnectionCredentials, GitHubInstance, GitHubSecretSync, GitHubSecretSyncChange,
     GitHubSecretSyncCreation, GitHubSecretSyncDestination, GitHubSecretSyncOptions,
-    GitHubSyncVisibility, Group, GroupChanges, GroupId, GroupIdentityReceipt, GroupMember,
-    GroupMemberChange, GroupMemberTypeFilter, GroupProject, GroupProjectFilter, GroupReference,
-    GroupUser, IdentityChange, IdentityCreation, IdentityId, IdentityName,
+    GitHubSyncVisibility, GroupChanges, GroupId, GroupMemberChange, GroupMemberTypeFilter,
+    GroupProjectFilter, IdentityChange, IdentityCreation, IdentityId, IdentityName,
     IdentityProjectAdditionalPrivilege, IdentityProjectAdditionalPrivilegeSummary, InfisicalClient,
     InternalCertificateAuthority, InternalCertificateAuthorityChange,
     InternalCertificateAuthorityCreation, InternalCertificateAuthorityType, IssuedSshCertificate,
@@ -112,37 +111,33 @@ use infisical_api::{
     KmsSignature, KmsSigningAlgorithm, KmsSigningAlgorithms, KmsVerification, KubernetesAuthChange,
     KubernetesAuthConfig, KubernetesAuthSettings, KubernetesAuthTokenReviewMode, KubernetesGateway,
     KubernetesReviewer, KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, NewProjectSlug,
-    OrganizationGroupMembership, OrganizationId, OrganizationRole, Page, PageRequest,
-    PointInTimeVersionLimit, ProjectChange, ProjectCreation, ProjectDescription,
-    ProjectGroupMembership, ProjectGroupRemoval, ProjectId, ProjectIdentityMembership, ProjectKind,
-    ProjectMemberIdentity, ProjectMemberUser, ProjectMembershipId,
-    ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch, ProjectMembershipRole,
-    ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectName, ProjectRoleSlug, ProjectSlug,
-    ProjectUserInvitation, ProjectUserMembership, RenewedCertificate, RoleFields, RoleId,
-    RoleMutation, RolePermission, RoleSlug, RotationTimeOfDay, SecretImportChange, SecretImportId,
-    SecretImportPosition, SecretName, SecretPath, SecretRotation, SecretScope, SecretSync,
-    SecretValue, SecretValueMutation, SensitiveObject, SqlDynamicSecretClient,
-    SqlDynamicSecretConnection, SqlDynamicSecretCreation, SqlDynamicSecretInputs,
-    SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute, SqlDynamicSecretStatements,
-    SqlDynamicSecretTls, SqlGeneratedCredential, SqlGeneratedCredentialCleanup,
-    SqlGeneratedCredentials, SqlMappedSecretCleanup, SqlSecretRotationChange,
-    SqlSecretRotationCreation, SqlSecretRotationName, SqlSecretRotationNameTarget,
-    SqlSecretRotationParameters, SqlSecretRotationProvider, SqlSecretRotationSecretsMapping,
-    SqlSecretRotationTarget, SshCaKeyMaterial, SshCaReplacement, SshCaStatus,
-    SshCertificateAuthority, SshCertificateAuthorityCreation, SshCertificateAuthorityId,
-    SshCertificateAuthoritySummary, SshCertificateIssueRequest, SshCertificateRequest,
-    SshCertificateSignRequest, SshCertificateTemplate, SshCertificateTemplateCreation,
-    SshCertificateTemplateId, SshCertificateTemplateReplacement, SshCertificateTemplateStatus,
-    SshCertificateType, SshDuration, SshHost, SshHostCreation, SshHostDuration, SshHostGroup,
-    SshHostGroupId, SshHostGroupMembers, SshHostGroupMembershipFilter,
-    SshHostGroupMembershipReceipt, SshHostGroupPolicy, SshHostId, SshHostLinkedCaPublicKey,
-    SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId, SshPublicKey,
-    TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId, TagSelector, TagSlug, TagUpdate,
-    TokenAuthChange, TokenAuthConfig, TokenAuthSettings, TokenAuthToken, TokenAuthTokenCreation,
-    TokenAuthTokenId, TokenAuthTokenRevocation, TrustedIpRanges, UniversalAuthChange,
-    UniversalAuthClientSecret, UniversalAuthClientSecretCreation, UniversalAuthClientSecretId,
-    UniversalAuthConfig, UniversalAuthLockoutClear, UniversalAuthLockoutPolicy,
-    UniversalAuthSettings,
+    OrganizationId, OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, ProjectChange,
+    ProjectCreation, ProjectDescription, ProjectId, ProjectKind, ProjectMembershipId,
+    ProjectMembershipRoles, ProjectName, ProjectRoleSlug, ProjectSlug, ProjectUserInvitation,
+    RenewedCertificate, RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug,
+    RotationTimeOfDay, SecretImportChange, SecretImportId, SecretImportPosition, SecretName,
+    SecretPath, SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation,
+    SensitiveObject, SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
+    SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
+    SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredential,
+    SqlGeneratedCredentialCleanup, SqlGeneratedCredentials, SqlMappedSecretCleanup,
+    SqlSecretRotationChange, SqlSecretRotationCreation, SqlSecretRotationName,
+    SqlSecretRotationNameTarget, SqlSecretRotationParameters, SqlSecretRotationProvider,
+    SqlSecretRotationSecretsMapping, SqlSecretRotationTarget, SshCaKeyMaterial, SshCaReplacement,
+    SshCaStatus, SshCertificateAuthority, SshCertificateAuthorityCreation,
+    SshCertificateAuthorityId, SshCertificateAuthoritySummary, SshCertificateIssueRequest,
+    SshCertificateRequest, SshCertificateSignRequest, SshCertificateTemplate,
+    SshCertificateTemplateCreation, SshCertificateTemplateId, SshCertificateTemplateReplacement,
+    SshCertificateTemplateStatus, SshCertificateType, SshDuration, SshHost, SshHostCreation,
+    SshHostDuration, SshHostGroup, SshHostGroupId, SshHostGroupMembers,
+    SshHostGroupMembershipFilter, SshHostGroupMembershipReceipt, SshHostGroupPolicy, SshHostId,
+    SshHostLinkedCaPublicKey, SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId,
+    SshPublicKey, TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId, TagSelector, TagSlug,
+    TagUpdate, TokenAuthChange, TokenAuthConfig, TokenAuthSettings, TokenAuthToken,
+    TokenAuthTokenCreation, TokenAuthTokenId, TokenAuthTokenRevocation, TrustedIpRanges,
+    UniversalAuthChange, UniversalAuthClientSecret, UniversalAuthClientSecretCreation,
+    UniversalAuthClientSecretId, UniversalAuthConfig, UniversalAuthLockoutClear,
+    UniversalAuthLockoutPolicy, UniversalAuthSettings,
 };
 use rmcp::{
     ErrorData as McpError,
@@ -541,16 +536,6 @@ enum TypeName {
     SecretRotation,
     #[serde(rename = "sqlSecretRotationConfig")]
     SqlSecretRotationConfig,
-    ProjectMemberUser,
-    ProjectMemberIdentity,
-    ProjectMembershipRole,
-    ProjectUserMembership,
-    ProjectIdentityMembership,
-    ProjectMembershipMutationReceipt,
-    Group,
-    GroupMember,
-    GroupProject,
-    ProjectGroupMembership,
     IdentityProjectAdditionalPrivilege,
     IdentityProjectAdditionalPrivilegeSummary,
     UniversalAuthConfig,
@@ -10196,62 +10181,62 @@ fn role_tools() -> [OperationDefinition; 10] {
 
 fn group_administration_tools() -> [OperationDefinition; 12] {
     [
-        mutation_tool::<GroupCreateInput, GroupReference>(
+        mutation_tool::<GroupCreateInput, InfisicalReply>(
             GROUPS_CREATE_TOOL,
             "Create an organization group with a generated or explicit slug and an optional organization role.",
             false,
         ),
-        mutation_tool::<GroupUpdateInput, GroupReference>(
+        mutation_tool::<GroupUpdateInput, InfisicalReply>(
             GROUPS_UPDATE_TOOL,
             "Change the supplied group fields. A role change affects every group member.",
             false,
         ),
-        mutation_tool::<GroupDeleteInput, GroupReference>(
+        mutation_tool::<GroupDeleteInput, InfisicalReply>(
             GROUPS_DELETE_TOOL,
             "Delete the exact group and revoke its assignments.",
             true,
         ),
-        mutation_tool::<GroupUserInput, GroupUser>(
+        mutation_tool::<GroupUserInput, InfisicalReply>(
             GROUP_USERS_ADD_TOOL,
             "Add a user to a group by exact username.",
             false,
         ),
-        mutation_tool::<GroupUserRemovalInput, GroupUser>(
+        mutation_tool::<GroupUserRemovalInput, InfisicalReply>(
             GROUP_USERS_REMOVE_TOOL,
             "Remove a user from a group by exact username.",
             true,
         ),
-        mutation_tool::<GroupIdentityInput, GroupIdentityReceipt>(
+        mutation_tool::<GroupIdentityInput, InfisicalReply>(
             GROUP_IDENTITIES_ADD_TOOL,
             "Add a machine identity to a group by exact ID.",
             false,
         ),
-        mutation_tool::<GroupIdentityRemovalInput, GroupIdentityReceipt>(
+        mutation_tool::<GroupIdentityRemovalInput, InfisicalReply>(
             GROUP_IDENTITIES_REMOVE_TOOL,
             "Remove a machine identity from a group by exact ID.",
             true,
         ),
-        mutation_tool::<ProjectGroupCreateInput, ProjectGroupMembership>(
+        mutation_tool::<ProjectGroupCreateInput, InfisicalReply>(
             PROJECT_GROUP_MEMBERSHIPS_CREATE_TOOL,
             "Assign a group to a project with permanent built-in or custom roles.",
             false,
         ),
-        mutation_tool::<ProjectGroupUpdateInput, ProjectMembershipRoleSet>(
+        mutation_tool::<ProjectGroupUpdateInput, InfisicalReply>(
             PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL,
             "Replace all group roles in a project, including temporary roles, with permanent roles.",
             true,
         ),
-        mutation_tool::<ProjectGroupDeleteInput, ProjectGroupRemoval>(
+        mutation_tool::<ProjectGroupDeleteInput, InfisicalReply>(
             PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL,
             "Remove one group from a project without deleting the group.",
             true,
         ),
-        read_tool::<GroupsListInput, Page<OrganizationGroupMembership>>(
+        read_tool::<GroupsListInput, Page<InfisicalReply>>(
             ORGANIZATION_GROUP_MEMBERSHIPS_LIST_TOOL,
             "List a bounded page of group memberships in the authenticated organization.",
             true,
         ),
-        read_tool::<GroupTargetInput, OrganizationGroupMembership>(
+        read_tool::<GroupTargetInput, InfisicalReply>(
             ORGANIZATION_GROUP_MEMBERSHIPS_GET_TOOL,
             "Get one membership by group ID in the authenticated organization.",
             true,
@@ -10261,32 +10246,32 @@ fn group_administration_tools() -> [OperationDefinition; 12] {
 
 fn group_tools() -> [OperationDefinition; 6] {
     [
-        read_tool::<GroupsListInput, Page<Group>>(
+        read_tool::<GroupsListInput, Page<InfisicalReply>>(
             GROUPS_LIST_TOOL,
             "List a locally bounded page of groups and organization-role assignments for the authenticated identity's organization.",
             true,
         ),
-        read_tool::<GroupTargetInput, Group>(
+        read_tool::<GroupTargetInput, InfisicalReply>(
             GROUPS_GET_TOOL,
             "Get one organization group by exact identifier, including its organization-role assignment.",
             true,
         ),
-        read_tool::<GroupMembersListInput, Page<GroupMember>>(
+        read_tool::<GroupMembersListInput, Page<InfisicalReply>>(
             GROUP_MEMBERS_LIST_TOOL,
             "List a bounded page of human users and machine identities assigned to one exact group.",
             true,
         ),
-        read_tool::<GroupProjectsListInput, Page<GroupProject>>(
+        read_tool::<GroupProjectsListInput, Page<InfisicalReply>>(
             GROUP_PROJECTS_LIST_TOOL,
             "List a bounded page of organization projects and their assignment state for one exact group.",
             true,
         ),
-        read_tool::<ProjectPageInput, Page<ProjectGroupMembership>>(
+        read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             PROJECT_GROUP_MEMBERSHIPS_LIST_TOOL,
             "List a locally bounded page of group memberships and role assignments for one exact project.",
             true,
         ),
-        read_tool::<ProjectGroupMembershipTargetInput, ProjectGroupMembership>(
+        read_tool::<ProjectGroupMembershipTargetInput, InfisicalReply>(
             PROJECT_GROUP_MEMBERSHIPS_GET_TOOL,
             "Get one project group membership by exact project and group identifiers.",
             true,
@@ -10504,52 +10489,52 @@ fn identity_tools() -> [OperationDefinition; 5] {
 
 fn project_membership_tools() -> [OperationDefinition; 10] {
     [
-        read_tool::<ProjectMembershipPageInput, Page<ProjectUserMembership>>(
+        read_tool::<ProjectMembershipPageInput, Page<InfisicalReply>>(
             PROJECT_USER_MEMBERSHIPS_LIST_TOOL,
             "List a bounded page of sanitized human-user memberships and role assignments for one project.",
             true,
         ),
-        read_tool::<ProjectUserMembershipTargetInput, ProjectUserMembership>(
+        read_tool::<ProjectUserMembershipTargetInput, InfisicalReply>(
             PROJECT_USER_MEMBERSHIPS_GET_TOOL,
             "Get one sanitized human-user project membership by exact membership ID.",
             true,
         ),
-        mutation_tool::<ProjectUserMembershipInviteInput, ProjectMembershipMutationReceiptBatch>(
+        mutation_tool::<ProjectUserMembershipInviteInput, InfisicalReply>(
             PROJECT_USER_MEMBERSHIPS_INVITE_TOOL,
             "Invite one or more lowercase user handles with a complete permanent role assignment.",
             false,
         ),
-        mutation_tool::<ProjectUserMembershipUpdateInput, ProjectMembershipRoleSet>(
+        mutation_tool::<ProjectUserMembershipUpdateInput, InfisicalReply>(
             PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL,
             "Replace every role on one human-user membership with permanent assignments; omitted temporary roles are removed.",
             true,
         ),
-        mutation_tool::<ProjectUserMembershipDeleteInput, ProjectMembershipMutationReceipt>(
+        mutation_tool::<ProjectUserMembershipDeleteInput, InfisicalReply>(
             PROJECT_USER_MEMBERSHIPS_DELETE_TOOL,
             "Remove one exact human-user project membership.",
             true,
         ),
-        read_tool::<ProjectMembershipPageInput, Page<ProjectIdentityMembership>>(
+        read_tool::<ProjectMembershipPageInput, Page<InfisicalReply>>(
             PROJECT_IDENTITY_MEMBERSHIPS_LIST_TOOL,
             "List a bounded page of machine-identity memberships and role assignments for one project.",
             true,
         ),
-        read_tool::<ProjectIdentityMembershipTargetInput, ProjectIdentityMembership>(
+        read_tool::<ProjectIdentityMembershipTargetInput, InfisicalReply>(
             PROJECT_IDENTITY_MEMBERSHIPS_GET_TOOL,
             "Get one machine-identity project membership by exact project and identity IDs.",
             true,
         ),
-        mutation_tool::<ProjectIdentityMembershipRoleInput, ProjectMembershipMutationReceipt>(
+        mutation_tool::<ProjectIdentityMembershipRoleInput, InfisicalReply>(
             PROJECT_IDENTITY_MEMBERSHIPS_CREATE_TOOL,
             "Add one machine identity to a project with a complete permanent role assignment.",
             false,
         ),
-        mutation_tool::<ProjectIdentityMembershipUpdateInput, ProjectMembershipMutationReceipt>(
+        mutation_tool::<ProjectIdentityMembershipUpdateInput, InfisicalReply>(
             PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL,
             "Replace every role on one machine-identity membership with permanent assignments; omitted temporary roles are removed.",
             true,
         ),
-        mutation_tool::<ProjectIdentityMembershipDeleteInput, ProjectMembershipMutationReceipt>(
+        mutation_tool::<ProjectIdentityMembershipDeleteInput, InfisicalReply>(
             PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL,
             "Remove one exact machine-identity project membership.",
             true,
@@ -12174,18 +12159,6 @@ fn dispatch_local(
                 TypeName::GitHubSecretSyncConfig => schema_value::<GitHubSecretSyncConfigInput>(),
                 TypeName::SecretRotation => schema_value::<SecretRotation>(),
                 TypeName::SqlSecretRotationConfig => schema_value::<SqlSecretRotationConfigInput>(),
-                TypeName::ProjectMemberUser => schema_value::<ProjectMemberUser>(),
-                TypeName::ProjectMemberIdentity => schema_value::<ProjectMemberIdentity>(),
-                TypeName::ProjectMembershipRole => schema_value::<ProjectMembershipRole>(),
-                TypeName::ProjectUserMembership => schema_value::<ProjectUserMembership>(),
-                TypeName::ProjectIdentityMembership => schema_value::<ProjectIdentityMembership>(),
-                TypeName::ProjectMembershipMutationReceipt => {
-                    schema_value::<ProjectMembershipMutationReceipt>()
-                }
-                TypeName::Group => schema_value::<Group>(),
-                TypeName::GroupMember => schema_value::<GroupMember>(),
-                TypeName::GroupProject => schema_value::<GroupProject>(),
-                TypeName::ProjectGroupMembership => schema_value::<ProjectGroupMembership>(),
                 TypeName::IdentityProjectAdditionalPrivilege => {
                     schema_value::<IdentityProjectAdditionalPrivilege>()
                 }
@@ -15747,12 +15720,7 @@ async fn dispatch_project_user_membership_workflow(
                 "projectUserMemberships.invite arguments do not match the declared schema",
             )?;
             let (project_id, invitation) = input.into_parts()?;
-            tool_result(
-                client
-                    .invite_project_users(&project_id, invitation)
-                    .await
-                    .map(ProjectMembershipMutationReceiptBatch::from),
-            )
+            tool_result(client.invite_project_users(&project_id, invitation).await)
         }
         PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL => {
             let input = parse_arguments::<ProjectUserMembershipUpdateInput>(
@@ -15763,8 +15731,7 @@ async fn dispatch_project_user_membership_workflow(
             tool_result(
                 client
                     .update_project_user_membership(&project_id, &membership_id, roles)
-                    .await
-                    .map(ProjectMembershipRoleSet::from),
+                    .await,
             )
         }
         PROJECT_USER_MEMBERSHIPS_DELETE_TOOL => {
@@ -22416,10 +22383,10 @@ mod tests {
 
         assert_eq!(users["items"][0]["user"]["username"], "operator");
         assert_eq!(users["items"][0]["roles"][0]["temporaryRange"], "1h");
-        assert_eq!(user["id"], "membership-1");
-        assert_eq!(invited["memberships"][0]["principalId"], "user-1");
+        assert_eq!(user["membership"]["id"], "membership-1");
+        assert_eq!(invited["memberships"][0]["userId"], "user-1");
         assert_eq!(user_roles["roles"][0]["role"], "viewer");
-        assert_eq!(deleted_user["membershipId"], "membership-1");
+        assert_eq!(deleted_user["membership"]["id"], "membership-1");
     }
 
     async fn assert_project_identity_membership_handlers(client: &InfisicalClient) {
@@ -22477,8 +22444,11 @@ mod tests {
         .unwrap();
 
         assert_eq!(identities["items"][0]["identity"]["name"], "automation");
-        assert_eq!(identity["identityId"], "identity-1");
-        assert_eq!(deleted_identity["principalId"], "identity-1");
+        assert_eq!(identity["identityMembership"]["identityId"], "identity-1");
+        assert_eq!(
+            deleted_identity["identityMembership"]["identityId"],
+            "identity-1"
+        );
     }
 
     #[tokio::test]
@@ -22956,7 +22926,7 @@ mod tests {
         assert_eq!(members["items"][0]["type"], "machineIdentity");
         assert_eq!(projects["items"][0]["type"], "secret-manager");
         assert_eq!(memberships["items"][0]["roles"][0]["role"], "viewer");
-        assert_eq!(membership["group"]["slug"], "operators");
+        assert_eq!(membership["groupMembership"]["group"]["slug"], "operators");
     }
 
     async fn mount_group_changes(server: &MockServer, create: &Value) {

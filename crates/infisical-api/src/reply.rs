@@ -13,16 +13,42 @@ pub(crate) fn local_page(
     field: &str,
     request: PageRequest,
 ) -> Result<Page<Value>, ResourceError> {
-    let records = match reply.get_mut(field).map(Value::take) {
-        Some(Value::Array(records)) => records,
-        other => return Err(unexpected(call, field, "a list", other.as_ref())),
-    };
-    let mut page = paginate(request, records)?;
-    if let Value::Object(mut fields) = reply {
-        fields.remove(field);
+    let records = take_records(call, &mut reply, field)?;
+    Ok(with_other_fields(paginate(request, records)?, reply))
+}
+
+/// Return the page Infisical selected, whose records the reply carries under `field`.
+///
+/// The records and every other field of the reply are passed on unchanged.
+pub(crate) fn upstream_page(
+    call: &str,
+    mut reply: Value,
+    field: &str,
+    request: PageRequest,
+) -> Result<Page<Value>, ResourceError> {
+    let records = take_records(call, &mut reply, field)?;
+    let total = reply.get("totalCount").and_then(Value::as_u64);
+    Ok(with_other_fields(
+        Page::new(request, records, total)?,
+        reply,
+    ))
+}
+
+fn take_records(call: &str, reply: &mut Value, field: &str) -> Result<Vec<Value>, ResourceError> {
+    match reply
+        .as_object_mut()
+        .and_then(|fields| fields.remove(field))
+    {
+        Some(Value::Array(records)) => Ok(records),
+        other => Err(unexpected(call, field, "a list", other.as_ref())),
+    }
+}
+
+fn with_other_fields(mut page: Page<Value>, reply: Value) -> Page<Value> {
+    if let Value::Object(fields) = reply {
         page.other = fields;
     }
-    Ok(page)
+    page
 }
 
 fn unexpected(call: &str, field: &str, expected: &str, got: Option<&Value>) -> ResourceError {
@@ -42,7 +68,7 @@ fn unexpected(call: &str, field: &str, expected: &str, got: Option<&Value>) -> R
 mod tests {
     use serde_json::json;
 
-    use super::local_page;
+    use super::{local_page, upstream_page};
     use crate::PageRequest;
 
     #[test]
@@ -53,6 +79,14 @@ mod tests {
         let page = serde_json::to_value(page).unwrap();
         assert_eq!(page["items"], json!([{"id": 2, "new": [null]}]));
         assert_eq!(page["total"], 2);
+        assert_eq!(page["etag"], "a");
+
+        let reply = json!({"things": [{"id": 2}], "totalCount": 3, "etag": "a"});
+        let page = upstream_page("things.list", reply, "things", request).unwrap();
+        let page = serde_json::to_value(page).unwrap();
+        assert_eq!(page["items"], json!([{"id": 2}]));
+        assert_eq!(page["total"], 3);
+        assert_eq!(page["next"]["offset"], 2);
         assert_eq!(page["etag"], "a");
 
         let error = local_page("things.list", json!({"things": null}), "things", request)

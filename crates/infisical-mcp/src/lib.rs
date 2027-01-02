@@ -360,11 +360,10 @@ mod tests {
             GITHUB_SECRET_SYNC_DELETE_TOOL, GITHUB_SECRET_SYNC_GET_TOOL,
             GITHUB_SECRET_SYNC_REMOVE_SECRETS_TOOL, GITHUB_SECRET_SYNC_RUN_TOOL,
             GITHUB_SECRET_SYNC_UPDATE_TOOL, GROUP_IDENTITIES_ADD_TOOL,
-            GROUP_IDENTITIES_REMOVE_TOOL, GROUP_MEMBERS_LIST_TOOL, GROUP_PROJECTS_LIST_TOOL,
-            GROUP_USERS_ADD_TOOL, GROUP_USERS_REMOVE_TOOL, GROUPS_CREATE_TOOL, GROUPS_DELETE_TOOL,
-            GROUPS_UPDATE_TOOL, IDENTITIES_CREATE_TOOL, IDENTITIES_DELETE_TOOL,
-            IDENTITIES_GET_TOOL, IDENTITIES_LIST_TOOL, IDENTITIES_UPDATE_TOOL,
-            IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_CREATE_TOOL,
+            GROUP_IDENTITIES_REMOVE_TOOL, GROUP_USERS_ADD_TOOL, GROUP_USERS_REMOVE_TOOL,
+            GROUPS_CREATE_TOOL, GROUPS_DELETE_TOOL, GROUPS_UPDATE_TOOL, IDENTITIES_CREATE_TOOL,
+            IDENTITIES_DELETE_TOOL, IDENTITIES_GET_TOOL, IDENTITIES_LIST_TOOL,
+            IDENTITIES_UPDATE_TOOL, IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_CREATE_TOOL,
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_DELETE_TOOL,
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_GET_TOOL,
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_LIST_TOOL,
@@ -385,21 +384,20 @@ mod tests {
             KMS_VERIFY_TOOL, KUBERNETES_AUTH_ATTACH_TOOL, KUBERNETES_AUTH_GET_TOOL,
             KUBERNETES_AUTH_REMOVE_TOOL, KUBERNETES_AUTH_UPDATE_TOOL, OPERATIONS_DESCRIBE_TOOL,
             OPERATIONS_LIST_TOOL, PROJECT_GROUP_MEMBERSHIPS_CREATE_TOOL,
-            PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL, PROJECT_GROUP_MEMBERSHIPS_LIST_TOOL,
-            PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_CREATE_TOOL,
-            PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_GET_TOOL,
-            PROJECT_IDENTITY_MEMBERSHIPS_LIST_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL,
-            PROJECT_USER_MEMBERSHIPS_DELETE_TOOL, PROJECT_USER_MEMBERSHIPS_GET_TOOL,
-            PROJECT_USER_MEMBERSHIPS_INVITE_TOOL, PROJECT_USER_MEMBERSHIPS_LIST_TOOL,
-            PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL, PROJECTS_CREATE_TOOL, PROJECTS_DELETE_TOOL,
-            PROJECTS_UPDATE_TOOL, SECRET_BATCH_CREATE_TOOL, SECRET_BATCH_DELETE_TOOL,
-            SECRET_BATCH_UPDATE_TOOL, SECRET_CREATE_TOOL, SECRET_DELETE_TOOL,
-            SECRET_IMPORTS_CREATE_TOOL, SECRET_IMPORTS_DELETE_TOOL, SECRET_IMPORTS_GET_TOOL,
-            SECRET_IMPORTS_LIST_TOOL, SECRET_IMPORTS_UPDATE_TOOL, SECRET_REVEAL_TOOL,
-            SECRET_ROTATIONS_LIST_TOOL, SECRET_SYNCS_LIST_TOOL, SECRET_UPDATE_TOOL,
-            SERVER_CAPABILITIES_TOOL, SERVER_INFO_TOOL, SQL_SECRET_ROTATION_CHECK_TOOL,
-            SQL_SECRET_ROTATION_CREATE_TOOL, SQL_SECRET_ROTATION_DELETE_TOOL,
-            SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
+            PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL, PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL,
+            PROJECT_IDENTITY_MEMBERSHIPS_CREATE_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL,
+            PROJECT_IDENTITY_MEMBERSHIPS_GET_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_LIST_TOOL,
+            PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL, PROJECT_USER_MEMBERSHIPS_DELETE_TOOL,
+            PROJECT_USER_MEMBERSHIPS_GET_TOOL, PROJECT_USER_MEMBERSHIPS_INVITE_TOOL,
+            PROJECT_USER_MEMBERSHIPS_LIST_TOOL, PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL,
+            PROJECTS_CREATE_TOOL, PROJECTS_DELETE_TOOL, PROJECTS_UPDATE_TOOL,
+            SECRET_BATCH_CREATE_TOOL, SECRET_BATCH_DELETE_TOOL, SECRET_BATCH_UPDATE_TOOL,
+            SECRET_CREATE_TOOL, SECRET_DELETE_TOOL, SECRET_IMPORTS_CREATE_TOOL,
+            SECRET_IMPORTS_DELETE_TOOL, SECRET_IMPORTS_GET_TOOL, SECRET_IMPORTS_LIST_TOOL,
+            SECRET_IMPORTS_UPDATE_TOOL, SECRET_REVEAL_TOOL, SECRET_ROTATIONS_LIST_TOOL,
+            SECRET_SYNCS_LIST_TOOL, SECRET_UPDATE_TOOL, SERVER_CAPABILITIES_TOOL, SERVER_INFO_TOOL,
+            SQL_SECRET_ROTATION_CHECK_TOOL, SQL_SECRET_ROTATION_CREATE_TOOL,
+            SQL_SECRET_ROTATION_DELETE_TOOL, SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
             SQL_SECRET_ROTATION_GET_BY_NAME_TOOL, SQL_SECRET_ROTATION_GET_TOOL,
             SQL_SECRET_ROTATION_MOVE_TOOL, SQL_SECRET_ROTATION_ROTATE_TOOL,
             SQL_SECRET_ROTATION_UPDATE_TOOL, SSH_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
@@ -2150,18 +2148,6 @@ mod tests {
     }
 
     fn assert_project_membership_catalog_schema_fields(tools: &[Tool]) {
-        let user_membership_fields =
-            &["createdAt", "id", "projectId", "roles", "user", "userId"][..];
-        let identity_membership_fields = &[
-            "createdAt",
-            "id",
-            "identity",
-            "identityId",
-            "projectId",
-            "roles",
-            "updatedAt",
-        ][..];
-        let receipt_fields = &["membershipId", "principalId", "projectId"][..];
         let expected: [ToolSchemaFields<'_>; 10] = [
             (
                 "projectUserMemberships.list",
@@ -2171,22 +2157,22 @@ mod tests {
             (
                 "projectUserMemberships.get",
                 &["membershipId", "projectId"][..],
-                user_membership_fields,
+                &[][..],
             ),
             (
                 "projectUserMemberships.invite",
                 &["emails", "projectId", "roles", "usernames"][..],
-                &["memberships"][..],
+                &[][..],
             ),
             (
                 "projectUserMemberships.update",
                 &["membershipId", "projectId", "roles"][..],
-                &["roles"][..],
+                &[][..],
             ),
             (
                 "projectUserMemberships.delete",
                 &["membershipId", "projectId"][..],
-                receipt_fields,
+                &[][..],
             ),
             (
                 "projectIdentityMemberships.list",
@@ -2196,22 +2182,22 @@ mod tests {
             (
                 "projectIdentityMemberships.get",
                 &["identityId", "projectId"][..],
-                identity_membership_fields,
+                &[][..],
             ),
             (
                 "projectIdentityMemberships.create",
                 &["identityId", "projectId", "roles"][..],
-                receipt_fields,
+                &[][..],
             ),
             (
                 "projectIdentityMemberships.update",
                 &["identityId", "projectId", "roles"][..],
-                receipt_fields,
+                &[][..],
             ),
             (
                 "projectIdentityMemberships.delete",
                 &["identityId", "projectId"][..],
-                receipt_fields,
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
@@ -2271,29 +2257,9 @@ mod tests {
     }
 
     fn assert_group_catalog_schema_fields(tools: &[Tool]) {
-        let group_fields = &[
-            "createdAt",
-            "customRoleSlug",
-            "id",
-            "name",
-            "orgId",
-            "role",
-            "roleId",
-            "slug",
-            "updatedAt",
-        ][..];
-        let membership_fields = &[
-            "createdAt",
-            "group",
-            "groupId",
-            "id",
-            "projectId",
-            "roles",
-            "updatedAt",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 6] = [
             ("groups.list", &["limit", "offset"][..], PAGE_OUTPUT_FIELDS),
-            ("groups.get", &["groupId"][..], group_fields),
+            ("groups.get", &["groupId"][..], &[][..]),
             (
                 "groups.members.list",
                 &["groupId", "limit", "memberType", "offset"][..],
@@ -2312,7 +2278,7 @@ mod tests {
             (
                 "projectGroupMemberships.get",
                 &["groupId", "projectId"][..],
-                membership_fields,
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
@@ -4049,8 +4015,6 @@ mod tests {
     }
 
     fn assert_catalog_resource_fields(tools: &[Tool]) {
-        assert_project_membership_resource_fields(tools);
-        assert_group_resource_fields(tools);
         assert_identity_project_additional_privilege_resource_fields(tools);
         assert_universal_auth_resource_fields(tools);
         assert_token_auth_resource_fields(tools);
@@ -4314,131 +4278,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    fn assert_project_membership_resource_fields(tools: &[Tool]) {
-        let users = tools
-            .iter()
-            .find(|tool| tool.name == PROJECT_USER_MEMBERSHIPS_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            users,
-            "ProjectUserMembership",
-            &["createdAt", "id", "projectId", "roles", "user", "userId"],
-        );
-        assert_definition_properties(
-            users,
-            "ProjectMemberUser",
-            &[
-                "authMethods",
-                "email",
-                "firstName",
-                "id",
-                "isEmailVerified",
-                "lastName",
-                "username",
-            ],
-        );
-        assert_definition_properties(
-            users,
-            "ProjectMembershipRole",
-            &[
-                "customRoleId",
-                "customRoleName",
-                "customRoleSlug",
-                "id",
-                "isTemporary",
-                "projectMembershipId",
-                "role",
-                "temporaryAccessEndTime",
-                "temporaryAccessStartTime",
-                "temporaryMode",
-                "temporaryRange",
-            ],
-        );
-        let identities = tools
-            .iter()
-            .find(|tool| tool.name == PROJECT_IDENTITY_MEMBERSHIPS_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            identities,
-            "ProjectIdentityMembership",
-            &[
-                "createdAt",
-                "id",
-                "identity",
-                "identityId",
-                "projectId",
-                "roles",
-                "updatedAt",
-            ],
-        );
-        assert_definition_properties(
-            identities,
-            "ProjectMemberIdentity",
-            &["authMethods", "id", "name", "orgId", "projectId"],
-        );
-    }
-
-    fn assert_group_resource_fields(tools: &[Tool]) {
-        let members = tools
-            .iter()
-            .find(|tool| tool.name == GROUP_MEMBERS_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            members,
-            "GroupUser",
-            &["email", "firstName", "id", "lastName", "username"],
-        );
-        assert_definition_properties(members, "GroupIdentity", &["id", "name"]);
-
-        let projects = tools
-            .iter()
-            .find(|tool| tool.name == GROUP_PROJECTS_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            projects,
-            "GroupProject",
-            &["description", "id", "joinedGroupAt", "name", "slug", "type"],
-        );
-
-        let memberships = tools
-            .iter()
-            .find(|tool| tool.name == PROJECT_GROUP_MEMBERSHIPS_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            memberships,
-            "ProjectGroupMembership",
-            &[
-                "createdAt",
-                "group",
-                "groupId",
-                "id",
-                "projectId",
-                "roles",
-                "updatedAt",
-            ],
-        );
-        assert_definition_properties(
-            memberships,
-            "GroupReference",
-            &["id", "name", "orgId", "slug"],
-        );
     }
 
     fn assert_identity_project_additional_privilege_resource_fields(tools: &[Tool]) {

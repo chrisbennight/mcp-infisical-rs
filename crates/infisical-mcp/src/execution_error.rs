@@ -365,9 +365,6 @@ impl ExecutionError {
             ),
             ResourceError::CertificateIssuanceResponseUnverified { .. }
             | ResourceError::CollectionTooLarge
-            | ResourceError::InvalidGroupMembershipScope
-            | ResourceError::InvalidGroupResponse
-            | ResourceError::InvalidGroupProjectAssignment
             | ResourceError::InvalidAdditionalPrivilegeScope
             | ResourceError::InvalidAdditionalPrivilegeLifetime
             | ResourceError::InvalidAdditionalPrivilegePermissions

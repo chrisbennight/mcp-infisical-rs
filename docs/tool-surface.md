@@ -113,7 +113,7 @@ introduced.
 Project, environment, folder, tag, machine-identity, and role operations return
 Infisical's JSON reply under Infisical's own field names. A list puts the
 records in `items`, with any other field of the reply beside the page fields.
-`environments.list` reads the project, so the project's own fields stand there.
+`environments.list` reads the project, so its other fields stand under `project`.
 
 For secret and folder inventory, choose an exact path and leave `recursive`
 false unless descendants are needed. Secret metadata also accepts `tagSlugs`,
@@ -1166,15 +1166,9 @@ around the dedicated Machine Identity boundary.
 ## Project membership administration
 
 The ten membership tools use the pinned v1 project routes and accept Universal
-Auth identity tokens. Human-user list and get results expose sanitized PII:
-user ID, username, optional email and names, email-verification state,
-authentication-method names, membership ID, and roles. Password hashes, public
-keys, devices, MFA details, login history, and credentials are never returned.
-The unpaginated upstream human list is response-size bounded and locally
-paginated. Machine-identity membership listing forwards the validated offset
-and limit; reads return concise identity metadata and role assignments,
-including the mode, range, start, and end metadata for existing temporary
-roles.
+Auth identity tokens. All results are Infisical's reply unchanged. Infisical
+returns the whole human list at once, so it is paginated locally.
+Machine-identity membership listing forwards the validated offset and limit.
 
 `projectUserMemberships.invite` accepts unique lowercase emails or usernames
 and a complete set of permanent built-in or existing custom role slugs. Updates
@@ -1183,8 +1177,7 @@ mutable state. Every omitted assignment, including a temporary role, is
 removed, so they are classified as destructive. Human-user get, update, and
 delete address the opaque membership ID. Machine-identity create, get, update,
 and delete address the identity ID. Both families require an exact project ID;
-all writes are sent exactly once. Mutation responses use narrow membership
-receipts when the pinned route does not return profile or role state.
+all writes are sent exactly once.
 
 Temporary membership roles cannot be created or scheduled through a generic
 string boundary. Complete role replacement can remove an omitted temporary
@@ -1238,9 +1231,8 @@ role before submitting another change.
 Groups belong to the authenticated organization. `groups.list` paginates
 locally. Member and project lists use upstream pagination. A project with a
 null `joinedGroupAt` is unassigned. Use `groups.get` to inspect the current
-organization role. Create and update accept a built-in or custom role slug and
-return the group's identifiers, name and slug. Omitted update fields are
-preserved. Use the exact username for user membership changes and the identity
+organization role. Create and update accept a built-in or custom role slug.
+Omitted update fields are preserved. Use the exact username for user membership changes and the identity
 ID for machine identities.
 
 Project group creation and update take complete, permanent role assignments.
