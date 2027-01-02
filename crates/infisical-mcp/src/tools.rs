@@ -1,10 +1,10 @@
 #[path = "kms.rs"]
 mod kms;
 use kms::{
-    KmsBulkImportInput, KmsBulkPrivateKeyRevealInput, KmsBulkPrivateKeysOutput, KmsDecryptInput,
-    KmsDecryptedDataOutput, KmsEncryptInput, KmsKeyByNameInput, KmsKeyCreateInput,
-    KmsKeyDeleteInput, KmsKeyTargetInput, KmsKeyUpdateInput, KmsKeysListInput, KmsPrivateKeyOutput,
-    KmsPrivateKeyRevealInput, KmsSignInput, KmsVerifyInput, dispatch_kms_workflow,
+    KmsBulkImportInput, KmsBulkPrivateKeyRevealInput, KmsDecryptInput, KmsEncryptInput,
+    KmsKeyByNameInput, KmsKeyCreateInput, KmsKeyDeleteInput, KmsKeyTargetInput, KmsKeyUpdateInput,
+    KmsKeysListInput, KmsPrivateKeyRevealInput, KmsSignInput, KmsVerifyInput,
+    dispatch_kms_workflow,
 };
 
 use std::{
@@ -102,34 +102,33 @@ use infisical_api::{
     GroupMemberTypeFilter, GroupProjectFilter, IdentityChange, IdentityCreation, IdentityId,
     IdentityName, InfisicalClient, InternalCertificateAuthority,
     InternalCertificateAuthorityChange, InternalCertificateAuthorityCreation,
-    InternalCertificateAuthorityType, KmsBulkImportEntry, KmsBulkImportResult, KmsBulkPrivateKey,
-    KmsCiphertext, KmsData, KmsDecryptedData, KmsKey, KmsKeyAlgorithm, KmsKeyChange,
+    InternalCertificateAuthorityType, KmsBulkImportEntry, KmsData, KmsKeyAlgorithm, KmsKeyChange,
     KmsKeyCreation, KmsKeyId, KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage,
-    KmsPrivateKey, KmsPublicKey, KmsSignature, KmsSigningAlgorithm, KmsSigningAlgorithms,
-    KmsVerification, KubernetesAuthChange, KubernetesAuthSettings, KubernetesAuthTokenReviewMode,
-    KubernetesGateway, KubernetesReviewer, KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS,
-    NewProjectSlug, OrganizationId, OrganizationRole, Page, PageRequest, PointInTimeVersionLimit,
-    ProjectChange, ProjectCreation, ProjectDescription, ProjectId, ProjectKind,
-    ProjectMembershipId, ProjectMembershipRoles, ProjectName, ProjectRoleSlug, ProjectSlug,
-    ProjectUserInvitation, RenewedCertificate, RoleFields, RoleId, RoleMutation, RolePermission,
-    RoleSlug, RotationTimeOfDay, SecretImportChange, SecretImportId, SecretImportPosition,
-    SecretName, SecretPath, SecretScope, SecretValue, SecretValueMutation, SensitiveObject,
-    SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
-    SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
-    SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredentialCleanup,
-    SqlMappedSecretCleanup, SqlSecretRotationChange, SqlSecretRotationCreation,
-    SqlSecretRotationName, SqlSecretRotationNameTarget, SqlSecretRotationParameters,
-    SqlSecretRotationProvider, SqlSecretRotationSecretsMapping, SqlSecretRotationTarget,
-    SshCaKeyMaterial, SshCaReplacement, SshCaStatus, SshCertificateAuthorityCreation,
-    SshCertificateAuthorityId, SshCertificateIssueRequest, SshCertificateRequest,
-    SshCertificateSignRequest, SshCertificateTemplateCreation, SshCertificateTemplateId,
-    SshCertificateTemplateReplacement, SshCertificateTemplateStatus, SshCertificateType,
-    SshDuration, SshHostCreation, SshHostDuration, SshHostGroupId, SshHostGroupMembershipFilter,
-    SshHostGroupPolicy, SshHostId, SshHostReplacement, SshKeyAlgorithm, SshLoginMapping,
-    SshProjectId, SshPublicKey, TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId,
-    TagSelector, TagSlug, TagUpdate, TokenAuthChange, TokenAuthSettings, TokenAuthTokenCreation,
-    TokenAuthTokenId, TrustedIpRanges, UniversalAuthChange, UniversalAuthClientSecretCreation,
-    UniversalAuthClientSecretId, UniversalAuthLockoutPolicy, UniversalAuthSettings,
+    KmsSigningAlgorithm, KubernetesAuthChange, KubernetesAuthSettings,
+    KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
+    KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, NewProjectSlug, OrganizationId,
+    OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, ProjectChange, ProjectCreation,
+    ProjectDescription, ProjectId, ProjectKind, ProjectMembershipId, ProjectMembershipRoles,
+    ProjectName, ProjectRoleSlug, ProjectSlug, ProjectUserInvitation, RenewedCertificate,
+    RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug, RotationTimeOfDay,
+    SecretImportChange, SecretImportId, SecretImportPosition, SecretName, SecretPath, SecretScope,
+    SecretValue, SecretValueMutation, SensitiveObject, SqlDynamicSecretClient,
+    SqlDynamicSecretConnection, SqlDynamicSecretCreation, SqlDynamicSecretInputs,
+    SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute, SqlDynamicSecretStatements,
+    SqlDynamicSecretTls, SqlGeneratedCredentialCleanup, SqlMappedSecretCleanup,
+    SqlSecretRotationChange, SqlSecretRotationCreation, SqlSecretRotationName,
+    SqlSecretRotationNameTarget, SqlSecretRotationParameters, SqlSecretRotationProvider,
+    SqlSecretRotationSecretsMapping, SqlSecretRotationTarget, SshCaKeyMaterial, SshCaReplacement,
+    SshCaStatus, SshCertificateAuthorityCreation, SshCertificateAuthorityId,
+    SshCertificateIssueRequest, SshCertificateRequest, SshCertificateSignRequest,
+    SshCertificateTemplateCreation, SshCertificateTemplateId, SshCertificateTemplateReplacement,
+    SshCertificateTemplateStatus, SshCertificateType, SshDuration, SshHostCreation,
+    SshHostDuration, SshHostGroupId, SshHostGroupMembershipFilter, SshHostGroupPolicy, SshHostId,
+    SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId, SshPublicKey,
+    TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId, TagSelector, TagSlug, TagUpdate,
+    TokenAuthChange, TokenAuthSettings, TokenAuthTokenCreation, TokenAuthTokenId, TrustedIpRanges,
+    UniversalAuthChange, UniversalAuthClientSecretCreation, UniversalAuthClientSecretId,
+    UniversalAuthLockoutPolicy, UniversalAuthSettings,
 };
 use rmcp::{
     ErrorData as McpError,
@@ -524,7 +523,6 @@ enum TypeName {
     GitHubSecretSyncConfig,
     #[serde(rename = "sqlSecretRotationConfig")]
     SqlSecretRotationConfig,
-    KmsKey,
     DynamicSecretProviderInput,
     SshLoginMapping,
     PageRequest,
@@ -9200,12 +9198,12 @@ fn code_signer_tools() -> [OperationDefinition; 23] {
         ),
         mutation_tool::<CodeSignerUpdateInput, CodeSigner>(
             CODE_SIGNERS_UPDATE_TOOL,
-            "Apply one non-empty signer metadata or renewal-window change after an audited ownership preflight.",
+            "Apply one non-empty signer metadata or renewal-window change after an audited project check.",
             false,
         ),
         mutation_tool::<CodeSignerDeleteInput, CodeSigner>(
             CODE_SIGNERS_DELETE_TOOL,
-            "Permanently delete one exact signer and its governance state after an audited ownership preflight.",
+            "Permanently delete one exact signer and its governance state after an audited project check.",
             true,
         ),
         mutation_tool::<CodeSignerStatusUpdateInput, CodeSigner>(
@@ -9220,11 +9218,11 @@ fn code_signer_tools() -> [OperationDefinition; 23] {
         ),
         observable_read_tool::<CodeSignerTargetInput, CodeSignerCertificate>(
             CODE_SIGNERS_CERTIFICATE_EXPORT_TOOL,
-            "Export one exact signer's validated public leaf certificate after an audited ownership preflight.",
+            "Export one exact signer's validated public leaf certificate after an audited project check.",
         ),
         observable_read_tool::<CodeSignerTargetInput, CodeSignerPublicKey>(
             CODE_SIGNERS_PUBLIC_KEY_GET_TOOL,
-            "Get one exact signer's bounded base64 DER SubjectPublicKeyInfo after an audited ownership preflight.",
+            "Get one exact signer's bounded base64 DER SubjectPublicKeyInfo after an audited project check.",
         ),
         mutation_tool::<CodeSignerSignInput, CodeSignerSignature>(
             CODE_SIGNERS_SIGN_TOOL,
@@ -9233,7 +9231,7 @@ fn code_signer_tools() -> [OperationDefinition; 23] {
         ),
         observable_read_tool::<CodeSignerMembersListInput, CodeSignerMembershipsOutput>(
             CODE_SIGNER_MEMBERS_LIST_TOOL,
-            "List bounded direct user, machine-identity, or group memberships for one exact signer after an audited ownership preflight.",
+            "List bounded direct user, machine-identity, or group memberships for one exact signer after an audited project check.",
         ),
         mutation_tool::<CodeSignerMemberRoleMutationInput, CodeSignerMembership>(
             CODE_SIGNER_MEMBERS_ADD_TOOL,
@@ -9414,12 +9412,12 @@ fn certificate_profile_tools() -> [OperationDefinition; 9] {
         ),
         mutation_tool::<CertificateProfileUpdateInput, CertificateProfile>(
             CERTIFICATE_PROFILES_UPDATE_TOOL,
-            "Apply one non-empty metadata, defaults, or same-enrollment-family configuration change after an audited ownership preflight.",
+            "Apply one non-empty metadata, defaults, or same-enrollment-family configuration change after an audited project check.",
             true,
         ),
         mutation_tool::<CertificateProfileDeleteInput, CertificateProfile>(
             CERTIFICATE_PROFILES_DELETE_TOOL,
-            "Permanently delete one exact certificate profile after an audited ownership preflight.",
+            "Permanently delete one exact certificate profile after an audited project check.",
             true,
         ),
         observable_read_tool::<
@@ -9427,21 +9425,21 @@ fn certificate_profile_tools() -> [OperationDefinition; 9] {
             Page<CertificateProfileCertificate>,
         >(
             CERTIFICATE_PROFILE_CERTIFICATES_LIST_TOOL,
-            "List one bounded page of certificate metadata issued through an exact profile after an audited ownership preflight.",
+            "List one bounded page of certificate metadata issued through an exact profile after an audited project check.",
         ),
         observable_read_tool::<
             CertificateProfileSecretRevealInput,
             CertificateProfileLatestBundleOutput,
         >(
             CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
-            "Reveal the latest active certificate, chain, and private key for one exact profile after an audited ownership preflight, and current leaf/issuer validity checks.",
+            "Reveal the latest active certificate, chain, and private key for one exact profile after an audited project check, and current leaf/issuer validity checks.",
         ),
         observable_read_tool::<
             CertificateProfileSecretRevealInput,
             CertificateProfileEabSecretOutput,
         >(
             CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
-            "Reveal the ACME External Account Binding secret for one exact ACME profile after an audited ownership preflight.",
+            "Reveal the ACME External Account Binding secret for one exact ACME profile after an audited project check.",
         ),
     ]
 }
@@ -9470,12 +9468,12 @@ fn certificate_authority_tools() -> [OperationDefinition; 15] {
         ),
         mutation_tool::<InternalCertificateAuthorityUpdateInput, InternalCertificateAuthority>(
             INTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL,
-            "Apply one non-empty name, lifecycle-state, or CRL-distribution change after an audited ownership preflight.",
+            "Apply one non-empty name, lifecycle-state, or CRL-distribution change after an audited project check.",
             true,
         ),
         mutation_tool::<InternalCertificateAuthorityDeleteInput, InternalCertificateAuthority>(
             INTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
-            "Permanently delete one exact internal CA and its key, certificates, and CRLs after an audited ownership preflight.",
+            "Permanently delete one exact internal CA and its key, certificates, and CRLs after an audited project check.",
             true,
         ),
         observable_read_tool::<InternalCertificateAuthorityTargetInput, CertificateAuthorityCsr>(
@@ -9487,14 +9485,14 @@ fn certificate_authority_tools() -> [OperationDefinition; 15] {
             InternalCaCertificatesListOutput,
         >(
             INTERNAL_CA_CERTIFICATES_LIST_TOOL,
-            "List the bounded PEM certificate history for one exact internal CA after an audited ownership preflight.",
+            "List the bounded PEM certificate history for one exact internal CA after an audited project check.",
         ),
         observable_read_tool::<
             InternalCertificateAuthorityTargetInput,
             CertificateAuthorityCertificate,
         >(
             INTERNAL_CA_CERTIFICATE_GET_TOOL,
-            "Get the active PEM certificate and chain for one exact internal CA after an audited ownership preflight.",
+            "Get the active PEM certificate and chain for one exact internal CA after an audited project check.",
         ),
         observable_read_tool::<InternalCaCertificateVersionInput, CertificateAuthorityCertificate>(
             INTERNAL_CA_CERTIFICATE_VERSION_GET_TOOL,
@@ -9522,7 +9520,7 @@ fn certificate_authority_tools() -> [OperationDefinition; 15] {
         ),
         observable_read_tool::<InternalCertificateAuthorityTargetInput, InternalCaCrlsListOutput>(
             INTERNAL_CA_CRLS_LIST_TOOL,
-            "List bounded PEM certificate revocation lists for one exact internal CA after an audited ownership preflight.",
+            "List bounded PEM certificate revocation lists for one exact internal CA after an audited project check.",
         ),
     ]
 }
@@ -9687,73 +9685,73 @@ fn sql_secret_rotation_tools() -> [OperationDefinition; 9] {
 
 fn kms_tools() -> [OperationDefinition; 15] {
     [
-        observable_read_tool::<KmsKeysListInput, Page<KmsKey>>(
+        observable_read_tool::<KmsKeysListInput, Page<InfisicalReply>>(
             KMS_KEYS_LIST_TOOL,
-            "List one bounded project page of value-free KMS key metadata; Infisical audits the GET, so it is sent exactly once.",
+            "List one bounded project page of KMS keys; Infisical audits the GET, so it is sent exactly once.",
         ),
-        observable_read_tool::<KmsKeyTargetInput, KmsKey>(
+        observable_read_tool::<KmsKeyTargetInput, InfisicalReply>(
             KMS_KEYS_GET_TOOL,
-            "Get one exact value-free KMS key after validating its stated project; the audited GET is sent exactly once.",
+            "Get one exact KMS key after checking its stated project; the audited GET is sent exactly once.",
         ),
-        observable_read_tool::<KmsKeyByNameInput, KmsKey>(
+        observable_read_tool::<KmsKeyByNameInput, InfisicalReply>(
             KMS_KEYS_GET_BY_NAME_TOOL,
-            "Get one exact value-free KMS key by canonical project and name; the audited GET is sent exactly once.",
+            "Get one exact KMS key by canonical project and name; the audited GET is sent exactly once.",
         ),
-        mutation_tool::<KmsKeyCreateInput, KmsKey>(
+        mutation_tool::<KmsKeyCreateInput, InfisicalReply>(
             KMS_KEYS_CREATE_TOOL,
             "Create one typed KMS key after project validation; the mutation is sent exactly once.",
             false,
         ),
-        mutation_tool::<KmsKeyUpdateInput, KmsKey>(
+        mutation_tool::<KmsKeyUpdateInput, InfisicalReply>(
             KMS_KEYS_UPDATE_TOOL,
-            "Apply one non-empty metadata or disabled-state change after an audited ownership preflight.",
+            "Apply one non-empty metadata or disabled-state change after an audited project check.",
             true,
         ),
-        mutation_tool::<KmsKeyDeleteInput, KmsKey>(
+        mutation_tool::<KmsKeyDeleteInput, InfisicalReply>(
             KMS_KEYS_DELETE_TOOL,
-            "Permanently delete one exact KMS key after an audited ownership preflight.",
+            "Permanently delete one exact KMS key after an audited project check.",
             true,
         ),
-        mutation_tool::<KmsEncryptInput, KmsCiphertext>(
+        mutation_tool::<KmsEncryptInput, InfisicalReply>(
             KMS_ENCRYPT_TOOL,
-            "Encrypt one bounded base64 plaintext with an active symmetric key; the operation is never replayed.",
+            "Encrypt one base64 plaintext with an active symmetric key; the operation is never replayed.",
             false,
         ),
-        mutation_tool::<KmsDecryptInput, KmsDecryptedDataOutput>(
+        mutation_tool::<KmsDecryptInput, RevealedReply>(
             KMS_DECRYPT_TOOL,
-            "Decrypt one bounded base64 ciphertext with an active symmetric key and reveal plaintext.",
+            "Decrypt one base64 ciphertext with an active symmetric key and reveal plaintext.",
             false,
         ),
-        observable_read_tool::<KmsKeyTargetInput, KmsPublicKey>(
+        observable_read_tool::<KmsKeyTargetInput, InfisicalReply>(
             KMS_PUBLIC_KEY_GET_TOOL,
-            "Get the bounded public key of one active asymmetric KMS key after an audited ownership preflight.",
+            "Get the public key of one active asymmetric KMS key after an audited project check.",
         ),
-        observable_read_tool::<KmsPrivateKeyRevealInput, KmsPrivateKeyOutput>(
+        observable_read_tool::<KmsPrivateKeyRevealInput, RevealedReply>(
             KMS_PRIVATE_KEY_REVEAL_TOOL,
-            "Reveal one active KMS private key after an audited ownership preflight.",
+            "Reveal one active KMS private key after an audited project check.",
         ),
-        mutation_tool::<KmsBulkImportInput, KmsBulkImportResult>(
+        mutation_tool::<KmsBulkImportInput, InfisicalReply>(
             KMS_KEYS_BULK_IMPORT_TOOL,
-            "Import one to one hundred uniquely named typed private keys after project validation.",
+            "Import one to one hundred uniquely named typed private keys.",
             false,
         ),
-        mutation_tool::<KmsBulkPrivateKeyRevealInput, KmsBulkPrivateKeysOutput>(
+        mutation_tool::<KmsBulkPrivateKeyRevealInput, RevealedReply>(
             KMS_PRIVATE_KEYS_BULK_REVEAL_TOOL,
-            "Reveal one to one hundred exact active KMS private keys after independent ownership preflights.",
+            "Reveal one to one hundred exact active KMS private keys after an audited project check; Infisical refuses keys of different projects.",
             false,
         ),
-        observable_read_tool::<KmsKeyTargetInput, KmsSigningAlgorithms>(
+        observable_read_tool::<KmsKeyTargetInput, InfisicalReply>(
             KMS_SIGNING_ALGORITHMS_LIST_TOOL,
-            "List the exact supported signing algorithms for one active asymmetric KMS key through a non-replayed audited GET.",
+            "List the supported signing algorithms for one active asymmetric KMS key through a non-replayed audited GET.",
         ),
-        mutation_tool::<KmsSignInput, KmsSignature>(
+        mutation_tool::<KmsSignInput, InfisicalReply>(
             KMS_SIGN_TOOL,
-            "Sign one bounded base64 message or digest with an active asymmetric KMS key; the operation is never replayed.",
+            "Sign one base64 message or digest with an active asymmetric KMS key; the operation is never replayed.",
             false,
         ),
-        mutation_tool::<KmsVerifyInput, KmsVerification>(
+        mutation_tool::<KmsVerifyInput, InfisicalReply>(
             KMS_VERIFY_TOOL,
-            "Verify one bounded base64 signature with an active asymmetric KMS key; the operation is never replayed.",
+            "Verify one base64 signature with an active asymmetric KMS key; the operation is never replayed.",
             false,
         ),
     ]
@@ -11823,7 +11821,6 @@ fn dispatch_local(
                 }
                 TypeName::GitHubSecretSyncConfig => schema_value::<GitHubSecretSyncConfigInput>(),
                 TypeName::SqlSecretRotationConfig => schema_value::<SqlSecretRotationConfigInput>(),
-                TypeName::KmsKey => schema_value::<KmsKey>(),
                 TypeName::DynamicSecretProviderInput => {
                     schema_value::<DynamicSecretProviderInput>()
                 }

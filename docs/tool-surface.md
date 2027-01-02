@@ -373,15 +373,12 @@ reads, create, update, delete, encrypt, decrypt, public- and private-key reads,
 bulk import, bulk private-key reveal, signing-algorithm discovery, sign, and
 verify. There is no method, URL, algorithm, or JSON escape hatch.
 
-Key targets always include the owning project and canonical key UUID. Exact
-operations perform an audited key read and reject a project or usage mismatch
-before the action. Encryption/decryption require an active symmetric key;
-public-key, signing-algorithm, sign, and verify operations require an active
-asymmetric key. The upstream disabled-state field is mandatory and is never
-defaulted to active. Private-key reveals and bulk export reject disabled keys.
-Update and delete deliberately still accept a disabled key so operators can
-re-enable or remove it. Create validates the project before sending its single
-mutation.
+Key targets always include the owning project and canonical key UUID.
+Operations on one key perform an audited key read and reject a project
+mismatch before the action. Infisical itself refuses a disabled key for every
+cryptographic or reveal operation, and a key whose usage does not fit. Update
+and delete accept a disabled key so operators can re-enable or remove it.
+Results are Infisical's JSON reply unchanged.
 
 Key usage and algorithm are closed enums. AES-128-GCM and AES-256-GCM are
 accepted only for encryption/decryption; RSA-4096, NIST P-256/P-384/P-521, and
@@ -390,34 +387,31 @@ are separately closed to the exact RSA-PSS, RSA-PKCS#1 v1.5, ECDSA, and ML-DSA
 variants returned by the pinned API. Infisical plan-gates the post-quantum
 variants with `kmsPqc`; the server preserves them as typed choices but reports
 entitlement detection unavailable because there is no identity-token probe.
-Signing-algorithm discovery requires the upstream set to match the observed key
-family exactly; missing, extra, duplicate, or cross-family values are rejected.
 
-All binary inputs and outputs use canonical padded base64 and bounded response
-validation. Plaintext, message, and digest input accept up to one MiB of
-decoded data, which is Infisical's own limit. Bulk requests contain at most one
-hundred unique key names or IDs, which is Infisical's own limit. AES imports
-must decode to exactly 16 or 32 bytes as selected. Validated import material
-retains its algorithm and cannot be rebound to another algorithm when
-constructing a bulk entry. Per-key rejections return Infisical's own message.
-Sign and verify require an algorithm from the observed key family. Digest mode
-accepts exact 32-, 48-, or 64-byte SHA-256, SHA-384, or SHA-512 input for RSA
-PKCS#1 v1.5 and ECDSA; RSA-PSS and ML-DSA reject digest mode.
+
+
+All binary inputs use canonical padded base64. Plaintext, message, and digest
+input accept up to one MiB of decoded data, which is Infisical's own limit.
+Bulk requests contain at most one hundred unique key names or IDs, which is
+Infisical's own limit. AES imports must decode to exactly 16 or 32 bytes as
+selected. Validated import material retains its algorithm and cannot be
+rebound to another algorithm when constructing a bulk entry. Per-key
+rejections return Infisical's own message. Infisical refuses a signing
+algorithm of another key family. Digest mode accepts exact 32-, 48-, or
+64-byte SHA-256, SHA-384, or SHA-512 input for RSA PKCS#1 v1.5 and ECDSA;
+RSA-PSS and ML-DSA reject digest mode.
 
 Every KMS GET is an audited observable read and is never replayed. Every POST,
 PATCH, and DELETE is likewise sent once. Decrypted plaintext or private
-material is held in secret types and serialized only by `kms.decrypt`,
-`kms.keys.privateKey.reveal`, or `kms.keys.privateKeys.bulkReveal`. Every KMS
-operation is reached through an executor the manifest classifies high risk, and
-each is a recorded or mutating call because audited GETs create an upstream
-audit event and all other KMS routes are mutations.
+material is returned only by `kms.decrypt`, `kms.keys.privateKey.reveal`, or
+`kms.keys.privateKeys.bulkReveal`. Every KMS operation is reached through an
+executor the manifest classifies high risk, and each is a recorded or mutating
+call because audited GETs create an upstream audit event and all other KMS
+routes are mutations.
 
-Bulk private-key reveal checks at most eight keys concurrently and shares the
-client's upstream HTTP budget across requests and client clones. All preflights
-must finish within one upstream timeout (10 seconds with the standard settings),
-including authentication and capacity waits. Every key must pass scope and
-availability checks before the single bulk export request. Returned keys follow
-the requested order even if Infisical returns a different order.
+Bulk private-key reveal checks the project of the first key, because Infisical
+refuses a request whose keys belong to different projects. The keys come back
+in the order Infisical returns them, each with its `keyId`.
 
 A preflight failure or deadline reports the number of validated keys and states
 that the bulk export request was not sent. Other reads may already have reached
@@ -1025,14 +1019,15 @@ and reconciling an uncertain result. Pacing guidance never authorizes automatic
 mutation replay. A generic upstream 404 is `notFound`; it does not establish that
 an API route is unavailable. Compiled omissions remain capability-discovery facts.
 
-`effect: "notStarted"` means the final action was not initiated, as with a failed
-capacity reservation or KMS bulk preflight. `preflightObservationsPossible` is true
-when earlier preflight reads may have created audit events, false when refusal is
-known to precede them, and omitted when that phase is unknown. `effect: "unknown"`
-requires reconciliation; transport failure, invalid responses, and post-execution
-delivery failures cannot prove that nothing happened. Queue and authentication
-failures do not erase possible earlier operation steps. Successful receipts retain
-their existing `applied` or `approvalRequired` outcomes where those receipts apply.
+`effect: "notStarted"` means the final action was not initiated, as with a
+failed capacity reservation or a failed check before a change.
+`preflightObservationsPossible` is true when earlier preflight reads may have
+created audit events, false when refusal is known to precede them, and omitted
+when that phase is unknown. `effect: "unknown"` requires reconciliation;
+transport failure, invalid responses, and post-execution delivery failures
+cannot prove that nothing happened. Queue and authentication failures do not
+erase possible earlier operation steps. Successful receipts retain their
+existing `applied` or `approvalRequired` outcomes where those receipts apply.
 
 Malformed executor envelopes, unknown operations, and wrong executor routing
 stay protocol errors. Invalid sensitive values are never repeated in correction

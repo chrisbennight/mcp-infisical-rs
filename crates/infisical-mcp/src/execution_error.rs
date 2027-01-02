@@ -281,28 +281,11 @@ impl ExecutionError {
                 result.request_id = Self::from_resource(cause).request_id;
                 result
             }
-            ResourceError::KmsInput(_) => {
+            ResourceError::KmsInput(_) | ResourceError::Precondition(_) => {
                 let mut result = Self::new(
                     Category::Validation,
                     Effect::NotStarted,
                     Recovery::CorrectRequest,
-                    error.to_string(),
-                );
-                result.preflight_observations_possible = Some(true);
-                result
-            }
-            ResourceError::KmsBulkPreflightFailed { source, .. } => {
-                let mut result = Self::from_resource(source);
-                result.effect = Effect::NotStarted;
-                result.preflight_observations_possible = Some(true);
-                result.correction = error.to_string();
-                result
-            }
-            ResourceError::KmsBulkPreflightTimeout { .. } => {
-                let mut result = Self::new(
-                    Category::Capacity,
-                    Effect::NotStarted,
-                    Recovery::Wait,
                     error.to_string(),
                 );
                 result.preflight_observations_possible = Some(true);
@@ -328,10 +311,7 @@ impl ExecutionError {
                 error.to_string(),
             ),
             ResourceError::Pagination(_)
-            | ResourceError::Precondition(_)
             | ResourceError::InvalidAppAutomationScope
-            | ResourceError::InvalidKmsKeyUsage
-            | ResourceError::KmsKeyDisabled
             | ResourceError::InvalidCertificateAuthorityScope
             | ResourceError::InvalidCertificateAuthorityCertificateState
             | ResourceError::InvalidCertificatePolicyScope
@@ -354,7 +334,6 @@ impl ExecutionError {
             ),
             ResourceError::CertificateIssuanceResponseUnverified { .. }
             | ResourceError::CollectionTooLarge
-            | ResourceError::InvalidKmsResponse
             | ResourceError::InvalidCertificateAuthorityResponse
             | ResourceError::InvalidCertificatePolicyResponse
             | ResourceError::InvalidCertificateInventoryResponse
@@ -410,13 +389,9 @@ mod tests {
         let text = final_request["correction"].as_str().unwrap();
         assert!(text.contains("request timed out: deadline elapsed"));
         assert!(final_request.get("preflightObservationsPossible").is_none());
-        let preflight = value(ExecutionError::from_resource(
-            &ResourceError::KmsBulkPreflightFailed {
-                validated: 1,
-                requested: 2,
-                source: Box::new(ResourceError::Client(transport)),
-            },
-        ));
+        let preflight = value(ExecutionError::from_resource(&ResourceError::Precondition(
+            "the key belongs to another project".into(),
+        )));
         assert_eq!(preflight["effect"], "notStarted");
         assert_eq!(preflight["preflightObservationsPossible"], true);
     }

@@ -116,11 +116,9 @@ pub use identity_universal_auth::{
     UniversalAuthSettings,
 };
 pub use kms::{
-    KmsBulkImportEntry, KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData,
-    KmsDecryptedData, KmsImportError, KmsImportedKey, KmsInputError, KmsKey, KmsKeyAlgorithm,
-    KmsKeyChange, KmsKeyCreation, KmsKeyId, KmsKeyListRequest, KmsKeyMaterial, KmsKeyName,
-    KmsKeyUsage, KmsPrivateKey, KmsPublicKey, KmsSignature, KmsSigningAlgorithm,
-    KmsSigningAlgorithms, KmsVerification, MAX_KMS_BULK_KEYS, MAX_KMS_PAYLOAD_BYTES,
+    KmsBulkImportEntry, KmsData, KmsInputError, KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation,
+    KmsKeyId, KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage, KmsSigningAlgorithm,
+    MAX_KMS_BULK_KEYS, MAX_KMS_PAYLOAD_BYTES,
 };
 #[doc(hidden)]
 pub use network::{

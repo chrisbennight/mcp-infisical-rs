@@ -162,22 +162,18 @@ without replay. Other providers remain unavailable without a generic JSON
 escape hatch.
 
 KMS is a separate high-risk boundary. The API layer owns the exact v1 routes,
-closed key-usage, key-algorithm, and signing-algorithm enums, bounded base64
-decoding, project/key ownership checks, disabled-key checks, and response
-reflection validation. All KMS GETs create upstream audit events and use the
-non-replaying observable-read path; all other operations use the single-attempt
-mutation path. Key creation validates its project first, and key-targeted
-operations perform an exact audited preflight before a write or reveal. Key
-projections require the upstream disabled-state field instead of assuming that
-an incomplete response describes an active key. Validated import material
+closed key-usage, key-algorithm, and signing-algorithm enums, and base64
+checks of the input. All KMS GETs create upstream audit events and use the
+non-replaying observable-read path; all other operations use the
+single-attempt mutation path. Key-targeted operations perform an exact audited
+read that checks the key's project before a write or reveal. Infisical itself
+refuses a disabled key, a wrong key usage, and a signing algorithm of another
+key family, and its reply is returned unchanged. Validated import material
 retains its algorithm so later request construction cannot reinterpret it.
-Plaintext and private key material leave through the MCP layer's three
-declared reveal serializers. Decoded data can reach Infisical's own one-MiB
-limit, which fits beneath the default 2 MiB ingress limit; bulk imports return
-Infisical's per-key messages. Signing-algorithm discovery requires the exact
-set for the preflighted key. Sign and verify validate digest mode before the
-preflight, then bind the requested signing algorithm to the immutable key
-family observed by that preflight before the cryptographic mutation. ML-DSA
+Plaintext and private key material leave through three declared reveal
+operations. Decoded data can reach Infisical's own one-MiB limit, which fits
+beneath the default 2 MiB ingress limit; bulk imports return Infisical's
+per-key messages. Sign and verify check digest mode before the request. ML-DSA
 variants remain exact typed options while Infisical enforces its `kmsPqc` plan
 entitlement.
 
@@ -453,15 +449,16 @@ passed on as sent. The raw response buffer is zeroized on drop.
 
 Serving mode validates and constructs the Universal Auth client before the
 listener binds. Each stateless MCP service instance receives a clone of the
-same bounded client, so access-token caching and refresh single-flight state are
-shared across requests. Local discovery tools do not contact Infisical; resource
-tools return upstream failures and known-operation argument failures as MCP tool
-errors with structured recovery facts and matching JSON text. Malformed executor
-envelopes, unknown operations, and incorrect executor routing remain protocol
-errors. Error categories come from exhaustive typed matches, never message parsing.
-The executor attaches only the resolved registry name. A transport failure has an
-unknown effect state; a failed KMS preflight records that the final action was
-not started while acknowledging possible earlier access events.
+same bounded client, so access-token caching and refresh single-flight state
+are shared across requests. Local discovery tools do not contact Infisical;
+resource tools return upstream failures and known-operation argument failures
+as MCP tool errors with structured recovery facts and matching JSON text.
+Malformed executor envelopes, unknown operations, and incorrect executor
+routing remain protocol errors. Error categories come from exhaustive typed
+matches, never message parsing. The executor attaches only the resolved
+registry name. A transport failure has an unknown effect state; a failed check
+before a change records that the final action was not started while
+acknowledging possible earlier access events.
 
 ## Reveal transfer plane
 

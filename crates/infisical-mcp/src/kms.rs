@@ -6,13 +6,11 @@ use super::{
     KMS_KEYS_DELETE_TOOL, KMS_KEYS_GET_BY_NAME_TOOL, KMS_KEYS_GET_TOOL, KMS_KEYS_LIST_TOOL,
     KMS_KEYS_UPDATE_TOOL, KMS_PRIVATE_KEY_REVEAL_TOOL, KMS_PRIVATE_KEYS_BULK_REVEAL_TOOL,
     KMS_PUBLIC_KEY_GET_TOOL, KMS_SIGN_TOOL, KMS_SIGNING_ALGORITHMS_LIST_TOOL, KMS_VERIFY_TOOL,
-    KmsBulkImportEntry, KmsBulkPrivateKey, KmsData, KmsDecryptedData, KmsKeyAlgorithm,
-    KmsKeyChange, KmsKeyCreation, KmsKeyId, KmsKeyListRequest, KmsKeyMaterial, KmsKeyName,
-    KmsKeyUsage, KmsPrivateKey, KmsSigningAlgorithm, MAX_KMS_BULK_KEYS, McpError, ProjectId,
-    SecretDeliveryMode, SecretDisposition, SecretFilePlane, SecretFileReference, SecretValue,
-    Serialize, SerializeStruct, Serializer, default_page_limit, delivered_result,
-    deserialize_secret_input, invalid_input, page_request, parse_arguments, resolve_delivery,
-    tool_result,
+    KmsBulkImportEntry, KmsData, KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId,
+    KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage, KmsSigningAlgorithm,
+    MAX_KMS_BULK_KEYS, McpError, ProjectId, RevealedReply, SecretDeliveryMode, SecretFilePlane,
+    SecretValue, default_page_limit, delivered_result, deserialize_secret_input, invalid_input,
+    page_request, parse_arguments, resolve_delivery, tool_result,
 };
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -332,190 +330,6 @@ pub(super) struct KmsVerifyInput {
     is_digest: bool,
 }
 
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-pub(super) struct KmsDecryptedDataOutput {
-    /// Canonical UUID of the key used for decryption.
-    key_id: String,
-    /// Explicitly revealed canonical base64 plaintext, present only for inline delivery.
-    /// This field is sensitive.
-    #[schemars(with = "Option<String>")]
-    plaintext: Option<SecretValue>,
-    /// Out-of-context reference to the plaintext, present only for reference delivery.
-    /// The envelope's data carries a plaintext field.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl KmsDecryptedDataOutput {
-    fn deliver(
-        value: KmsDecryptedData,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            KMS_DECRYPT_TOOL,
-            || serde_json::json!({ "plaintext": value.plaintext.expose_secret() }),
-        )?;
-        Ok(Self {
-            key_id: value.key_id,
-            plaintext: secret_file.is_none().then_some(value.plaintext),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for KmsDecryptedDataOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("KmsDecryptedDataOutput", 2)?;
-        output.serialize_field("keyId", &self.key_id)?;
-        if let Some(value) = &self.plaintext {
-            output.serialize_field("plaintext", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.end()
-    }
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-pub(super) struct KmsPrivateKeyOutput {
-    /// Canonical UUID of the revealed key.
-    key_id: String,
-    /// Explicitly revealed canonical base64 private key, present only for inline
-    /// delivery. This field is sensitive.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context reference to the private key, present only for reference delivery.
-    /// The envelope's data carries a privateKey field.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl KmsPrivateKeyOutput {
-    fn deliver(value: KmsPrivateKey, disposition: SecretDisposition<'_>) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            KMS_PRIVATE_KEY_REVEAL_TOOL,
-            || serde_json::json!({ "privateKey": value.private_key.expose_secret() }),
-        )?;
-        Ok(Self {
-            key_id: value.key_id,
-            private_key: secret_file.is_none().then_some(value.private_key),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for KmsPrivateKeyOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("KmsPrivateKeyOutput", 2)?;
-        output.serialize_field("keyId", &self.key_id)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.end()
-    }
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-pub(super) struct KmsBulkPrivateKeyOutput {
-    /// Canonical UUID of the revealed key.
-    key_id: String,
-    /// Canonical key name reflected by the exact preflight.
-    name: String,
-    /// Fixed cryptographic purpose of the key.
-    key_usage: KmsKeyUsage,
-    /// Exact algorithm of the key.
-    algorithm: KmsKeyAlgorithm,
-    /// Explicitly revealed canonical base64 private key, present only for inline
-    /// delivery. This field is sensitive.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Optional canonical base64 public key.
-    public_key: Option<String>,
-}
-
-impl Serialize for KmsBulkPrivateKeyOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("KmsBulkPrivateKeyOutput", 6)?;
-        output.serialize_field("keyId", &self.key_id)?;
-        output.serialize_field("name", &self.name)?;
-        output.serialize_field("keyUsage", &self.key_usage)?;
-        output.serialize_field("algorithm", &self.algorithm)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        output.serialize_field("publicKey", &self.public_key)?;
-        output.end()
-    }
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct KmsBulkPrivateKeysOutput {
-    /// Opaque project identifier validated for every returned key.
-    project_id: String,
-    /// Exact bounded set of revealed keys; their private material is inline only for
-    /// inline delivery.
-    keys: Vec<KmsBulkPrivateKeyOutput>,
-    /// Out-of-context reference to every revealed private key, present only for
-    /// reference delivery. The envelope's data carries a keys array of keyId, name, and
-    /// privateKey fields.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    secret_file: Option<SecretFileReference>,
-}
-
-impl KmsBulkPrivateKeysOutput {
-    fn deliver(
-        project_id: String,
-        keys: Vec<KmsBulkPrivateKey>,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(KMS_PRIVATE_KEYS_BULK_REVEAL_TOOL, || {
-            serde_json::json!({
-                "keys": keys
-                    .iter()
-                    .map(|key| {
-                        serde_json::json!({
-                            "keyId": key.key_id,
-                            "name": key.name,
-                            "privateKey": key.private_key.expose_secret(),
-                        })
-                    })
-                    .collect::<Vec<_>>(),
-            })
-        })?;
-        let inline = secret_file.is_none();
-        Ok(Self {
-            project_id,
-            keys: keys
-                .into_iter()
-                .map(|key| KmsBulkPrivateKeyOutput {
-                    key_id: key.key_id,
-                    name: key.name,
-                    key_usage: key.key_usage,
-                    algorithm: key.algorithm,
-                    private_key: inline.then_some(key.private_key),
-                    public_key: key.public_key,
-                })
-                .collect(),
-            secret_file,
-        })
-    }
-}
-
 pub(super) async fn dispatch_kms_workflow(
     client: &InfisicalClient,
     files: Option<&SecretFilePlane>,
@@ -626,7 +440,14 @@ async fn dispatch_kms_material_workflow(
             let (project_id, key_id) = input.target.into_parts()?;
             delivered_result(
                 client.reveal_kms_private_key(&project_id, &key_id).await,
-                |key| KmsPrivateKeyOutput::deliver(key, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        KMS_PRIVATE_KEY_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         KMS_KEYS_BULK_IMPORT_TOOL => {
@@ -644,12 +465,18 @@ async fn dispatch_kms_material_workflow(
             )?;
             let disposition = resolve_delivery(files, input.delivery)?;
             let (project_id, key_ids) = input.into_parts()?;
-            let project_id_output = project_id.as_str().to_owned();
             delivered_result(
                 client
                     .bulk_reveal_kms_private_keys(&project_id, key_ids)
                     .await,
-                |keys| KmsBulkPrivateKeysOutput::deliver(project_id_output, keys, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        KMS_PRIVATE_KEYS_BULK_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["keys"],
+                    )
+                },
             )
         }
         KMS_SIGNING_ALGORITHMS_LIST_TOOL => {
@@ -696,7 +523,14 @@ async fn dispatch_kms_cryptographic_workflow(
                 client
                     .kms_decrypt(&project_id, &key_id, input.ciphertext)
                     .await,
-                |data| KmsDecryptedDataOutput::deliver(data, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        KMS_DECRYPT_TOOL,
+                        reply,
+                        disposition,
+                        &["plaintext"],
+                    )
+                },
             )
         }
         KMS_SIGN_TOOL => {

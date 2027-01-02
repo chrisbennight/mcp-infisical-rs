@@ -1,21 +1,18 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use futures_util::{StreamExt, stream};
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, Serializer};
+use serde_json::Value;
 use thiserror::Error;
-
-#[cfg(test)]
-mod preflight_tests;
 
 use crate::{
     InfisicalClient, MutationOperation, ObservableReadOperation, Page, PageRequest, ProjectId,
     ResourceError, SecretValue,
-    client::{ApiVersion, DeserializedSecret, Endpoint, sealed},
-    reply::require,
-    resources::{is_bounded_text, is_uuid},
+    client::{ApiVersion, Endpoint, sealed},
+    reply::{require, upstream_page},
+    resources::is_uuid,
 };
 
 // Limits of Infisical's own KMS routes (`cmek-router.ts`).
@@ -27,9 +24,6 @@ const MAX_KMS_KEY_NAME_BYTES: usize = 32;
 const MAX_KMS_DESCRIPTION_BYTES: usize = 500;
 /// Most keys in one import or private-key export request.
 pub const MAX_KMS_BULK_KEYS: usize = 100;
-/// How many key checks run side by side; more keys only wait, none are refused.
-const MAX_CONCURRENT_KMS_PREFLIGHTS: usize = 8;
-
 /// Input validation failures for the closed KMS contract.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum KmsInputError {
@@ -174,28 +168,6 @@ impl KmsKeyAlgorithm {
             | Self::MlDsa87 => KmsKeyUsage::SignVerify,
         }
     }
-
-    fn signing_algorithms(self) -> &'static [KmsSigningAlgorithm] {
-        match self {
-            Self::Rsa4096 => &[
-                KmsSigningAlgorithm::RsaPssSha512,
-                KmsSigningAlgorithm::RsaPssSha384,
-                KmsSigningAlgorithm::RsaPssSha256,
-                KmsSigningAlgorithm::RsaPkcs1V15Sha512,
-                KmsSigningAlgorithm::RsaPkcs1V15Sha384,
-                KmsSigningAlgorithm::RsaPkcs1V15Sha256,
-            ],
-            Self::EccNistP256 | Self::EccNistP384 | Self::EccNistP521 => &[
-                KmsSigningAlgorithm::EcdsaSha512,
-                KmsSigningAlgorithm::EcdsaSha384,
-                KmsSigningAlgorithm::EcdsaSha256,
-            ],
-            Self::MlDsa44 => &[KmsSigningAlgorithm::MlDsa44],
-            Self::MlDsa65 => &[KmsSigningAlgorithm::MlDsa65],
-            Self::MlDsa87 => &[KmsSigningAlgorithm::MlDsa87],
-            Self::Aes256Gcm | Self::Aes128Gcm => &[],
-        }
-    }
 }
 
 /// Signature algorithms exposed by the pinned KMS signing routes.
@@ -229,37 +201,6 @@ pub enum KmsSigningAlgorithm {
 }
 
 impl KmsSigningAlgorithm {
-    fn supports_key(self, key_algorithm: KmsKeyAlgorithm) -> bool {
-        match key_algorithm {
-            KmsKeyAlgorithm::Rsa4096 => matches!(
-                self,
-                Self::RsaPssSha512
-                    | Self::RsaPssSha384
-                    | Self::RsaPssSha256
-                    | Self::RsaPkcs1V15Sha512
-                    | Self::RsaPkcs1V15Sha384
-                    | Self::RsaPkcs1V15Sha256
-            ),
-            KmsKeyAlgorithm::EccNistP256
-            | KmsKeyAlgorithm::EccNistP384
-            | KmsKeyAlgorithm::EccNistP521 => matches!(
-                self,
-                Self::EcdsaSha512 | Self::EcdsaSha384 | Self::EcdsaSha256
-            ),
-            KmsKeyAlgorithm::MlDsa44 => self == Self::MlDsa44,
-            KmsKeyAlgorithm::MlDsa65 => self == Self::MlDsa65,
-            KmsKeyAlgorithm::MlDsa87 => self == Self::MlDsa87,
-            KmsKeyAlgorithm::Aes256Gcm | KmsKeyAlgorithm::Aes128Gcm => false,
-        }
-    }
-
-    fn validate_key(self, key_algorithm: KmsKeyAlgorithm) -> Result<(), KmsInputError> {
-        if !self.supports_key(key_algorithm) {
-            return Err(KmsInputError::SigningAlgorithmMismatch);
-        }
-        Ok(())
-    }
-
     const fn digest_bytes(self) -> Option<usize> {
         match self {
             Self::RsaPkcs1V15Sha512 | Self::EcdsaSha512 => Some(64),
@@ -283,23 +224,6 @@ impl KmsSigningAlgorithm {
         }
         Ok(())
     }
-}
-
-/// Value-free KMS key metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct KmsKey {
-    pub id: String,
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    pub disabled: bool,
-    pub project_id: String,
-    pub key_usage: KmsKeyUsage,
-    pub algorithm: KmsKeyAlgorithm,
-    pub version: u64,
-    pub created_at: String,
-    pub updated_at: String,
 }
 
 /// Validated settings for one new KMS key.
@@ -423,21 +347,6 @@ impl KmsData {
     }
 }
 
-/// Base64 ciphertext returned by Infisical.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct KmsCiphertext {
-    pub key_id: String,
-    pub ciphertext: String,
-}
-
-/// Plaintext returned only by the explicit decrypt reveal operation.
-#[derive(Debug)]
-pub struct KmsDecryptedData {
-    pub key_id: String,
-    pub plaintext: SecretValue,
-}
-
 /// Base64 key material accepted only at the import boundary.
 #[derive(Debug)]
 pub struct KmsKeyMaterial(SecretValue, KmsKeyAlgorithm);
@@ -499,81 +408,6 @@ impl KmsBulkImportEntry {
     }
 }
 
-/// Successfully imported key identity.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct KmsImportedKey {
-    pub id: String,
-    pub name: String,
-}
-
-/// One per-key import failure with a fixed local message.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct KmsImportError {
-    pub name: String,
-    pub message: String,
-}
-
-/// Value-free bulk import result.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct KmsBulkImportResult {
-    pub project_id: String,
-    pub imported: Vec<KmsImportedKey>,
-    pub errors: Vec<KmsImportError>,
-}
-
-/// One explicit private-key reveal.
-#[derive(Debug)]
-pub struct KmsPrivateKey {
-    pub key_id: String,
-    pub private_key: SecretValue,
-}
-
-/// One entry in an explicit bulk private-key reveal.
-#[derive(Debug)]
-pub struct KmsBulkPrivateKey {
-    pub key_id: String,
-    pub name: String,
-    pub key_usage: KmsKeyUsage,
-    pub algorithm: KmsKeyAlgorithm,
-    pub private_key: SecretValue,
-    pub public_key: Option<String>,
-}
-
-/// Public key returned for an asymmetric KMS key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct KmsPublicKey {
-    pub key_id: String,
-    pub public_key: String,
-}
-
-/// Signing algorithms supported by one asymmetric KMS key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct KmsSigningAlgorithms {
-    pub key_id: String,
-    pub signing_algorithms: Vec<KmsSigningAlgorithm>,
-}
-
-/// Signature produced by one exact KMS key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct KmsSignature {
-    pub key_id: String,
-    pub signing_algorithm: KmsSigningAlgorithm,
-    pub signature: String,
-}
-
-/// Signature verification result from one exact KMS key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct KmsVerification {
-    pub key_id: String,
-    pub signing_algorithm: KmsSigningAlgorithm,
-    pub signature_valid: bool,
-}
-
 fn validate_description(value: Option<&str>) -> Result<(), KmsInputError> {
     if value.is_some_and(|value| {
         value.trim() != value
@@ -631,13 +465,6 @@ enum KmsOrderDirection {
     Desc,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ListKmsKeysResponse {
-    keys: Vec<KmsKeyWire>,
-    total_count: u64,
-}
-
 #[derive(Serialize)]
 struct GetKmsKeyQuery {
     #[serde(skip_serializing)]
@@ -650,27 +477,6 @@ struct GetKmsKeyByNameQuery {
     #[serde(skip_serializing)]
     key_name: KmsKeyName,
     project_id: String,
-}
-
-#[derive(Deserialize)]
-struct KmsKeyResponse {
-    key: KmsKeyWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct KmsKeyWire {
-    id: String,
-    name: String,
-    #[serde(default)]
-    description: Option<String>,
-    is_disabled: bool,
-    project_id: Option<String>,
-    key_usage: KmsKeyUsage,
-    encryption_algorithm: KmsKeyAlgorithm,
-    version: u64,
-    created_at: String,
-    updated_at: String,
 }
 
 #[derive(Serialize)]
@@ -717,34 +523,12 @@ struct EncryptRequest {
     plaintext: SecretValue,
 }
 
-#[derive(Deserialize)]
-struct EncryptResponse {
-    ciphertext: String,
-}
-
 #[derive(Serialize)]
 struct DecryptRequest {
     #[serde(skip_serializing)]
     key_id: KmsKeyId,
     #[serde(serialize_with = "serialize_secret")]
     ciphertext: SecretValue,
-}
-
-#[derive(Deserialize)]
-struct DecryptResponse {
-    plaintext: DeserializedSecret,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PublicKeyResponse {
-    public_key: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PrivateKeyResponse {
-    private_key: DeserializedSecret,
 }
 
 #[derive(Serialize)]
@@ -764,51 +548,10 @@ struct BulkImportEntryWire {
     key_material: SecretValue,
 }
 
-#[derive(Deserialize)]
-struct BulkImportResponse {
-    keys: Vec<KmsImportedKeyWire>,
-    errors: Vec<KmsImportErrorWire>,
-}
-
-#[derive(Deserialize)]
-struct KmsImportErrorWire {
-    name: String,
-    message: String,
-}
-
-#[derive(Deserialize)]
-struct KmsImportedKeyWire {
-    id: String,
-    name: String,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BulkPrivateKeyRequest {
     key_ids: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct BulkPrivateKeyResponse {
-    keys: Vec<BulkPrivateKeyWire>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BulkPrivateKeyWire {
-    key_id: String,
-    name: String,
-    key_usage: KmsKeyUsage,
-    algorithm: KmsKeyAlgorithm,
-    private_key: DeserializedSecret,
-    #[serde(default)]
-    public_key: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SigningAlgorithmsResponse {
-    signing_algorithms: Vec<KmsSigningAlgorithm>,
 }
 
 #[derive(Serialize)]
@@ -820,14 +563,6 @@ struct SignRequest {
     is_digest: bool,
     #[serde(serialize_with = "serialize_secret")]
     data: SecretValue,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SignResponse {
-    signature: String,
-    key_id: String,
-    signing_algorithm: KmsSigningAlgorithm,
 }
 
 #[derive(Serialize)]
@@ -842,14 +577,6 @@ struct VerifyRequest {
     signature: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct VerifyResponse {
-    signature_valid: bool,
-    key_id: String,
-    signing_algorithm: KmsSigningAlgorithm,
-}
-
 fn serialize_secret<S>(value: &SecretValue, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
@@ -861,7 +588,7 @@ struct ListKmsKeys;
 impl sealed::Sealed for ListKmsKeys {}
 impl ObservableReadOperation for ListKmsKeys {
     type Query = ListKmsKeysQuery;
-    type Output = ListKmsKeysResponse;
+    type Output = Value;
 
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V1, "kms/keys")
@@ -872,7 +599,7 @@ struct GetKmsKey;
 impl sealed::Sealed for GetKmsKey {}
 impl ObservableReadOperation for GetKmsKey {
     type Query = GetKmsKeyQuery;
-    type Output = KmsKeyResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(ApiVersion::V1, ["kms", "keys", query.key_id.as_str()])
@@ -883,7 +610,7 @@ struct GetKmsKeyByName;
 impl sealed::Sealed for GetKmsKeyByName {}
 impl ObservableReadOperation for GetKmsKeyByName {
     type Query = GetKmsKeyByNameQuery;
-    type Output = KmsKeyResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -917,63 +644,63 @@ macro_rules! kms_mutation {
 kms_mutation!(
     CreateKmsKey,
     CreateKmsKeyRequest,
-    KmsKeyResponse,
+    Value,
     Method::POST,
     |_input: &CreateKmsKeyRequest| Vec::<String>::new()
 );
 kms_mutation!(
     UpdateKmsKey,
     UpdateKmsKeyRequest,
-    KmsKeyResponse,
+    Value,
     Method::PATCH,
     |input: &UpdateKmsKeyRequest| vec![input.key_id.as_str().to_owned()]
 );
 kms_mutation!(
     DeleteKmsKey,
     DeleteKmsKeyRequest,
-    KmsKeyResponse,
+    Value,
     Method::DELETE,
     |input: &DeleteKmsKeyRequest| vec![input.key_id.as_str().to_owned()]
 );
 kms_mutation!(
     Encrypt,
     EncryptRequest,
-    EncryptResponse,
+    Value,
     Method::POST,
     |input: &EncryptRequest| vec![input.key_id.as_str().to_owned(), "encrypt".to_owned()]
 );
 kms_mutation!(
     Decrypt,
     DecryptRequest,
-    DecryptResponse,
+    Value,
     Method::POST,
     |input: &DecryptRequest| vec![input.key_id.as_str().to_owned(), "decrypt".to_owned()]
 );
 kms_mutation!(
     BulkImport,
     BulkImportRequest,
-    BulkImportResponse,
+    Value,
     Method::POST,
     |_input: &BulkImportRequest| vec!["bulk-import".to_owned()]
 );
 kms_mutation!(
     BulkPrivateKeyReveal,
     BulkPrivateKeyRequest,
-    BulkPrivateKeyResponse,
+    Value,
     Method::POST,
     |_input: &BulkPrivateKeyRequest| vec!["bulk-export-private-keys".to_owned()]
 );
 kms_mutation!(
     Sign,
     SignRequest,
-    SignResponse,
+    Value,
     Method::POST,
     |input: &SignRequest| vec![input.key_id.as_str().to_owned(), "sign".to_owned()]
 );
 kms_mutation!(
     Verify,
     VerifyRequest,
-    VerifyResponse,
+    Value,
     Method::POST,
     |input: &VerifyRequest| vec![input.key_id.as_str().to_owned(), "verify".to_owned()]
 );
@@ -982,7 +709,7 @@ struct GetPublicKey;
 impl sealed::Sealed for GetPublicKey {}
 impl ObservableReadOperation for GetPublicKey {
     type Query = KeyActionQuery;
-    type Output = PublicKeyResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -996,7 +723,7 @@ struct GetPrivateKey;
 impl sealed::Sealed for GetPrivateKey {}
 impl ObservableReadOperation for GetPrivateKey {
     type Query = KeyActionQuery;
-    type Output = PrivateKeyResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -1010,7 +737,7 @@ struct ListSigningAlgorithms;
 impl sealed::Sealed for ListSigningAlgorithms {}
 impl ObservableReadOperation for ListSigningAlgorithms {
     type Query = KeyActionQuery;
-    type Output = SigningAlgorithmsResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -1020,116 +747,18 @@ impl ObservableReadOperation for ListSigningAlgorithms {
     }
 }
 
-fn kms_key_from_wire(
-    wire: KmsKeyWire,
-    project_id: &ProjectId,
-    expected_id: Option<&KmsKeyId>,
-    expected_name: Option<&KmsKeyName>,
-) -> Result<KmsKey, ResourceError> {
-    let id = KmsKeyId::new(wire.id).map_err(|_| ResourceError::InvalidKmsResponse)?;
-    let name = KmsKeyName::new(wire.name).map_err(|_| ResourceError::InvalidKmsResponse)?;
-    validate_description(wire.description.as_deref())
-        .map_err(|_| ResourceError::InvalidKmsResponse)?;
-    if wire.project_id.as_deref() != Some(project_id.as_str())
-        || wire.encryption_algorithm.usage() != wire.key_usage
-        || expected_id.is_some_and(|expected| expected != &id)
-        || expected_name.is_some_and(|expected| expected != &name)
-        || wire.version == 0
-        || !is_bounded_text(&wire.created_at, 128)
-        || !is_bounded_text(&wire.updated_at, 128)
-    {
-        return Err(ResourceError::InvalidKmsResponse);
-    }
-    Ok(KmsKey {
-        id: id.as_str().to_owned(),
-        name: name.as_str().to_owned(),
-        description: wire.description,
-        disabled: wire.is_disabled,
-        project_id: project_id.as_str().to_owned(),
-        key_usage: wire.key_usage,
-        algorithm: wire.encryption_algorithm,
-        version: wire.version,
-        created_at: wire.created_at,
-        updated_at: wire.updated_at,
-    })
-}
-
-fn created_kms_key_from_wire(
-    wire: KmsKeyWire,
-    project_id: &ProjectId,
-    creation: &KmsKeyCreation,
-) -> Result<KmsKey, ResourceError> {
-    let key = kms_key_from_wire(wire, project_id, None, Some(&creation.name))?;
-    if key.description != creation.description || key.algorithm != creation.algorithm {
-        return Err(ResourceError::InvalidKmsResponse);
-    }
-    Ok(key)
-}
-
-fn updated_kms_key_from_wire(
-    wire: KmsKeyWire,
-    project_id: &ProjectId,
-    key_id: &KmsKeyId,
-    change: &KmsKeyChange,
-) -> Result<KmsKey, ResourceError> {
-    let key = kms_key_from_wire(wire, project_id, Some(key_id), change.name.as_ref())?;
-    if change
-        .description
-        .as_ref()
-        .is_some_and(|description| key.description.as_ref() != Some(description))
-        || change
-            .disabled
-            .is_some_and(|disabled| key.disabled != disabled)
-    {
-        return Err(ResourceError::InvalidKmsResponse);
-    }
-    Ok(key)
-}
-
 impl InfisicalClient {
-    async fn ensure_kms_project(&self, project_id: &ProjectId) -> Result<(), ResourceError> {
-        let project = self.get_project(project_id).await?;
-        require("kms.keys", &project, "/project/id", project_id.as_str())?;
-        Ok(())
-    }
-
-    async fn preflight_kms_key(
-        &self,
-        project_id: &ProjectId,
-        key_id: &KmsKeyId,
-        usage: Option<KmsKeyUsage>,
-    ) -> Result<KmsKey, ResourceError> {
-        let key = self.get_kms_key(project_id, key_id).await?;
-        if usage.is_some_and(|usage| key.key_usage != usage) {
-            return Err(ResourceError::InvalidKmsKeyUsage);
-        }
-        Ok(key)
-    }
-
-    async fn preflight_active_kms_key(
-        &self,
-        project_id: &ProjectId,
-        key_id: &KmsKeyId,
-        usage: Option<KmsKeyUsage>,
-    ) -> Result<KmsKey, ResourceError> {
-        let key = self.preflight_kms_key(project_id, key_id, usage).await?;
-        if key.disabled {
-            return Err(ResourceError::KmsKeyDisabled);
-        }
-        Ok(key)
-    }
-
-    /// List one bounded, audited page of value-free project KMS keys.
+    /// List one bounded, audited page of project KMS keys.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, response-contract, or pagination error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_kms_keys(
         &self,
         mut request: KmsKeyListRequest,
-    ) -> Result<Page<KmsKey>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         request.page = request.page.clamped_to(100);
-        let response = self
+        let reply = self
             .execute_observable_read::<ListKmsKeys>(&ListKmsKeysQuery {
                 project_id: request.project_id.as_str().to_owned(),
                 offset: request.page.offset(),
@@ -1143,69 +772,52 @@ impl InfisicalClient {
                 search: request.search,
             })
             .await?;
-        let returned =
-            u64::try_from(response.keys.len()).map_err(|_| ResourceError::InvalidKmsResponse)?;
-        let offset = u64::from(request.page.offset());
-        let end = offset
-            .checked_add(returned)
-            .ok_or(ResourceError::InvalidKmsResponse)?;
-        let returned_below_limit = response.keys.len() < request.page.limit();
-        let page_fits_total = if returned == 0 {
-            offset >= response.total_count
-        } else if returned_below_limit {
-            end == response.total_count
-        } else {
-            end <= response.total_count
-        };
-        if response.keys.len() > request.page.limit() || !page_fits_total {
-            return Err(ResourceError::InvalidKmsResponse);
-        }
-        let keys = response
-            .keys
-            .into_iter()
-            .map(|key| kms_key_from_wire(key, &request.project_id, None, None))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Page::new(request.page, keys, Some(response.total_count))?)
+        upstream_page("kms.keys.list", reply, "keys", request.page)
     }
 
     /// Get one exact, audited KMS key by ID.
     ///
     /// # Errors
     ///
-    /// Returns a typed client or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_kms_key(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
-    ) -> Result<KmsKey, ResourceError> {
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        let reply = self
             .execute_observable_read::<GetKmsKey>(&GetKmsKeyQuery {
                 key_id: key_id.clone(),
             })
             .await?;
-        kms_key_from_wire(response.key, project_id, Some(key_id), None)
+        require(
+            "kms.keys.get",
+            &reply,
+            "/key/projectId",
+            project_id.as_str(),
+        )?;
+        Ok(reply)
     }
 
     /// Get one exact, audited KMS key by project and name.
     ///
     /// # Errors
     ///
-    /// Returns a typed client or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_kms_key_by_name(
         &self,
         project_id: &ProjectId,
         key_name: &KmsKeyName,
-    ) -> Result<KmsKey, ResourceError> {
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        Ok(self
             .execute_observable_read::<GetKmsKeyByName>(&GetKmsKeyByNameQuery {
                 key_name: key_name.clone(),
                 project_id: project_id.as_str().to_owned(),
             })
-            .await?;
-        kms_key_from_wire(response.key, project_id, None, Some(key_name))
+            .await?)
     }
 
-    /// Create one project KMS key after validating its owning project.
+    /// Create one project KMS key.
     ///
     /// # Errors
     ///
@@ -1215,190 +827,151 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         creation: KmsKeyCreation,
-    ) -> Result<KmsKey, ResourceError> {
-        self.ensure_kms_project(project_id).await?;
-        let request = CreateKmsKeyRequest {
-            project_id: project_id.as_str().to_owned(),
-            name: creation.name.as_str().to_owned(),
-            description: creation.description.clone(),
-            key_usage: creation.key_usage,
-            encryption_algorithm: creation.algorithm,
-        };
-        let response = self.execute_mutation::<CreateKmsKey>(&request).await?;
-        created_kms_key_from_wire(response.key, project_id, &creation)
+    ) -> Result<Value, ResourceError> {
+        Ok(self
+            .execute_mutation::<CreateKmsKey>(&CreateKmsKeyRequest {
+                project_id: project_id.as_str().to_owned(),
+                name: creation.name.as_str().to_owned(),
+                description: creation.description,
+                key_usage: creation.key_usage,
+                encryption_algorithm: creation.algorithm,
+            })
+            .await?)
     }
 
-    /// Update one exact KMS key after scope preflight.
+    /// Update one exact KMS key, after checking its project.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn update_kms_key(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
         change: KmsKeyChange,
-    ) -> Result<KmsKey, ResourceError> {
-        self.preflight_kms_key(project_id, key_id, None).await?;
-        let request = UpdateKmsKeyRequest {
-            key_id: key_id.clone(),
-            name: change.name.as_ref().map(|name| name.as_str().to_owned()),
-            description: change.description.clone(),
-            is_disabled: change.disabled,
-        };
-        let response = self.execute_mutation::<UpdateKmsKey>(&request).await?;
-        updated_kms_key_from_wire(response.key, project_id, key_id, &change)
+    ) -> Result<Value, ResourceError> {
+        self.get_kms_key(project_id, key_id).await?;
+        Ok(self
+            .execute_mutation::<UpdateKmsKey>(&UpdateKmsKeyRequest {
+                key_id: key_id.clone(),
+                name: change.name.map(|name| name.as_str().to_owned()),
+                description: change.description,
+                is_disabled: change.disabled,
+            })
+            .await?)
     }
 
-    /// Delete one exact KMS key after scope preflight.
+    /// Delete one exact KMS key, after checking its project.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn delete_kms_key(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
-    ) -> Result<KmsKey, ResourceError> {
-        self.preflight_kms_key(project_id, key_id, None).await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_kms_key(project_id, key_id).await?;
+        Ok(self
             .execute_mutation::<DeleteKmsKey>(&DeleteKmsKeyRequest {
                 key_id: key_id.clone(),
             })
-            .await?;
-        kms_key_from_wire(response.key, project_id, Some(key_id), None)
+            .await?)
     }
 
     /// Encrypt base64 data with one exact symmetric KMS key.
     ///
     /// # Errors
     ///
-    /// Returns a scope, usage, typed client, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn kms_encrypt(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
         data: KmsData,
-    ) -> Result<KmsCiphertext, ResourceError> {
-        self.preflight_active_kms_key(project_id, key_id, Some(KmsKeyUsage::EncryptDecrypt))
-            .await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_kms_key(project_id, key_id).await?;
+        Ok(self
             .execute_mutation::<Encrypt>(&EncryptRequest {
                 key_id: key_id.clone(),
                 plaintext: data.0,
             })
-            .await?;
-        validate_base64(&response.ciphertext, Some(MAX_KMS_CIPHERTEXT_BYTES), false)
-            .map_err(|_| ResourceError::InvalidKmsResponse)?;
-        Ok(KmsCiphertext {
-            key_id: key_id.as_str().to_owned(),
-            ciphertext: response.ciphertext,
-        })
+            .await?)
     }
 
     /// Decrypt one base64 ciphertext through the explicit reveal boundary.
     ///
     /// # Errors
     ///
-    /// Returns a scope, usage, typed client, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn kms_decrypt(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
         ciphertext: SecretValue,
-    ) -> Result<KmsDecryptedData, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         validate_base64(
             ciphertext.expose_secret(),
             Some(MAX_KMS_CIPHERTEXT_BYTES),
             false,
         )?;
-        self.preflight_active_kms_key(project_id, key_id, Some(KmsKeyUsage::EncryptDecrypt))
-            .await?;
-        let response = self
+        self.get_kms_key(project_id, key_id).await?;
+        Ok(self
             .execute_mutation::<Decrypt>(&DecryptRequest {
                 key_id: key_id.clone(),
                 ciphertext,
             })
-            .await?;
-        validate_base64(
-            response.plaintext.0.expose_secret(),
-            Some(MAX_KMS_PAYLOAD_BYTES),
-            true,
-        )
-        .map_err(|_| ResourceError::InvalidKmsResponse)?;
-        Ok(KmsDecryptedData {
-            key_id: key_id.as_str().to_owned(),
-            plaintext: response.plaintext.0,
-        })
+            .await?)
     }
 
     /// Get the public key for one exact asymmetric KMS key.
     ///
     /// # Errors
     ///
-    /// Returns a scope, usage, typed client, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_kms_public_key(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
-    ) -> Result<KmsPublicKey, ResourceError> {
-        self.preflight_active_kms_key(project_id, key_id, Some(KmsKeyUsage::SignVerify))
-            .await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_kms_key(project_id, key_id).await?;
+        Ok(self
             .execute_observable_read::<GetPublicKey>(&KeyActionQuery {
                 key_id: key_id.clone(),
             })
-            .await?;
-        validate_base64(&response.public_key, None, false)
-            .map_err(|_| ResourceError::InvalidKmsResponse)?;
-        Ok(KmsPublicKey {
-            key_id: key_id.as_str().to_owned(),
-            public_key: response.public_key,
-        })
+            .await?)
     }
 
     /// Reveal private key material for one exact KMS key.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn reveal_kms_private_key(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
-    ) -> Result<KmsPrivateKey, ResourceError> {
-        self.preflight_active_kms_key(project_id, key_id, None)
-            .await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_kms_key(project_id, key_id).await?;
+        Ok(self
             .execute_observable_read::<GetPrivateKey>(&KeyActionQuery {
                 key_id: key_id.clone(),
             })
-            .await?;
-        validate_base64(response.private_key.0.expose_secret(), None, false)
-            .map_err(|_| ResourceError::InvalidKmsResponse)?;
-        Ok(KmsPrivateKey {
-            key_id: key_id.as_str().to_owned(),
-            private_key: response.private_key.0,
-        })
+            .await?)
     }
 
     /// Import one to one hundred typed keys within the aggregate material bound.
     ///
     /// # Errors
     ///
-    /// Returns a scope, bounded-input, typed client, or response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn bulk_import_kms_keys(
         &self,
         project_id: &ProjectId,
         entries: Vec<KmsBulkImportEntry>,
-    ) -> Result<KmsBulkImportResult, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         validate_bulk_import_entries(&entries)?;
-        let expected_names = entries
-            .iter()
-            .map(|entry| entry.name.as_str().to_owned())
-            .collect::<HashSet<_>>();
-        self.ensure_kms_project(project_id).await?;
-        let response = self
+        Ok(self
             .execute_mutation::<BulkImport>(&BulkImportRequest {
                 project_id: project_id.as_str().to_owned(),
                 keys: entries
@@ -1411,212 +984,55 @@ impl InfisicalClient {
                     })
                     .collect(),
             })
-            .await?;
-        if response.keys.len() + response.errors.len() != expected_names.len() {
-            return Err(ResourceError::InvalidKmsResponse);
-        }
-        let mut returned_names = HashSet::new();
-        let imported = response
-            .keys
-            .into_iter()
-            .map(|key| {
-                let id = KmsKeyId::new(key.id).map_err(|_| ResourceError::InvalidKmsResponse)?;
-                let name =
-                    KmsKeyName::new(key.name).map_err(|_| ResourceError::InvalidKmsResponse)?;
-                if !expected_names.contains(name.as_str())
-                    || !returned_names.insert(name.as_str().to_owned())
-                {
-                    return Err(ResourceError::InvalidKmsResponse);
-                }
-                Ok(KmsImportedKey {
-                    id: id.as_str().to_owned(),
-                    name: name.as_str().to_owned(),
-                })
-            })
-            .collect::<Result<Vec<_>, ResourceError>>()?;
-        let errors = response
-            .errors
-            .into_iter()
-            .map(|error| {
-                let name =
-                    KmsKeyName::new(error.name).map_err(|_| ResourceError::InvalidKmsResponse)?;
-                if !expected_names.contains(name.as_str())
-                    || !returned_names.insert(name.as_str().to_owned())
-                {
-                    return Err(ResourceError::InvalidKmsResponse);
-                }
-                Ok(KmsImportError {
-                    name: name.as_str().to_owned(),
-                    message: error.message,
-                })
-            })
-            .collect::<Result<Vec<_>, ResourceError>>()?;
-        Ok(KmsBulkImportResult {
-            project_id: project_id.as_str().to_owned(),
-            imported,
-            errors,
-        })
+            .await?)
     }
 
-    async fn preflight_bulk_kms_keys(
-        &self,
-        project_id: &ProjectId,
-        key_ids: &[KmsKeyId],
-    ) -> Result<HashMap<String, KmsKey>, ResourceError> {
-        let deadline = tokio::time::Instant::now() + self.preflight_timeout();
-        let mut observed = HashMap::new();
-        // Each concurrent future owns its identifier rather than borrowing the iterator.
-        let mut preflights = stream::iter(key_ids.to_vec())
-            .map(|key_id| async move {
-                self.preflight_active_kms_key(project_id, &key_id, None)
-                    .await
-            })
-            .buffer_unordered(MAX_CONCURRENT_KMS_PREFLIGHTS);
-        loop {
-            let next = tokio::time::timeout_at(deadline, preflights.next())
-                .await
-                .map_err(|_| ResourceError::KmsBulkPreflightTimeout {
-                    validated: observed.len(),
-                    requested: key_ids.len(),
-                })?;
-            if tokio::time::Instant::now() >= deadline {
-                return Err(ResourceError::KmsBulkPreflightTimeout {
-                    validated: observed.len(),
-                    requested: key_ids.len(),
-                });
-            }
-            let Some(result) = next else { break };
-            let key = result.map_err(|source| ResourceError::KmsBulkPreflightFailed {
-                validated: observed.len(),
-                requested: key_ids.len(),
-                source: Box::new(source),
-            })?;
-            observed.insert(key.id.clone(), key);
-        }
-        Ok(observed)
-    }
-
-    /// Reveal private material for exact project keys, returning the caller's order.
-    ///
-    /// Independent preflight reads use bounded concurrency and a shared total
-    /// deadline. Every key must validate before the final bulk request is sent.
+    /// Reveal the private material of several keys of one project.
     ///
     /// # Errors
     ///
-    /// Returns a duplicate, partial-preflight, typed client, or
-    /// response error. A partial-preflight error means the bulk request was not
-    /// sent; completed and cancelled reads may have created upstream access events.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn bulk_reveal_kms_private_keys(
         &self,
         project_id: &ProjectId,
         key_ids: Vec<KmsKeyId>,
-    ) -> Result<Vec<KmsBulkPrivateKey>, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         validate_bulk_key_ids(&key_ids)?;
-        let observed = self.preflight_bulk_kms_keys(project_id, &key_ids).await?;
-        let expected = key_ids
-            .iter()
-            .enumerate()
-            .map(|(index, key_id)| (key_id.as_str(), index))
-            .collect::<HashMap<_, _>>();
-        let response = self
+        // Infisical refuses keys of different projects, so one key settles the project.
+        self.get_kms_key(project_id, &key_ids[0]).await?;
+        Ok(self
             .execute_mutation::<BulkPrivateKeyReveal>(&BulkPrivateKeyRequest {
                 key_ids: key_ids
                     .iter()
                     .map(|key_id| key_id.as_str().to_owned())
                     .collect(),
             })
-            .await?;
-        if response.keys.len() != key_ids.len() {
-            return Err(ResourceError::InvalidKmsResponse);
-        }
-        let mut seen = HashSet::new();
-        let mut validated = response
-            .keys
-            .into_iter()
-            .map(|key| {
-                let key_id =
-                    KmsKeyId::new(key.key_id).map_err(|_| ResourceError::InvalidKmsResponse)?;
-                let name =
-                    KmsKeyName::new(key.name).map_err(|_| ResourceError::InvalidKmsResponse)?;
-                let Some(preflight) = observed.get(key_id.as_str()) else {
-                    return Err(ResourceError::InvalidKmsResponse);
-                };
-                let Some(&index) = expected.get(key_id.as_str()) else {
-                    return Err(ResourceError::InvalidKmsResponse);
-                };
-                if !seen.insert(key_id.as_str().to_owned())
-                    || key.algorithm.usage() != key.key_usage
-                    || name.as_str() != preflight.name
-                    || key.key_usage != preflight.key_usage
-                    || key.algorithm != preflight.algorithm
-                {
-                    return Err(ResourceError::InvalidKmsResponse);
-                }
-                validate_base64(key.private_key.0.expose_secret(), None, false)
-                    .map_err(|_| ResourceError::InvalidKmsResponse)?;
-                if let Some(public_key) = key.public_key.as_deref() {
-                    validate_base64(public_key, None, false)
-                        .map_err(|_| ResourceError::InvalidKmsResponse)?;
-                }
-                Ok((
-                    index,
-                    KmsBulkPrivateKey {
-                        key_id: key_id.as_str().to_owned(),
-                        name: name.as_str().to_owned(),
-                        key_usage: key.key_usage,
-                        algorithm: key.algorithm,
-                        private_key: key.private_key.0,
-                        public_key: key.public_key,
-                    },
-                ))
-            })
-            .collect::<Result<Vec<_>, ResourceError>>()?;
-        validated.sort_unstable_by_key(|(index, _)| *index);
-        Ok(validated.into_iter().map(|(_, key)| key).collect())
+            .await?)
     }
 
     /// List signing algorithms for one exact asymmetric KMS key.
     ///
     /// # Errors
     ///
-    /// Returns a scope, usage, typed client, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_kms_signing_algorithms(
         &self,
         project_id: &ProjectId,
         key_id: &KmsKeyId,
-    ) -> Result<KmsSigningAlgorithms, ResourceError> {
-        let key = self
-            .preflight_active_kms_key(project_id, key_id, Some(KmsKeyUsage::SignVerify))
-            .await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_kms_key(project_id, key_id).await?;
+        Ok(self
             .execute_observable_read::<ListSigningAlgorithms>(&KeyActionQuery {
                 key_id: key_id.clone(),
             })
-            .await?;
-        let expected = key.algorithm.signing_algorithms();
-        if expected.is_empty() || response.signing_algorithms.len() != expected.len() {
-            return Err(ResourceError::InvalidKmsResponse);
-        }
-        let unique = response
-            .signing_algorithms
-            .iter()
-            .copied()
-            .collect::<HashSet<_>>();
-        let expected = expected.iter().copied().collect::<HashSet<_>>();
-        if unique != expected {
-            return Err(ResourceError::InvalidKmsResponse);
-        }
-        Ok(KmsSigningAlgorithms {
-            key_id: key_id.as_str().to_owned(),
-            signing_algorithms: response.signing_algorithms,
-        })
+            .await?)
     }
 
     /// Sign base64 data with one exact asymmetric KMS key.
     ///
     /// # Errors
     ///
-    /// Returns a scope, usage, typed client, or reflected-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn kms_sign(
         &self,
         project_id: &ProjectId,
@@ -1624,37 +1040,24 @@ impl InfisicalClient {
         data: KmsData,
         signing_algorithm: KmsSigningAlgorithm,
         is_digest: bool,
-    ) -> Result<KmsSignature, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         signing_algorithm.validate_digest(data.1, is_digest)?;
-        let key = self
-            .preflight_active_kms_key(project_id, key_id, Some(KmsKeyUsage::SignVerify))
-            .await?;
-        signing_algorithm.validate_key(key.algorithm)?;
-        let response = self
+        self.get_kms_key(project_id, key_id).await?;
+        Ok(self
             .execute_mutation::<Sign>(&SignRequest {
                 key_id: key_id.clone(),
                 signing_algorithm,
                 is_digest,
                 data: data.0,
             })
-            .await?;
-        if response.key_id != key_id.as_str() || response.signing_algorithm != signing_algorithm {
-            return Err(ResourceError::InvalidKmsResponse);
-        }
-        validate_base64(&response.signature, Some(MAX_KMS_SIGNATURE_BYTES), false)
-            .map_err(|_| ResourceError::InvalidKmsResponse)?;
-        Ok(KmsSignature {
-            key_id: response.key_id,
-            signing_algorithm: response.signing_algorithm,
-            signature: response.signature,
-        })
+            .await?)
     }
 
     /// Verify a base64 signature with one exact asymmetric KMS key.
     ///
     /// # Errors
     ///
-    /// Returns a scope, usage, typed client, or reflected-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     #[allow(clippy::too_many_arguments)]
     pub async fn kms_verify(
         &self,
@@ -1664,14 +1067,11 @@ impl InfisicalClient {
         signature: String,
         signing_algorithm: KmsSigningAlgorithm,
         is_digest: bool,
-    ) -> Result<KmsVerification, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         validate_base64(&signature, Some(MAX_KMS_SIGNATURE_BYTES), false)?;
         signing_algorithm.validate_digest(data.1, is_digest)?;
-        let key = self
-            .preflight_active_kms_key(project_id, key_id, Some(KmsKeyUsage::SignVerify))
-            .await?;
-        signing_algorithm.validate_key(key.algorithm)?;
-        let response = self
+        self.get_kms_key(project_id, key_id).await?;
+        Ok(self
             .execute_mutation::<Verify>(&VerifyRequest {
                 key_id: key_id.clone(),
                 signing_algorithm,
@@ -1679,15 +1079,7 @@ impl InfisicalClient {
                 data: data.0,
                 signature,
             })
-            .await?;
-        if response.key_id != key_id.as_str() || response.signing_algorithm != signing_algorithm {
-            return Err(ResourceError::InvalidKmsResponse);
-        }
-        Ok(KmsVerification {
-            key_id: response.key_id,
-            signing_algorithm: response.signing_algorithm,
-            signature_valid: response.signature_valid,
-        })
+            .await?)
     }
 }
 
@@ -1719,7 +1111,7 @@ fn validate_bulk_key_ids(key_ids: &[KmsKeyId]) -> Result<(), KmsInputError> {
 #[cfg(test)]
 mod tests {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
-    use reqwest::Method;
+
     use serde_json::{Value, json};
     use wiremock::{
         Mock, MockServer, ResponseTemplate,
@@ -1727,16 +1119,14 @@ mod tests {
     };
 
     use crate::{
-        InfisicalClient, KmsBulkImportEntry, KmsBulkImportResult, KmsData, KmsInputError,
-        KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId, KmsKeyListRequest, KmsKeyMaterial,
-        KmsKeyName, KmsKeyUsage, KmsSigningAlgorithm, PageRequest, ProjectId, ResourceError,
-        SecretValue,
+        InfisicalClient, KmsBulkImportEntry, KmsData, KmsInputError, KmsKeyAlgorithm, KmsKeyChange,
+        KmsKeyCreation, KmsKeyId, KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage,
+        KmsSigningAlgorithm, PageRequest, ProjectId, SecretValue,
         test_support::{mount_login, settings},
     };
 
     use super::{
-        KmsKeyWire, MAX_KMS_CIPHERTEXT_BYTES, MAX_KMS_PAYLOAD_BYTES, MAX_KMS_SIGNATURE_BYTES,
-        created_kms_key_from_wire, kms_key_from_wire, updated_kms_key_from_wire, validate_base64,
+        MAX_KMS_CIPHERTEXT_BYTES, MAX_KMS_PAYLOAD_BYTES, MAX_KMS_SIGNATURE_BYTES, validate_base64,
         validate_bulk_import_entries, validate_bulk_key_ids, validate_description,
     };
 
@@ -1744,20 +1134,6 @@ mod tests {
     const PROJECT_ID: &str = "11111111-1111-4111-8111-111111111111";
     const KEY_ID: &str = "22222222-2222-4222-8222-222222222222";
     const SIGNING_KEY_ID: &str = "33333333-3333-4333-8333-333333333333";
-
-    fn project_fixture() -> Value {
-        json!({
-            "project": {
-                "id": PROJECT_ID,
-                "name": "KMS",
-                "slug": "kms",
-                "type": "kms",
-                "orgId": "44444444-4444-4444-8444-444444444444",
-                "description": null,
-                "environments": []
-            }
-        })
-    }
 
     fn key_fixture(id: &str, name: &str, usage: &str, algorithm: &str) -> Value {
         json!({
@@ -1837,37 +1213,6 @@ mod tests {
         ]
     }
 
-    fn valid_key_wire() -> KmsKeyWire {
-        serde_json::from_value(key_fixture(
-            KEY_ID,
-            "application-key",
-            "encrypt-decrypt",
-            "aes-256-gcm",
-        ))
-        .unwrap()
-    }
-
-    fn private_key_fixture(id: &str, name: &str, usage: &str, algorithm: &str) -> Value {
-        json!({
-            "keyId": id,
-            "name": name,
-            "keyUsage": usage,
-            "algorithm": algorithm,
-            "privateKey": STANDARD.encode("private-key"),
-            "publicKey": STANDARD.encode("public-key")
-        })
-    }
-
-    async fn mount_project(server: &MockServer, token: &str, count: u64) {
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{PROJECT_ID}")))
-            .and(header("authorization", format!("Bearer {token}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(project_fixture()))
-            .expect(count)
-            .mount(server)
-            .await;
-    }
-
     async fn mount_key(
         server: &MockServer,
         token: &str,
@@ -1885,203 +1230,6 @@ mod tests {
             .expect(count)
             .mount(server)
             .await;
-    }
-
-    async fn list_result(
-        keys: Value,
-        total_count: u64,
-        offset: u32,
-        limit: usize,
-    ) -> Result<crate::Page<crate::KmsKey>, ResourceError> {
-        let server = MockServer::start().await;
-        mount_login(&server, "kms-list-contract-token").await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/kms/keys"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "keys": keys,
-                "totalCount": total_count
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        InfisicalClient::new(settings(&server))
-            .unwrap()
-            .list_kms_keys(
-                KmsKeyListRequest::new(
-                    project_id(),
-                    PageRequest::new(offset, limit).unwrap(),
-                    false,
-                    None,
-                )
-                .unwrap(),
-            )
-            .await
-    }
-
-    async fn bulk_import_result(
-        names: &[&str],
-        response: Value,
-    ) -> Result<KmsBulkImportResult, ResourceError> {
-        let server = MockServer::start().await;
-        mount_login(&server, "kms-import-contract-token").await;
-        mount_project(&server, "kms-import-contract-token", 1).await;
-        Mock::given(method("POST"))
-            .and(path("/api/v1/kms/keys/bulk-import"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(response))
-            .expect(1)
-            .mount(&server)
-            .await;
-        InfisicalClient::new(settings(&server))
-            .unwrap()
-            .bulk_import_kms_keys(
-                &project_id(),
-                names.iter().map(|name| import_entry(name)).collect(),
-            )
-            .await
-    }
-
-    async fn bulk_reveal_result(
-        preflight: &[(&str, &str, &str)],
-        response: Value,
-    ) -> Result<(), ResourceError> {
-        let server = MockServer::start().await;
-        mount_login(&server, "kms-reveal-contract-token").await;
-        for (id, usage, algorithm) in preflight {
-            mount_key(
-                &server,
-                "kms-reveal-contract-token",
-                id,
-                usage,
-                algorithm,
-                1,
-            )
-            .await;
-        }
-        Mock::given(method("POST"))
-            .and(path("/api/v1/kms/keys/bulk-export-private-keys"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(response))
-            .expect(1)
-            .mount(&server)
-            .await;
-        InfisicalClient::new(settings(&server))
-            .unwrap()
-            .bulk_reveal_kms_private_keys(
-                &project_id(),
-                preflight
-                    .iter()
-                    .map(|(id, _, _)| KmsKeyId::new(*id).unwrap())
-                    .collect(),
-            )
-            .await
-            .map(|_| ())
-    }
-
-    async fn signing_algorithms_result(
-        algorithms: Vec<KmsSigningAlgorithm>,
-    ) -> Result<(), ResourceError> {
-        let server = MockServer::start().await;
-        mount_login(&server, "kms-algorithms-contract-token").await;
-        mount_key(
-            &server,
-            "kms-algorithms-contract-token",
-            SIGNING_KEY_ID,
-            "sign-verify",
-            "RSA_4096",
-            1,
-        )
-        .await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/kms/keys/{SIGNING_KEY_ID}/signing-algorithms"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "signingAlgorithms": algorithms
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        InfisicalClient::new(settings(&server))
-            .unwrap()
-            .list_kms_signing_algorithms(&project_id(), &KmsKeyId::new(SIGNING_KEY_ID).unwrap())
-            .await
-            .map(|_| ())
-    }
-
-    async fn sign_result(
-        response_key_id: &str,
-        response_algorithm: KmsSigningAlgorithm,
-    ) -> Result<(), ResourceError> {
-        let server = MockServer::start().await;
-        mount_login(&server, "kms-sign-contract-token").await;
-        mount_key(
-            &server,
-            "kms-sign-contract-token",
-            SIGNING_KEY_ID,
-            "sign-verify",
-            "RSA_4096",
-            1,
-        )
-        .await;
-        Mock::given(method("POST"))
-            .and(path(format!("/api/v1/kms/keys/{SIGNING_KEY_ID}/sign")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "signature": STANDARD.encode("signature"),
-                "keyId": response_key_id,
-                "signingAlgorithm": response_algorithm
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        InfisicalClient::new(settings(&server))
-            .unwrap()
-            .kms_sign(
-                &project_id(),
-                &KmsKeyId::new(SIGNING_KEY_ID).unwrap(),
-                KmsData::new(SecretValue::new(STANDARD.encode("data"))).unwrap(),
-                KmsSigningAlgorithm::RsaPssSha256,
-                false,
-            )
-            .await
-            .map(|_| ())
-    }
-
-    async fn verify_result(
-        response_key_id: &str,
-        response_algorithm: KmsSigningAlgorithm,
-    ) -> Result<(), ResourceError> {
-        let server = MockServer::start().await;
-        mount_login(&server, "kms-verify-contract-token").await;
-        mount_key(
-            &server,
-            "kms-verify-contract-token",
-            SIGNING_KEY_ID,
-            "sign-verify",
-            "RSA_4096",
-            1,
-        )
-        .await;
-        Mock::given(method("POST"))
-            .and(path(format!("/api/v1/kms/keys/{SIGNING_KEY_ID}/verify")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "signatureValid": true,
-                "keyId": response_key_id,
-                "signingAlgorithm": response_algorithm
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        InfisicalClient::new(settings(&server))
-            .unwrap()
-            .kms_verify(
-                &project_id(),
-                &KmsKeyId::new(SIGNING_KEY_ID).unwrap(),
-                KmsData::new(SecretValue::new(STANDARD.encode("data"))).unwrap(),
-                STANDARD.encode("signature"),
-                KmsSigningAlgorithm::RsaPssSha256,
-                false,
-            )
-            .await
-            .map(|_| ())
     }
 
     #[test]
@@ -2197,54 +1345,8 @@ mod tests {
     }
 
     #[test]
-    fn signing_key_families_and_digest_contracts_are_closed() {
-        let key_algorithms = [
-            KmsKeyAlgorithm::Aes256Gcm,
-            KmsKeyAlgorithm::Aes128Gcm,
-            KmsKeyAlgorithm::Rsa4096,
-            KmsKeyAlgorithm::EccNistP256,
-            KmsKeyAlgorithm::EccNistP384,
-            KmsKeyAlgorithm::EccNistP521,
-            KmsKeyAlgorithm::MlDsa44,
-            KmsKeyAlgorithm::MlDsa65,
-            KmsKeyAlgorithm::MlDsa87,
-        ];
+    fn digests_need_an_algorithm_that_accepts_them_and_its_length() {
         for signing_algorithm in signing_algorithms() {
-            for key_algorithm in key_algorithms {
-                let expected = match key_algorithm {
-                    KmsKeyAlgorithm::Rsa4096 => matches!(
-                        signing_algorithm,
-                        KmsSigningAlgorithm::RsaPssSha512
-                            | KmsSigningAlgorithm::RsaPssSha384
-                            | KmsSigningAlgorithm::RsaPssSha256
-                            | KmsSigningAlgorithm::RsaPkcs1V15Sha512
-                            | KmsSigningAlgorithm::RsaPkcs1V15Sha384
-                            | KmsSigningAlgorithm::RsaPkcs1V15Sha256
-                    ),
-                    KmsKeyAlgorithm::EccNistP256
-                    | KmsKeyAlgorithm::EccNistP384
-                    | KmsKeyAlgorithm::EccNistP521 => matches!(
-                        signing_algorithm,
-                        KmsSigningAlgorithm::EcdsaSha512
-                            | KmsSigningAlgorithm::EcdsaSha384
-                            | KmsSigningAlgorithm::EcdsaSha256
-                    ),
-                    KmsKeyAlgorithm::MlDsa44 => signing_algorithm == KmsSigningAlgorithm::MlDsa44,
-                    KmsKeyAlgorithm::MlDsa65 => signing_algorithm == KmsSigningAlgorithm::MlDsa65,
-                    KmsKeyAlgorithm::MlDsa87 => signing_algorithm == KmsSigningAlgorithm::MlDsa87,
-                    KmsKeyAlgorithm::Aes256Gcm | KmsKeyAlgorithm::Aes128Gcm => false,
-                };
-                assert_eq!(signing_algorithm.supports_key(key_algorithm), expected);
-                assert_eq!(
-                    signing_algorithm.validate_key(key_algorithm),
-                    if expected {
-                        Ok(())
-                    } else {
-                        Err(KmsInputError::SigningAlgorithmMismatch)
-                    }
-                );
-            }
-
             let expected_digest_bytes = match signing_algorithm {
                 KmsSigningAlgorithm::RsaPkcs1V15Sha512 | KmsSigningAlgorithm::EcdsaSha512 => {
                     Some(64)
@@ -2319,466 +1421,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn key_response_metadata_invariants_fail_independently() {
-        let mut missing_disabled =
-            key_fixture(KEY_ID, "application-key", "encrypt-decrypt", "aes-256-gcm");
-        missing_disabled
-            .as_object_mut()
-            .unwrap()
-            .remove("isDisabled");
-        assert!(serde_json::from_value::<KmsKeyWire>(missing_disabled).is_err());
-
-        let expected_id = key_id();
-        let expected_name = KmsKeyName::new("application-key").unwrap();
-        assert!(
-            kms_key_from_wire(
-                valid_key_wire(),
-                &project_id(),
-                Some(&expected_id),
-                Some(&expected_name),
-            )
-            .is_ok()
-        );
-
-        let mut invalid = valid_key_wire();
-        invalid.project_id = Some("99999999-9999-4999-8999-999999999999".to_owned());
-        assert_eq!(
-            kms_key_from_wire(invalid, &project_id(), None, None).unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let mut invalid = valid_key_wire();
-        invalid.key_usage = KmsKeyUsage::SignVerify;
-        assert_eq!(
-            kms_key_from_wire(invalid, &project_id(), None, None).unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let other_id = KmsKeyId::new("99999999-9999-4999-8999-999999999999").unwrap();
-        assert_eq!(
-            kms_key_from_wire(valid_key_wire(), &project_id(), Some(&other_id), None).unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let other_name = KmsKeyName::new("other-key").unwrap();
-        assert_eq!(
-            kms_key_from_wire(valid_key_wire(), &project_id(), None, Some(&other_name))
-                .unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let mut invalid = valid_key_wire();
-        invalid.version = 0;
-        assert_eq!(
-            kms_key_from_wire(invalid, &project_id(), None, None).unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let mut invalid = valid_key_wire();
-        invalid.created_at.clear();
-        assert_eq!(
-            kms_key_from_wire(invalid, &project_id(), None, None).unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let mut invalid = valid_key_wire();
-        invalid.updated_at = "invalid\nvalue".to_owned();
-        assert_eq!(
-            kms_key_from_wire(invalid, &project_id(), None, None).unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-    }
-
-    #[test]
-    fn create_and_update_responses_reflect_every_requested_field() {
-        let creation = KmsKeyCreation::new(
-            KmsKeyName::new("application-key").unwrap(),
-            Some("application key".to_owned()),
-            KmsKeyUsage::EncryptDecrypt,
-            KmsKeyAlgorithm::Aes256Gcm,
-        )
-        .unwrap();
-        assert!(created_kms_key_from_wire(valid_key_wire(), &project_id(), &creation).is_ok());
-
-        let mut invalid = valid_key_wire();
-        invalid.description = Some("different description".to_owned());
-        assert_eq!(
-            created_kms_key_from_wire(invalid, &project_id(), &creation).unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let mut invalid = valid_key_wire();
-        invalid.encryption_algorithm = KmsKeyAlgorithm::Aes128Gcm;
-        assert_eq!(
-            created_kms_key_from_wire(invalid, &project_id(), &creation).unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let change = KmsKeyChange::new(
-            Some(KmsKeyName::new("renamed-key").unwrap()),
-            Some("changed description".to_owned()),
-            Some(true),
-        )
-        .unwrap();
-        let mut reflected = valid_key_wire();
-        reflected.name = "renamed-key".to_owned();
-        reflected.description = Some("changed description".to_owned());
-        reflected.is_disabled = true;
-        assert!(updated_kms_key_from_wire(reflected, &project_id(), &key_id(), &change).is_ok());
-
-        let mut invalid = valid_key_wire();
-        invalid.name = "renamed-key".to_owned();
-        invalid.description = Some("different description".to_owned());
-        invalid.is_disabled = true;
-        assert_eq!(
-            updated_kms_key_from_wire(invalid, &project_id(), &key_id(), &change).unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let mut invalid = valid_key_wire();
-        invalid.name = "renamed-key".to_owned();
-        invalid.description = Some("changed description".to_owned());
-        invalid.is_disabled = false;
-        assert_eq!(
-            updated_kms_key_from_wire(invalid, &project_id(), &key_id(), &change).unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-    }
-
-    #[tokio::test]
-    async fn full_nonterminal_list_page_preserves_continuation() {
-        let keys = json!([
-            key_fixture(KEY_ID, "application-key", "encrypt-decrypt", "aes-256-gcm"),
-            key_fixture(SIGNING_KEY_ID, "signing-key", "sign-verify", "RSA_4096")
-        ]);
-        let page = list_result(keys, 3, 0, 2).await.unwrap();
-
-        assert_eq!(page.items.len(), 2);
-        assert_eq!(page.next, Some(PageRequest::new(2, 2).unwrap()));
-        assert_eq!(page.total, Some(3));
-    }
-
-    #[tokio::test]
-    async fn malformed_list_pages_fail_each_pagination_invariant() {
-        let too_many_keys = json!([
-            key_fixture(KEY_ID, "application-key", "encrypt-decrypt", "aes-256-gcm"),
-            key_fixture(
-                SIGNING_KEY_ID,
-                "second-key",
-                "encrypt-decrypt",
-                "aes-256-gcm"
-            )
-        ]);
-        assert_eq!(
-            list_result(too_many_keys, 2, 0, 1).await.unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let impossible_total = json!([key_fixture(
-            KEY_ID,
-            "application-key",
-            "encrypt-decrypt",
-            "aes-256-gcm"
-        )]);
-        assert_eq!(
-            list_result(impossible_total, 0, 0, 1).await.unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let short_nonterminal_page = json!([key_fixture(
-            KEY_ID,
-            "application-key",
-            "encrypt-decrypt",
-            "aes-256-gcm"
-        )]);
-        assert_eq!(
-            list_result(short_nonterminal_page, 2, 0, 2)
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        assert_eq!(
-            list_result(json!([]), 5, 0, 10).await.unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-        let shrunken = list_result(json!([]), 5, 100, 10).await.unwrap();
-        assert_eq!(shrunken.items, [] as [super::KmsKey; 0]);
-        assert!(shrunken.next.is_none());
-        assert_eq!(shrunken.total, Some(5));
-    }
-
-    #[tokio::test]
-    async fn bulk_import_response_cardinality_names_and_errors_are_closed() {
-        let mixed_success = json!({
-            "keys": [{ "id": KEY_ID, "name": "alpha-key" }],
-            "errors": [{ "name": "beta-key", "message": "not importable" }]
-        });
-        assert!(
-            bulk_import_result(&["alpha-key", "beta-key"], mixed_success)
-                .await
-                .is_ok()
-        );
-
-        let unexpected_key = json!({
-            "keys": [{ "id": KEY_ID, "name": "other-key" }],
-            "errors": []
-        });
-        assert_eq!(
-            bulk_import_result(&["alpha-key"], unexpected_key)
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let duplicate_key = json!({
-            "keys": [
-                { "id": KEY_ID, "name": "alpha-key" },
-                { "id": SIGNING_KEY_ID, "name": "alpha-key" }
-            ],
-            "errors": []
-        });
-        assert_eq!(
-            bulk_import_result(&["alpha-key", "beta-key"], duplicate_key)
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let unexpected_error = json!({
-            "keys": [],
-            "errors": [{ "name": "other-key", "message": "not importable" }]
-        });
-        assert_eq!(
-            bulk_import_result(&["alpha-key"], unexpected_error)
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let duplicate_result_name = json!({
-            "keys": [{ "id": KEY_ID, "name": "alpha-key" }],
-            "errors": [{ "name": "alpha-key", "message": "not importable" }]
-        });
-        assert_eq!(
-            bulk_import_result(&["alpha-key", "beta-key"], duplicate_result_name)
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let rejected_entry = json!({
-            "keys": [],
-            "errors": [{
-                "name": "alpha-key",
-                "message": "Key already exists\nprovider diagnostic"
-            }]
-        });
-        let result = bulk_import_result(&["alpha-key"], rejected_entry)
-            .await
-            .unwrap();
-        assert_eq!(result.errors.len(), 1);
-        assert_eq!(
-            result.errors[0].message,
-            "Key already exists\nprovider diagnostic"
-        );
-    }
-
-    #[tokio::test]
-    async fn bulk_reveal_responses_must_match_every_preflighted_key_field() {
-        let valid = json!({
-            "keys": [private_key_fixture(
-                KEY_ID,
-                "application-key",
-                "encrypt-decrypt",
-                "aes-256-gcm"
-            )]
-        });
-        assert!(
-            bulk_reveal_result(&[(KEY_ID, "encrypt-decrypt", "aes-256-gcm")], valid)
-                .await
-                .is_ok()
-        );
-
-        assert_eq!(
-            bulk_reveal_result(
-                &[(KEY_ID, "encrypt-decrypt", "aes-256-gcm")],
-                json!({ "keys": [] }),
-            )
-            .await
-            .unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        let duplicate = json!({
-            "keys": [
-                private_key_fixture(
-                    KEY_ID,
-                    "application-key",
-                    "encrypt-decrypt",
-                    "aes-256-gcm"
-                ),
-                private_key_fixture(
-                    KEY_ID,
-                    "application-key",
-                    "encrypt-decrypt",
-                    "aes-256-gcm"
-                )
-            ]
-        });
-        assert_eq!(
-            bulk_reveal_result(
-                &[
-                    (KEY_ID, "encrypt-decrypt", "aes-256-gcm"),
-                    (SIGNING_KEY_ID, "encrypt-decrypt", "aes-256-gcm"),
-                ],
-                duplicate,
-            )
-            .await
-            .unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        for invalid in [
-            private_key_fixture(KEY_ID, "other-key", "encrypt-decrypt", "aes-256-gcm"),
-            private_key_fixture(KEY_ID, "application-key", "encrypt-decrypt", "RSA_4096"),
-            private_key_fixture(KEY_ID, "application-key", "encrypt-decrypt", "aes-128-gcm"),
-            private_key_fixture(KEY_ID, "application-key", "sign-verify", "RSA_4096"),
-        ] {
-            assert_eq!(
-                bulk_reveal_result(
-                    &[(KEY_ID, "encrypt-decrypt", "aes-256-gcm")],
-                    json!({ "keys": [invalid] }),
-                )
-                .await
-                .unwrap_err(),
-                ResourceError::InvalidKmsResponse
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn signing_algorithm_sets_and_reflected_operation_fields_are_exact() {
-        for (algorithm, expected) in [
-            (KmsKeyAlgorithm::Rsa4096, 6),
-            (KmsKeyAlgorithm::EccNistP256, 3),
-            (KmsKeyAlgorithm::EccNistP384, 3),
-            (KmsKeyAlgorithm::EccNistP521, 3),
-            (KmsKeyAlgorithm::MlDsa44, 1),
-            (KmsKeyAlgorithm::MlDsa65, 1),
-            (KmsKeyAlgorithm::MlDsa87, 1),
-            (KmsKeyAlgorithm::Aes256Gcm, 0),
-            (KmsKeyAlgorithm::Aes128Gcm, 0),
-        ] {
-            let signing_algorithms = algorithm.signing_algorithms();
-            assert_eq!(signing_algorithms.len(), expected);
-            assert!(
-                signing_algorithms
-                    .iter()
-                    .all(|signing_algorithm| signing_algorithm.supports_key(algorithm))
-            );
-        }
-        assert_eq!(
-            signing_algorithms_result(Vec::new()).await.unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-        let all_algorithms = signing_algorithms();
-        assert_eq!(all_algorithms.len(), KMS_SIGNING_ALGORITHM_COUNT);
-        assert!(
-            signing_algorithms_result(all_algorithms[..6].to_vec())
-                .await
-                .is_ok()
-        );
-        assert_eq!(
-            signing_algorithms_result(all_algorithms.to_vec())
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidKmsResponse
-        );
-
-        for (response_key_id, response_algorithm) in [
-            (KEY_ID, KmsSigningAlgorithm::RsaPssSha256),
-            (SIGNING_KEY_ID, KmsSigningAlgorithm::EcdsaSha256),
-        ] {
-            assert_eq!(
-                sign_result(response_key_id, response_algorithm)
-                    .await
-                    .unwrap_err(),
-                ResourceError::InvalidKmsResponse
-            );
-            assert_eq!(
-                verify_result(response_key_id, response_algorithm)
-                    .await
-                    .unwrap_err(),
-                ResourceError::InvalidKmsResponse
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn incompatible_signing_inputs_never_reach_a_cryptographic_route() {
-        let digest_server = MockServer::start().await;
-        let digest_client = InfisicalClient::new(settings(&digest_server)).unwrap();
-        for (signing_algorithm, data_bytes) in [
-            (KmsSigningAlgorithm::RsaPssSha256, 32),
-            (KmsSigningAlgorithm::RsaPkcs1V15Sha256, 31),
-        ] {
-            assert_eq!(
-                digest_client
-                    .kms_verify(
-                        &project_id(),
-                        &KmsKeyId::new(SIGNING_KEY_ID).unwrap(),
-                        KmsData::new(SecretValue::new(STANDARD.encode(vec![7_u8; data_bytes]),))
-                            .unwrap(),
-                        STANDARD.encode("signature"),
-                        signing_algorithm,
-                        true,
-                    )
-                    .await
-                    .unwrap_err(),
-                ResourceError::KmsInput(KmsInputError::InvalidDigest)
-            );
-        }
-        assert!(digest_server.received_requests().await.unwrap().is_empty());
-
-        let key_server = MockServer::start().await;
-        mount_login(&key_server, "kms-signing-compatibility-token").await;
-        mount_key(
-            &key_server,
-            "kms-signing-compatibility-token",
-            SIGNING_KEY_ID,
-            "sign-verify",
-            "RSA_4096",
-            1,
-        )
-        .await;
-        let key_client = InfisicalClient::new(settings(&key_server)).unwrap();
-        assert_eq!(
-            key_client
-                .kms_sign(
-                    &project_id(),
-                    &KmsKeyId::new(SIGNING_KEY_ID).unwrap(),
-                    KmsData::new(SecretValue::new(STANDARD.encode("data"))).unwrap(),
-                    KmsSigningAlgorithm::EcdsaSha256,
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::KmsInput(KmsInputError::SigningAlgorithmMismatch)
-        );
-        assert_eq!(
-            key_server
-                .received_requests()
-                .await
-                .unwrap()
-                .iter()
-                .filter(|request| request.method == Method::POST)
-                .count(),
-            1
-        );
-    }
-
     #[tokio::test]
     async fn list_and_exact_gets_use_audited_pinned_routes_and_validate_scope() {
         let server = MockServer::start().await;
@@ -2829,22 +1471,17 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(list.items[0].id, KEY_ID);
+        assert_eq!(list.items[0]["id"], KEY_ID);
         assert!(list.next.is_none());
         assert_eq!(
-            client
-                .get_kms_key(&project_id(), &key_id())
-                .await
-                .unwrap()
-                .name,
+            client.get_kms_key(&project_id(), &key_id()).await.unwrap()["key"]["name"],
             "application-key"
         );
         assert_eq!(
             client
                 .get_kms_key_by_name(&project_id(), &KmsKeyName::new("application-key").unwrap(),)
                 .await
-                .unwrap()
-                .id,
+                .unwrap()["key"]["id"],
             KEY_ID
         );
     }
@@ -2853,7 +1490,6 @@ mod tests {
     async fn management_mutations_preflight_scope_and_are_never_replayed() {
         let server = MockServer::start().await;
         mount_login(&server, "kms-admin-token").await;
-        mount_project(&server, "kms-admin-token", 1).await;
         mount_key(
             &server,
             "kms-admin-token",
@@ -2928,7 +1564,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(updated.name, "renamed-key");
+        assert_eq!(updated["key"]["name"], "renamed-key");
         client
             .delete_kms_key(&project_id(), &key_id())
             .await
@@ -2982,14 +1618,11 @@ mod tests {
             .kms_decrypt(
                 &project_id(),
                 &key_id(),
-                SecretValue::new(encrypted.ciphertext),
+                SecretValue::new(encrypted["ciphertext"].as_str().unwrap()),
             )
             .await
             .unwrap();
-        assert_eq!(
-            decrypted.plaintext.expose_secret(),
-            STANDARD.encode("plaintext-canary")
-        );
+        assert_eq!(decrypted["plaintext"], STANDARD.encode("plaintext-canary"));
     }
 
     async fn mount_signing_routes(
@@ -3094,28 +1727,20 @@ mod tests {
             client
                 .get_kms_public_key(&project_id(), &signing_key_id)
                 .await
-                .unwrap()
-                .public_key,
+                .unwrap()["publicKey"],
             public_key
         );
         client
             .reveal_kms_private_key(&project_id(), &signing_key_id)
             .await
             .unwrap();
+        let algorithms = client
+            .list_kms_signing_algorithms(&project_id(), &signing_key_id)
+            .await
+            .unwrap();
         assert_eq!(
-            client
-                .list_kms_signing_algorithms(&project_id(), &signing_key_id)
-                .await
-                .unwrap()
-                .signing_algorithms,
-            vec![
-                KmsSigningAlgorithm::RsaPssSha512,
-                KmsSigningAlgorithm::RsaPssSha384,
-                KmsSigningAlgorithm::RsaPssSha256,
-                KmsSigningAlgorithm::RsaPkcs1V15Sha512,
-                KmsSigningAlgorithm::RsaPkcs1V15Sha384,
-                KmsSigningAlgorithm::RsaPkcs1V15Sha256,
-            ]
+            algorithms["signingAlgorithms"][5],
+            "RSASSA_PKCS1_V1_5_SHA_256"
         );
         let signed = client
             .kms_sign(
@@ -3127,20 +1752,74 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(signed.signature, signature);
-        assert!(
+        assert_eq!(signed["signature"], signature);
+        let verified = client
+            .kms_verify(
+                &project_id(),
+                &signing_key_id,
+                KmsData::new(SecretValue::new(data)).unwrap(),
+                signature,
+                KmsSigningAlgorithm::RsaPssSha256,
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(verified["signatureValid"], true);
+    }
+
+    #[tokio::test]
+    async fn bulk_requests_return_the_reply_and_check_the_project_first() {
+        let server = MockServer::start().await;
+        mount_login(&server, "kms-bulk-token").await;
+        mount_key(
+            &server,
+            "kms-bulk-token",
+            KEY_ID,
+            "encrypt-decrypt",
+            "aes-256-gcm",
+            2,
+        )
+        .await;
+        let imported = json!({
+            "keys": [{"id": KEY_ID, "name": "key-0", "new": 1}],
+            "errors": [{"name": "key-1", "message": "already exists"}]
+        });
+        Mock::given(method("POST"))
+            .and(path("/api/v1/kms/keys/bulk-import"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&imported))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let revealed = json!({"keys": [{"keyId": KEY_ID, "privateKey": "a2V5", "new": 1}]});
+        Mock::given(method("POST"))
+            .and(path("/api/v1/kms/keys/bulk-export-private-keys"))
+            .and(body_json(json!({ "keyIds": [KEY_ID] })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&revealed))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let client = InfisicalClient::new(settings(&server)).unwrap();
+        assert_eq!(
             client
-                .kms_verify(
-                    &project_id(),
-                    &signing_key_id,
-                    KmsData::new(SecretValue::new(data)).unwrap(),
-                    signature,
-                    KmsSigningAlgorithm::RsaPssSha256,
-                    false,
-                )
+                .bulk_import_kms_keys(&project_id(), import_entries(2))
                 .await
-                .unwrap()
-                .signature_valid
+                .unwrap(),
+            imported
         );
+        assert_eq!(
+            client
+                .bulk_reveal_kms_private_keys(&project_id(), vec![key_id()])
+                .await
+                .unwrap(),
+            revealed
+        );
+        let other = ProjectId::new("55555555-5555-4555-8555-555555555555").unwrap();
+        let error = client
+            .bulk_reveal_kms_private_keys(&other, vec![key_id()])
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("`/key/projectId`"), "{error}");
     }
 }

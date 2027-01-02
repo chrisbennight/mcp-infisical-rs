@@ -85,9 +85,7 @@ limits.
 requests across every client clone, including authentication, reads, and
 writes. It defaults to 32 in both HTTP and stdio modes. Waiting for capacity
 consumes the same per-request timeout as network work. An exhausted budget
-rejects that HTTP request before sending it. Bulk KMS private-key preflights
-also have a total deadline and at most eight concurrent reads per batch; they
-share the upstream budget with other work.
+rejects that HTTP request before sending it.
 
 Failed logins pause new login attempts for five seconds; rejected credentials
 pause them for thirty seconds. Upstream `Retry-After` guidance can extend the

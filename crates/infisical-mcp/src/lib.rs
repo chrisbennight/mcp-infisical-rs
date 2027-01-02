@@ -505,27 +505,27 @@ mod tests {
                 (
                     CERTIFICATE_PROFILES_UPDATE_TOOL,
                     "Update certificate profile",
-                    "Apply one non-empty metadata, defaults, or same-enrollment-family configuration change after an audited ownership preflight.",
+                    "Apply one non-empty metadata, defaults, or same-enrollment-family configuration change after an audited project check.",
                 ),
                 (
                     CERTIFICATE_PROFILES_DELETE_TOOL,
                     "Delete certificate profile",
-                    "Permanently delete one exact certificate profile after an audited ownership preflight.",
+                    "Permanently delete one exact certificate profile after an audited project check.",
                 ),
                 (
                     CERTIFICATE_PROFILE_CERTIFICATES_LIST_TOOL,
                     "List certificate-profile certificates",
-                    "List one bounded page of certificate metadata issued through an exact profile after an audited ownership preflight.",
+                    "List one bounded page of certificate metadata issued through an exact profile after an audited project check.",
                 ),
                 (
                     CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
                     "Reveal latest certificate-profile bundle",
-                    "Reveal the latest active certificate, chain, and private key for one exact profile after an audited ownership preflight, and current leaf/issuer validity checks.",
+                    "Reveal the latest active certificate, chain, and private key for one exact profile after an audited project check, and current leaf/issuer validity checks.",
                 ),
                 (
                     CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
                     "Reveal certificate-profile ACME EAB secret",
-                    "Reveal the ACME External Account Binding secret for one exact ACME profile after an audited ownership preflight.",
+                    "Reveal the ACME External Account Binding secret for one exact ACME profile after an audited project check.",
                 ),
             ],
         );
@@ -756,12 +756,12 @@ mod tests {
                 (
                     CODE_SIGNERS_UPDATE_TOOL,
                     "Update code signer",
-                    "Apply one non-empty signer metadata or renewal-window change after an audited ownership preflight.",
+                    "Apply one non-empty signer metadata or renewal-window change after an audited project check.",
                 ),
                 (
                     CODE_SIGNERS_DELETE_TOOL,
                     "Delete code signer",
-                    "Permanently delete one exact signer and its governance state after an audited ownership preflight.",
+                    "Permanently delete one exact signer and its governance state after an audited project check.",
                 ),
                 (
                     CODE_SIGNERS_STATUS_UPDATE_TOOL,
@@ -776,12 +776,12 @@ mod tests {
                 (
                     CODE_SIGNERS_CERTIFICATE_EXPORT_TOOL,
                     "Export code-signer certificate",
-                    "Export one exact signer's validated public leaf certificate after an audited ownership preflight.",
+                    "Export one exact signer's validated public leaf certificate after an audited project check.",
                 ),
                 (
                     CODE_SIGNERS_PUBLIC_KEY_GET_TOOL,
                     "Get code-signer public key",
-                    "Get one exact signer's bounded base64 DER SubjectPublicKeyInfo after an audited ownership preflight.",
+                    "Get one exact signer's bounded base64 DER SubjectPublicKeyInfo after an audited project check.",
                 ),
                 (
                     CODE_SIGNERS_SIGN_TOOL,
@@ -791,7 +791,7 @@ mod tests {
                 (
                     CODE_SIGNER_MEMBERS_LIST_TOOL,
                     "List code-signer members",
-                    "List bounded direct user, machine-identity, or group memberships for one exact signer after an audited ownership preflight.",
+                    "List bounded direct user, machine-identity, or group memberships for one exact signer after an audited project check.",
                 ),
                 (
                     CODE_SIGNER_MEMBERS_ADD_TOOL,
@@ -1585,17 +1585,17 @@ mod tests {
                 (
                     "kms.keys.list",
                     "List KMS keys",
-                    "List one bounded project page of value-free KMS key metadata; Infisical audits the GET, so it is sent exactly once.",
+                    "List one bounded project page of KMS keys; Infisical audits the GET, so it is sent exactly once.",
                 ),
                 (
                     "kms.keys.get",
                     "Get KMS key",
-                    "Get one exact value-free KMS key after validating its stated project; the audited GET is sent exactly once.",
+                    "Get one exact KMS key after checking its stated project; the audited GET is sent exactly once.",
                 ),
                 (
                     "kms.keys.getByName",
                     "Get KMS key by name",
-                    "Get one exact value-free KMS key by canonical project and name; the audited GET is sent exactly once.",
+                    "Get one exact KMS key by canonical project and name; the audited GET is sent exactly once.",
                 ),
                 (
                     "kms.keys.create",
@@ -1605,57 +1605,57 @@ mod tests {
                 (
                     "kms.keys.update",
                     "Update KMS key",
-                    "Apply one non-empty metadata or disabled-state change after an audited ownership preflight.",
+                    "Apply one non-empty metadata or disabled-state change after an audited project check.",
                 ),
                 (
                     "kms.keys.delete",
                     "Delete KMS key",
-                    "Permanently delete one exact KMS key after an audited ownership preflight.",
+                    "Permanently delete one exact KMS key after an audited project check.",
                 ),
                 (
                     "kms.encrypt",
                     "Encrypt with KMS key",
-                    "Encrypt one bounded base64 plaintext with an active symmetric key; the operation is never replayed.",
+                    "Encrypt one base64 plaintext with an active symmetric key; the operation is never replayed.",
                 ),
                 (
                     "kms.decrypt",
                     "Decrypt with KMS key",
-                    "Decrypt one bounded base64 ciphertext with an active symmetric key and reveal plaintext.",
+                    "Decrypt one base64 ciphertext with an active symmetric key and reveal plaintext.",
                 ),
                 (
                     "kms.keys.publicKey.get",
                     "Get KMS public key",
-                    "Get the bounded public key of one active asymmetric KMS key after an audited ownership preflight.",
+                    "Get the public key of one active asymmetric KMS key after an audited project check.",
                 ),
                 (
                     "kms.keys.privateKey.reveal",
                     "Reveal KMS private key",
-                    "Reveal one active KMS private key after an audited ownership preflight.",
+                    "Reveal one active KMS private key after an audited project check.",
                 ),
                 (
                     "kms.keys.bulkImport",
                     "Bulk import KMS keys",
-                    "Import one to one hundred uniquely named typed private keys after project validation.",
+                    "Import one to one hundred uniquely named typed private keys.",
                 ),
                 (
                     "kms.keys.privateKeys.bulkReveal",
                     "Bulk reveal KMS private keys",
-                    "Reveal one to one hundred exact active KMS private keys after independent ownership preflights.",
+                    "Reveal one to one hundred exact active KMS private keys after an audited project check; Infisical refuses keys of different projects.",
                 ),
                 (
                     "kms.keys.signingAlgorithms.list",
                     "List KMS signing algorithms",
-                    "List the exact supported signing algorithms for one active asymmetric KMS key through a non-replayed audited GET.",
+                    "List the supported signing algorithms for one active asymmetric KMS key through a non-replayed audited GET.",
                 ),
                 (
                     "kms.sign",
                     "Sign with KMS key",
-                    "Sign one bounded base64 message or digest with an active asymmetric KMS key; the operation is never replayed.",
+                    "Sign one base64 message or digest with an active asymmetric KMS key; the operation is never replayed.",
                 ),
                 (
                     "kms.verify",
                     "Verify with KMS key",
-                    "Verify one bounded base64 signature with an active asymmetric KMS key; the operation is never replayed.",
+                    "Verify one base64 signature with an active asymmetric KMS key; the operation is never replayed.",
                 ),
             ],
         );
@@ -1688,12 +1688,12 @@ mod tests {
                 (
                     "certificateAuthorities.internal.update",
                     "Update internal certificate authority",
-                    "Apply one non-empty name, lifecycle-state, or CRL-distribution change after an audited ownership preflight.",
+                    "Apply one non-empty name, lifecycle-state, or CRL-distribution change after an audited project check.",
                 ),
                 (
                     "certificateAuthorities.internal.delete",
                     "Delete internal certificate authority",
-                    "Permanently delete one exact internal CA and its key, certificates, and CRLs after an audited ownership preflight.",
+                    "Permanently delete one exact internal CA and its key, certificates, and CRLs after an audited project check.",
                 ),
                 (
                     "certificateAuthorities.internal.csr.get",
@@ -1703,12 +1703,12 @@ mod tests {
                 (
                     "certificateAuthorities.internal.certificates.list",
                     "List internal CA certificates",
-                    "List the bounded PEM certificate history for one exact internal CA after an audited ownership preflight.",
+                    "List the bounded PEM certificate history for one exact internal CA after an audited project check.",
                 ),
                 (
                     "certificateAuthorities.internal.certificate.get",
                     "Get active internal CA certificate",
-                    "Get the active PEM certificate and chain for one exact internal CA after an audited ownership preflight.",
+                    "Get the active PEM certificate and chain for one exact internal CA after an audited project check.",
                 ),
                 (
                     "certificateAuthorities.internal.certificateVersion.get",
@@ -1738,7 +1738,7 @@ mod tests {
                 (
                     "certificateAuthorities.internal.crls.list",
                     "List internal CA CRLs",
-                    "List bounded PEM certificate revocation lists for one exact internal CA after an audited ownership preflight.",
+                    "List bounded PEM certificate revocation lists for one exact internal CA after an audited project check.",
                 ),
             ],
         );
@@ -2675,80 +2675,56 @@ mod tests {
     }
 
     fn assert_kms_catalog_schema_fields(tools: &[Tool]) {
-        let key_fields = &[
-            "algorithm",
-            "createdAt",
-            "description",
-            "disabled",
-            "id",
-            "keyUsage",
-            "name",
-            "projectId",
-            "updatedAt",
-            "version",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 15] = [
             (
                 "kms.keys.list",
                 &["descending", "limit", "offset", "projectId", "search"][..],
                 PAGE_OUTPUT_FIELDS,
             ),
-            ("kms.keys.get", &["keyId", "projectId"][..], key_fields),
-            (
-                "kms.keys.getByName",
-                &["keyName", "projectId"][..],
-                key_fields,
-            ),
+            ("kms.keys.get", &["keyId", "projectId"][..], &[][..]),
+            ("kms.keys.getByName", &["keyName", "projectId"][..], &[][..]),
             (
                 "kms.keys.create",
                 &["algorithm", "description", "keyUsage", "name", "projectId"][..],
-                key_fields,
+                &[][..],
             ),
             (
                 "kms.keys.update",
                 &["description", "disabled", "name", "target"][..],
-                key_fields,
+                &[][..],
             ),
-            ("kms.keys.delete", &["target"][..], key_fields),
-            (
-                "kms.encrypt",
-                &["data", "target"][..],
-                &["ciphertext", "keyId"][..],
-            ),
+            ("kms.keys.delete", &["target"][..], &[][..]),
+            ("kms.encrypt", &["data", "target"][..], &[][..]),
             (
                 "kms.decrypt",
                 &["ciphertext", "delivery", "target"][..],
-                &["keyId", "plaintext", "secretFile"][..],
+                &["secretFile"][..],
             ),
             (
                 "kms.keys.publicKey.get",
                 &["keyId", "projectId"][..],
-                &["keyId", "publicKey"][..],
+                &[][..],
             ),
             (
                 "kms.keys.privateKey.reveal",
                 &["delivery", "target"][..],
-                &["keyId", "privateKey", "secretFile"][..],
+                &["secretFile"][..],
             ),
-            (
-                "kms.keys.bulkImport",
-                &["keys", "projectId"][..],
-                &["errors", "imported", "projectId"][..],
-            ),
+            ("kms.keys.bulkImport", &["keys", "projectId"][..], &[][..]),
             (
                 "kms.keys.privateKeys.bulkReveal",
                 &["delivery", "keyIds", "projectId"][..],
-                &["keys", "projectId", "secretFile"][..],
+                &["secretFile"][..],
             ),
             (
                 "kms.keys.signingAlgorithms.list",
                 &["keyId", "projectId"][..],
-                &["keyId", "signingAlgorithms"][..],
+                &[][..],
             ),
             (
                 "kms.sign",
                 &["data", "isDigest", "signingAlgorithm", "target"][..],
-                &["keyId", "signature", "signingAlgorithm"][..],
+                &[][..],
             ),
             (
                 "kms.verify",
@@ -2759,7 +2735,7 @@ mod tests {
                     "signingAlgorithm",
                     "target",
                 ][..],
-                &["keyId", "signatureValid", "signingAlgorithm"][..],
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
@@ -3735,33 +3711,6 @@ mod tests {
     fn assert_catalog_resource_fields(tools: &[Tool]) {
         assert_secret_resource_fields(tools);
         assert_secret_import_resource_fields(tools);
-        assert_kms_resource_fields(tools);
-    }
-
-    fn assert_kms_resource_fields(tools: &[Tool]) {
-        for name in [
-            KMS_KEYS_LIST_TOOL,
-            KMS_KEYS_GET_TOOL,
-            KMS_KEYS_GET_BY_NAME_TOOL,
-            KMS_KEYS_CREATE_TOOL,
-            KMS_KEYS_UPDATE_TOOL,
-            KMS_KEYS_DELETE_TOOL,
-        ] {
-            let schema = tools
-                .iter()
-                .find(|tool| tool.name == name)
-                .unwrap()
-                .output_schema
-                .as_ref()
-                .unwrap();
-            let encoded = serde_json::to_string(schema).unwrap();
-            for secret_field in ["privateKey", "plaintext", "keyMaterial"] {
-                assert!(
-                    !encoded.contains(secret_field),
-                    "{name} exposed {secret_field}"
-                );
-            }
-        }
     }
 
     fn assert_secret_resource_fields(tools: &[Tool]) {
@@ -4243,7 +4192,6 @@ mod tests {
     }
 
     fn assert_secret_output_boundaries(tools: &[Tool]) {
-        assert_kms_output_boundaries(tools);
         for name in [
             PROJECTS_CREATE_TOOL,
             PROJECTS_UPDATE_TOOL,
@@ -4414,57 +4362,6 @@ mod tests {
                 assert!(
                     !encoded.contains(secret_field),
                     "{name} output schema exposed {secret_field}"
-                );
-            }
-        }
-    }
-
-    fn assert_kms_output_boundaries(tools: &[Tool]) {
-        for (name, secret_field) in [
-            (KMS_DECRYPT_TOOL, "plaintext"),
-            (KMS_PRIVATE_KEY_REVEAL_TOOL, "privateKey"),
-            (KMS_PRIVATE_KEYS_BULK_REVEAL_TOOL, "privateKey"),
-        ] {
-            let schema = tools
-                .iter()
-                .find(|tool| tool.name == name)
-                .unwrap()
-                .output_schema
-                .as_ref()
-                .unwrap();
-            assert!(
-                serde_json::to_string(schema)
-                    .unwrap()
-                    .contains(secret_field),
-                "{name} must declare {secret_field} only at its explicit reveal boundary"
-            );
-        }
-        for name in [
-            KMS_KEYS_LIST_TOOL,
-            KMS_KEYS_GET_TOOL,
-            KMS_KEYS_GET_BY_NAME_TOOL,
-            KMS_KEYS_CREATE_TOOL,
-            KMS_KEYS_UPDATE_TOOL,
-            KMS_KEYS_DELETE_TOOL,
-            KMS_ENCRYPT_TOOL,
-            KMS_PUBLIC_KEY_GET_TOOL,
-            KMS_KEYS_BULK_IMPORT_TOOL,
-            KMS_SIGNING_ALGORITHMS_LIST_TOOL,
-            KMS_SIGN_TOOL,
-            KMS_VERIFY_TOOL,
-        ] {
-            let schema = tools
-                .iter()
-                .find(|tool| tool.name == name)
-                .unwrap()
-                .output_schema
-                .as_ref()
-                .unwrap();
-            let encoded = serde_json::to_string(schema).unwrap();
-            for secret_field in ["privateKey", "plaintext", "keyMaterial"] {
-                assert!(
-                    !encoded.contains(secret_field),
-                    "{name} must not expose {secret_field}"
                 );
             }
         }

@@ -86,23 +86,20 @@ IAM, remain unavailable rather than accepting arbitrary parameter maps.
 
 The pinned [KMS
 router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/cmek-router.ts)
-defines fifteen `/api/v1/kms` operations, and every one accepts identity access
-tokens. Key list, exact ID/name reads, public/private material reads, and
-signing-algorithm discovery also create KMS audit events, so they cannot use
-the retryable ordinary-read path. The remaining create, update, delete,
+defines fifteen `/api/v1/kms` operations, and every one accepts identity
+access tokens. Key list, exact ID/name reads, public/private material reads,
+and signing-algorithm discovery also create KMS audit events, so they cannot
+use the retryable ordinary-read path. The remaining create, update, delete,
 encrypt, decrypt, bulk import/export, sign, and verify requests are mutations
 and are also attempted once. The route accepts up to one MiB of decoded
 operation data inside a two-MiB HTTP envelope; this server uses the same
 limits. Bulk import and private-key export accept one hundred unique targets,
-as in Infisical; the pinned import route retains Fastify's one-MiB default body
-limit. The pinned signing implementation binds RSA keys to RSASSA algorithms,
-ECC keys to ECDSA algorithms, and each ML-DSA key to its matching algorithm.
-Digest mode is unavailable for RSA-PSS and ML-DSA, while RSA PKCS#1 v1.5 and
-ECDSA require the exact selected SHA digest length. The MCP projection
-therefore requires an explicit `isDisabled` value, retains the validated
-algorithm with imported key material, and accepts signing algorithm discovery
-only when the complete response set exactly matches the preflighted key family.
-Bulk-import rejections return Infisical's own message.
+as in Infisical; the pinned import route retains Fastify's one-MiB default
+body limit. The pinned signing implementation binds RSA keys to RSASSA
+algorithms, ECC keys to ECDSA algorithms, and each ML-DSA key to its matching
+algorithm. Digest mode is unavailable for RSA-PSS and ML-DSA, while RSA PKCS#1
+v1.5 and ECDSA require the exact selected SHA digest length. Bulk-import
+rejections return Infisical's own message.
 
 The pinned [KMS
 service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/cmek/cmek-service.ts)

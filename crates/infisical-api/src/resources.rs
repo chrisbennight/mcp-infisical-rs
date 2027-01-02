@@ -932,27 +932,8 @@ pub enum ResourceError {
     DynamicSecretRenameWouldBeNoop,
     #[error("SQL secret-rotation target and change providers must match")]
     SqlSecretRotationProviderMismatch,
-    #[error("the KMS key usage does not support the requested operation")]
-    InvalidKmsKeyUsage,
-    #[error("the KMS key is disabled")]
-    KmsKeyDisabled,
     #[error(transparent)]
     KmsInput(#[from] crate::kms::KmsInputError),
-    #[error(
-        "KMS bulk preflight failed after validating {validated} of {requested} keys: {source}; other preflight reads may have created access events, but the bulk private-key request was not sent"
-    )]
-    KmsBulkPreflightFailed {
-        validated: usize,
-        requested: usize,
-        #[source]
-        source: Box<ResourceError>,
-    },
-    #[error(
-        "KMS bulk preflight deadline expired after validating {validated} of {requested} keys; other preflight reads may have created access events, but the bulk private-key request was not sent"
-    )]
-    KmsBulkPreflightTimeout { validated: usize, requested: usize },
-    #[error("Infisical KMS response violated the bounded typed contract")]
-    InvalidKmsResponse,
     #[error("the certificate authority does not belong to the supplied project")]
     InvalidCertificateAuthorityScope,
     #[error(
