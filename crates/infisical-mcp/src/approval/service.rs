@@ -83,7 +83,7 @@ impl ApprovalService {
             .store
             .prepare(operation, arguments, scope)
             .map_err(|error| Self::failure(operation, error, None))?;
-        prepared.target = submitted_arguments(operation, arguments);
+        prepared.target = Arc::new(submitted_arguments(operation, arguments));
         if let Some(token) = token {
             return self
                 .store
