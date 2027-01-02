@@ -198,6 +198,7 @@ impl SqlDynamicSecretPasswordRequirements {
         let maximum_length = if client == SqlDynamicSecretClient::Oracle {
             30
         } else {
+            // Infisical's own limit (`providers/models.ts`).
             250
         };
         if !(1..=maximum_length).contains(&length) || required_total == 0 || required_total > length

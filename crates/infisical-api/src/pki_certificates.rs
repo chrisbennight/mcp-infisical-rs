@@ -118,6 +118,7 @@ impl CertificateRenewBeforeDays {
     ///
     /// Returns an error unless the lead time is within the pinned inclusive range.
     pub fn new(days: u8) -> Result<Self, CertificateInputError> {
+        // Infisical's own limit (`certificate-router.ts`).
         if !(1..=30).contains(&days) {
             return Err(CertificateInputError::InvalidRenewBeforeDays);
         }

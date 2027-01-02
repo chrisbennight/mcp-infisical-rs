@@ -24,6 +24,7 @@ const MAX_CLIENT_TOOL_BYTES: usize = 128;
 const MAX_CLIENT_HOSTNAME_BYTES: usize = 256;
 const MAX_CLIENT_IP_BYTES: usize = 64;
 const MAX_CERTIFICATE_TTL_DAYS: u16 = 3_650;
+const MAX_RENEW_BEFORE_DAYS: u8 = 30;
 
 /// Input validation failures for the pinned code-signer contract.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -280,7 +281,7 @@ impl CodeSignerChange {
             validate_description(Some(value))?;
         }
         if let Some(CodeSignerRenewBeforeChange::Set(value)) = certificate_renew_before_days
-            && !(1..=30).contains(&value)
+            && !(1..=MAX_RENEW_BEFORE_DAYS).contains(&value)
         {
             return Err(CodeSignerInputError::InvalidRenewBefore);
         }
@@ -732,9 +733,9 @@ fn validate_certificate_settings(
     if !(1..=MAX_CERTIFICATE_TTL_DAYS).contains(&certificate_ttl_days) {
         return Err(CodeSignerInputError::InvalidCertificateTtl);
     }
-    if certificate_renew_before_days
-        .is_some_and(|value| !(1..=30).contains(&value) || u16::from(value) >= certificate_ttl_days)
-    {
+    if certificate_renew_before_days.is_some_and(|value| {
+        !(1..=MAX_RENEW_BEFORE_DAYS).contains(&value) || u16::from(value) >= certificate_ttl_days
+    }) {
         return Err(CodeSignerInputError::InvalidRenewBefore);
     }
     if !supported_code_signer_key_algorithm(key_algorithm) {

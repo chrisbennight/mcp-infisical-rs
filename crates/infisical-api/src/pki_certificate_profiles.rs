@@ -81,8 +81,6 @@ pub enum CertificateProfileInputError {
     InvalidSearch,
     #[error("certificate-profile TTL must be at least 1 day")]
     InvalidTtl,
-    #[error("certificate-profile basic-constraints path length must be between 0 and 100")]
-    InvalidPathLength,
     #[error("certificate-profile key usages must be unique")]
     DuplicateKeyUsage,
     #[error("certificate-profile extended key usages must be unique")]
@@ -321,7 +319,7 @@ pub struct CertificateProfileBasicConstraints {
     #[serde(rename = "isCA")]
     pub is_ca: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub path_length: Option<u8>,
+    pub path_length: Option<u32>,
 }
 
 impl CertificateProfileDefaults {
@@ -338,7 +336,7 @@ impl CertificateProfileDefaults {
         signature_algorithm: Option<CertificateSignatureAlgorithm>,
         key_usages: Option<Vec<CertificateKeyUsage>>,
         extended_key_usages: Option<Vec<CertificateExtendedKeyUsage>>,
-        basic_constraints: Option<(bool, Option<u8>)>,
+        basic_constraints: Option<(bool, Option<u32>)>,
         organization: Option<String>,
         organizational_unit: Option<String>,
         country: Option<String>,
@@ -372,13 +370,7 @@ impl CertificateProfileDefaults {
             return Err(CertificateProfileInputError::DuplicateExtendedKeyUsage);
         }
         let basic_constraints = basic_constraints
-            .map(|(is_ca, path_length)| {
-                if path_length.is_some_and(|length| length > 100) {
-                    return Err(CertificateProfileInputError::InvalidPathLength);
-                }
-                Ok(CertificateProfileBasicConstraints { is_ca, path_length })
-            })
-            .transpose()?;
+            .map(|(is_ca, path_length)| CertificateProfileBasicConstraints { is_ca, path_length });
         Ok(Self {
             ttl_days,
             common_name,
@@ -624,6 +616,7 @@ impl CertificateProfileEnrollmentChange {
                 {
                     return Err(CertificateProfileInputError::InvalidScepPassword);
                 }
+                // Infisical's own limits (`certificate-profiles-router.ts`).
                 if dynamic_challenge_expiry_minutes
                     .is_some_and(|value| !(1..=1_440).contains(&value))
                     || dynamic_challenge_max_pending
@@ -938,6 +931,7 @@ fn validate_renewal(
     auto_renew: bool,
     renew_before_days: Option<u8>,
 ) -> Result<(), CertificateProfileInputError> {
+    // Infisical's own limit (`certificate-profiles-router.ts`).
     if renew_before_days.is_some_and(|days| !(1..=30).contains(&days))
         || (!auto_renew && renew_before_days.is_some())
     {
@@ -962,6 +956,7 @@ fn validate_scep(
     expiry: u16,
     maximum_pending: u16,
 ) -> Result<(), CertificateProfileInputError> {
+    // Infisical's own limits (`certificate-profiles-router.ts`).
     if !(1..=1_440).contains(&expiry) || !(1..=1_000).contains(&maximum_pending) {
         return Err(CertificateProfileInputError::InvalidScepLimits);
     }

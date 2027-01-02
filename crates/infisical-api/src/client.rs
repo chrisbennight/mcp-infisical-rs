@@ -816,6 +816,7 @@ fn url_policy(url: &Url, allow_private_http: bool) -> Option<ResolutionPolicy> {
     url_resolution_policy(url, allow_private_http)
 }
 
+// Infisical's own limit (`slugSchema` in `schemas.ts`).
 fn is_valid_slug(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64

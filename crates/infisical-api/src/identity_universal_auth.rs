@@ -168,6 +168,7 @@ impl UniversalAuthLockoutPolicy {
         duration_seconds: u32,
         counter_reset_seconds: u32,
     ) -> Result<Self, UniversalAuthInputError> {
+        // Infisical's own limits (`identity-universal-auth-router.ts`).
         if !(1..=30).contains(&threshold) {
             return Err(UniversalAuthInputError::InvalidLockoutThreshold);
         }

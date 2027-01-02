@@ -10,7 +10,7 @@ use crate::{
     reply::upstream_page,
 };
 
-/// Maximum offset accepted by the pinned Token Auth token-list route.
+/// Maximum offset accepted by the Token Auth token-list route (`identity-token-auth-router.ts`).
 pub const MAX_TOKEN_AUTH_LIST_OFFSET: u32 = 100;
 /// Maximum lifetime accepted by the pinned Token Auth configuration routes.
 pub const MAX_TOKEN_AUTH_LIFETIME_SECONDS: u32 = 315_360_000;
@@ -149,6 +149,7 @@ fn is_valid_name(value: &str) -> bool {
     !value.is_empty() && value.trim() == value && !value.chars().any(char::is_control)
 }
 
+// Infisical's own limit (`slugSchema` in `schemas.ts`).
 fn is_valid_slug(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64

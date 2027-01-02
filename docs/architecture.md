@@ -450,8 +450,9 @@ tracing provides transport events; there is no complete per-operation audit
 trail containing caller identity, operation name, and affected resources. An
 upstream gateway can provide caller attribution and operation auditing.
 
-Server diagnostics exclude authorization headers, MCP arguments and results, secret values,
-private keys, certificates, and request/response bodies.
+Server diagnostics exclude authorization headers, MCP results, private keys, certificates,
+and request/response bodies. They exclude MCP arguments too, except that the error for a
+refused argument can repeat the submitted value, including one sent in a secret field.
 
 The upstream service sees the shared Machine Identity rather than the human
 caller in every transport profile. A gateway's caller audit is separate from

@@ -574,7 +574,7 @@ struct AuditLogEventTypeInput(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct AuditLogsListInput {
     /// Optional exact project identifier; omission searches organization-wide events.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: Option<String>,
     /// Optional exact environment slug embedded in event metadata.
     #[schemars(
@@ -656,7 +656,7 @@ impl AuditLogsListInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct AppConnectionsListInput {
     /// Optional exact project identifier; omission lists organization-level and visible project connections.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: Option<String>,
     /// Zero-based local collection offset.
     #[serde(default)]
@@ -837,7 +837,7 @@ struct GitHubAppConnectionCreateInput {
     #[schemars(length(max = 256))]
     description: Option<String>,
     /// Optional exact project owner; omission creates an organization connection.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: Option<String>,
     /// Complete provider credential and routing contract.
     provider: GitHubAppConnectionProviderInput,
@@ -1055,7 +1055,7 @@ struct GitHubSecretSyncConfigInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GitHubSecretSyncCreateInput {
     /// Exact owning project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical lowercase sync slug.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 256))]
@@ -1107,7 +1107,7 @@ impl GitHubSecretSyncCreateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GitHubSecretSyncTargetInput {
     /// Exact owning project identifier used for the scope preflight.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical secret-sync UUID.
     #[schemars(regex(
@@ -1129,7 +1129,7 @@ impl GitHubSecretSyncTargetInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GitHubSecretSyncUpdateInput {
     /// Exact owning project identifier used for the scope preflight.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical secret-sync UUID.
     #[schemars(regex(
@@ -1197,7 +1197,7 @@ impl GitHubSecretSyncUpdateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GitHubSecretSyncDeleteInput {
     /// Exact owning project identifier used for the scope preflight.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical secret-sync UUID.
     #[schemars(regex(
@@ -1223,7 +1223,7 @@ impl GitHubSecretSyncDeleteInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GitHubSecretSyncActionInput {
     /// Exact owning project identifier used for the scope preflight.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical secret-sync UUID.
     #[schemars(regex(
@@ -1313,7 +1313,7 @@ struct SqlSecretRotationTargetInput {
     /// Closed SQL rotation provider contract.
     provider: SqlSecretRotationProvider,
     /// Exact owning project identifier used for the audited scope preflight.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical secret-rotation UUID.
     #[schemars(regex(
@@ -1339,7 +1339,7 @@ struct SqlSecretRotationNameTargetInput {
     /// Closed SQL rotation provider contract.
     provider: SqlSecretRotationProvider,
     /// Exact owning project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical lowercase rotation slug.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
@@ -1370,7 +1370,7 @@ struct SqlSecretRotationCreateInput {
     /// Closed SQL rotation provider contract.
     provider: SqlSecretRotationProvider,
     /// Exact owning project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical lowercase rotation slug.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
@@ -1429,7 +1429,7 @@ struct SqlSecretRotationUpdateInput {
     /// Closed SQL rotation provider contract.
     provider: SqlSecretRotationProvider,
     /// Exact owning project identifier used for the audited scope preflight.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical secret-rotation UUID.
     #[schemars(regex(
@@ -1627,7 +1627,7 @@ impl ProjectsListInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectGetInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
 }
 
@@ -1635,7 +1635,7 @@ struct ProjectGetInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectRoleTargetInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Stable built-in or custom project-role slug.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$"), length(min = 1))]
@@ -1701,7 +1701,7 @@ impl GroupsListInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GroupTargetInput {
     /// Opaque Infisical group identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     group_id: String,
 }
 
@@ -1756,7 +1756,7 @@ struct GroupDeleteInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GroupUserInput {
     /// Exact Infisical group identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     group_id: String,
     /// Exact Infisical username, including the domain for email usernames.
     #[schemars(length(min = 1))]
@@ -1774,10 +1774,10 @@ struct GroupUserRemovalInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GroupIdentityInput {
     /// Exact Infisical group identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     group_id: String,
     /// Machine identity whose group membership changes.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
 }
 
@@ -1823,7 +1823,7 @@ fn default_group_member_type() -> GroupMemberTypeFilter {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GroupMembersListInput {
     /// Opaque Infisical group identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     group_id: String,
     /// Principal type included in the page.
     #[serde(default = "default_group_member_type")]
@@ -1852,10 +1852,10 @@ impl GroupMembersListInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct IdentityProjectAdditionalPrivilegesListInput {
     /// Opaque Infisical project identifier owning the privileges.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque machine-identity identifier receiving the privileges.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Zero-based collection offset.
     #[serde(default)]
@@ -1882,15 +1882,15 @@ impl IdentityProjectAdditionalPrivilegesListInput {
 struct IdentityProjectAdditionalPrivilegeTargetInput {
     /// Opaque Infisical project identifier expected to own the privilege.
     #[serde(rename = "projectId")]
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project: String,
     /// Opaque machine-identity identifier expected to receive the privilege.
     #[serde(rename = "identityId")]
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity: String,
     /// Opaque additional-privilege identifier.
     #[serde(rename = "privilegeId")]
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     privilege: String,
 }
 
@@ -1908,7 +1908,7 @@ impl IdentityProjectAdditionalPrivilegeTargetInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct IdentityProjectAdditionalPrivilegeBySlugInput {
     /// Opaque project identifier used to establish the returned privilege scope.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Stable project slug used by the pinned v2 lookup route.
     #[schemars(
@@ -1917,7 +1917,7 @@ struct IdentityProjectAdditionalPrivilegeBySlugInput {
     )]
     project_slug: String,
     /// Opaque machine-identity identifier receiving the privilege.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Stable lowercase additional-privilege slug.
     #[schemars(
@@ -2009,10 +2009,10 @@ impl AdditionalPrivilegeLifetimeInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct IdentityProjectAdditionalPrivilegeCreateInput {
     /// Opaque project identifier owning the privilege.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque machine-identity identifier receiving the privilege.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Stable lowercase slug. Omit to let Infisical generate one.
     #[schemars(
@@ -2048,13 +2048,13 @@ impl IdentityProjectAdditionalPrivilegeCreateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct IdentityProjectAdditionalPrivilegeUpdateInput {
     /// Opaque project identifier expected to own the privilege.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque machine-identity identifier expected to receive the privilege.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Opaque additional-privilege identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     privilege_id: String,
     /// Complete replacement slug required by the pinned v2 route.
     #[schemars(
@@ -2103,13 +2103,13 @@ impl IdentityProjectAdditionalPrivilegeUpdateInput {
 #[allow(clippy::struct_field_names)]
 struct IdentityProjectAdditionalPrivilegeDeleteInput {
     /// Opaque project identifier expected to own the privilege.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque machine-identity identifier expected to receive the privilege.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Opaque additional-privilege identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     privilege_id: String,
 }
 
@@ -2131,7 +2131,7 @@ fn default_group_project_filter() -> GroupProjectFilter {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct GroupProjectsListInput {
     /// Opaque Infisical group identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     group_id: String,
     /// Assignment state included in the page.
     #[serde(default = "default_group_project_filter")]
@@ -2160,10 +2160,10 @@ impl GroupProjectsListInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectGroupMembershipTargetInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque Infisical group identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     group_id: String,
 }
 
@@ -2312,7 +2312,7 @@ impl ProjectChangeInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectUpdateInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// One exact project setting change.
     change: ProjectChangeInput,
@@ -2331,7 +2331,7 @@ impl ProjectUpdateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectDeleteInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
 }
 
@@ -2346,10 +2346,10 @@ impl ProjectDeleteInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct EnvironmentTargetInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque Infisical environment identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     environment_id: String,
 }
 
@@ -2366,7 +2366,7 @@ impl EnvironmentTargetInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct EnvironmentCreateInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Environment display name.
     #[schemars(length(min = 1))]
@@ -2469,7 +2469,7 @@ impl EnvironmentDeleteInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectPageInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Zero-based collection offset.
     #[serde(default)]
@@ -2493,7 +2493,7 @@ impl ProjectPageInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SecretScopePageInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Lowercase Infisical environment slug.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
@@ -2518,7 +2518,7 @@ struct SecretScopePageInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SecretMetadataListInput {
     /// Exact project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Exact environment slug.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
@@ -2577,7 +2577,7 @@ fn default_root_path() -> String {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FolderParentInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Lowercase environment slug containing the folder tree.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
@@ -2604,7 +2604,7 @@ struct FolderTargetInput {
     /// Exact project, environment, and parent path containing the folder.
     parent: FolderParentInput,
     /// Opaque folder identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     folder_id: String,
 }
 
@@ -2621,7 +2621,7 @@ impl FolderTargetInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FolderGetInput {
     /// Opaque folder identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     folder_id: String,
 }
 
@@ -2693,7 +2693,7 @@ impl FolderUpdateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FolderBatchUpdateEntryInput {
     /// Opaque folder identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     folder_id: String,
     /// Lowercase environment slug containing the folder.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
@@ -2726,7 +2726,7 @@ impl FolderBatchUpdateEntryInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FolderBatchUpdateInput {
     /// Opaque project identifier shared by every entry.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// One or more complete folder updates with unique IDs.
     #[schemars(length(min = 1))]
@@ -2775,7 +2775,7 @@ enum TagSelectorInput {
     Id {
         /// Opaque tag identifier.
         #[serde(rename = "tagId")]
-        #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+        #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
         tag_id: String,
     },
     /// Select by stable tag slug.
@@ -2801,7 +2801,7 @@ impl TagSelectorInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TagGetInput {
     /// Opaque project identifier containing the tag.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Exact ID or slug selector.
     selector: TagSelectorInput,
@@ -2811,10 +2811,10 @@ struct TagGetInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TagTargetInput {
     /// Opaque project identifier containing the tag.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque tag identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     tag_id: String,
 }
 
@@ -2835,7 +2835,7 @@ fn default_tag_color() -> String {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TagCreateInput {
     /// Opaque project identifier receiving the tag.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Stable lowercase tag slug.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
@@ -2894,7 +2894,7 @@ struct TagDeleteInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct IdentityPageInput {
     /// Opaque organization identifier whose identities are listed.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     organization_id: String,
     /// Zero-based collection offset.
     #[serde(default)]
@@ -2919,7 +2919,7 @@ impl IdentityPageInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct IdentityTargetInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
 }
 
@@ -2938,7 +2938,7 @@ struct IdentityCreateInput {
     #[schemars(length(min = 1))]
     name: String,
     /// Organization that owns the identity.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     organization_id: String,
     /// Built-in or custom organization role slug; defaults to no access.
     #[serde(default = "default_organization_role")]
@@ -2996,7 +2996,7 @@ impl IdentityChangeInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct IdentityUpdateInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Exactly one metadata change.
     change: IdentityChangeInput,
@@ -3006,7 +3006,7 @@ struct IdentityUpdateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct IdentityDeleteInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
 }
 
@@ -3014,7 +3014,7 @@ struct IdentityDeleteInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectMembershipPageInput {
     /// Opaque project identifier whose memberships are listed.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Zero-based collection offset.
     #[serde(default)]
@@ -3039,10 +3039,10 @@ impl ProjectMembershipPageInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectUserMembershipTargetInput {
     /// Opaque project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque human-user project-membership identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     membership_id: String,
 }
 
@@ -3070,7 +3070,7 @@ fn project_membership_roles(roles: Vec<String>) -> Result<ProjectMembershipRoles
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectUserMembershipInviteInput {
     /// Opaque project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Lowercase email addresses; the combined email and username batch is limited to 50.
     #[serde(default)]
@@ -3097,10 +3097,10 @@ impl ProjectUserMembershipInviteInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectUserMembershipUpdateInput {
     /// Opaque project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque human-user project-membership identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     membership_id: String,
     /// Complete replacement set of permanent built-in or custom role slugs.
     #[schemars(length(min = 1))]
@@ -3123,10 +3123,10 @@ impl ProjectUserMembershipUpdateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectUserMembershipDeleteInput {
     /// Opaque project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque human-user project-membership identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     membership_id: String,
 }
 
@@ -3134,10 +3134,10 @@ struct ProjectUserMembershipDeleteInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectIdentityMembershipTargetInput {
     /// Opaque project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
 }
 
@@ -3154,10 +3154,10 @@ impl ProjectIdentityMembershipTargetInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectIdentityMembershipRoleInput {
     /// Opaque project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Complete replacement set of permanent built-in or custom role slugs.
     #[schemars(length(min = 1))]
@@ -3185,10 +3185,10 @@ struct ProjectIdentityMembershipUpdateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectIdentityMembershipDeleteInput {
     /// Opaque project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
 }
 
@@ -3218,7 +3218,7 @@ struct UniversalAuthAttachInput {
     #[schemars(length(min = 1))]
     access_token_trusted_ips: Option<Vec<String>>,
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Ordinary access-token lifetime in seconds.
     #[serde(rename = "accessTokenTTL", default = "default_access_token_ttl")]
@@ -3381,7 +3381,7 @@ impl UniversalAuthChangeInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UniversalAuthUpdateInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Exactly one coherent configuration change.
     change: UniversalAuthChangeInput,
@@ -3391,7 +3391,7 @@ struct UniversalAuthUpdateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UniversalAuthRemoveInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
 }
 
@@ -3399,7 +3399,7 @@ struct UniversalAuthRemoveInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UniversalAuthClientSecretsListInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Zero-based collection offset.
     #[serde(default)]
@@ -3424,10 +3424,10 @@ impl UniversalAuthClientSecretsListInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UniversalAuthClientSecretTargetInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Opaque Universal Auth client-secret identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     client_secret_id: String,
 }
 
@@ -3444,7 +3444,7 @@ impl UniversalAuthClientSecretTargetInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UniversalAuthClientSecretCreateInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Bounded non-secret operator description.
     #[serde(default)]
@@ -3475,10 +3475,10 @@ impl UniversalAuthClientSecretCreateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UniversalAuthClientSecretRevokeInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Opaque Universal Auth client-secret identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     client_secret_id: String,
 }
 
@@ -3486,7 +3486,7 @@ struct UniversalAuthClientSecretRevokeInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UniversalAuthLockoutsClearInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
 }
 
@@ -3497,7 +3497,7 @@ struct TokenAuthAttachInput {
     #[schemars(length(min = 1))]
     access_token_trusted_ips: Option<Vec<String>>,
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Ordinary access-token lifetime in seconds; zero disables expiry.
     #[serde(rename = "accessTokenTTL")]
@@ -3576,7 +3576,7 @@ impl TokenAuthChangeInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TokenAuthUpdateInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Exactly one coherent configuration change.
     change: TokenAuthChangeInput,
@@ -3586,7 +3586,7 @@ struct TokenAuthUpdateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TokenAuthRemoveInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
 }
 
@@ -3594,7 +3594,7 @@ struct TokenAuthRemoveInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct KubernetesAuthGetInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Optional delivery mode for the returned credential: reference stages an
     /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
@@ -3624,7 +3624,7 @@ struct KubernetesAuthAttachInput {
     #[schemars(length(min = 1))]
     access_token_trusted_ips: Option<Vec<String>>,
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// HTTPS Kubernetes API endpoint required in api mode.
     #[schemars(regex(pattern = r"^https://[A-Za-z0-9:./-]+$"))]
@@ -3855,7 +3855,7 @@ impl KubernetesAuthChangeInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct KubernetesAuthUpdateInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Exactly one coherent configuration change.
     change: KubernetesAuthChangeInput,
@@ -3870,7 +3870,7 @@ struct KubernetesAuthUpdateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct KubernetesAuthRemoveInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Optional delivery mode for the returned credential: reference stages an
     /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
@@ -3883,7 +3883,7 @@ struct KubernetesAuthRemoveInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TokenAuthTokensListInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Zero-based offset accepted by the pinned route.
     #[serde(default)]
@@ -3914,7 +3914,7 @@ impl TokenAuthTokensListInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TokenAuthTokenTargetInput {
     /// Opaque token identifier; never supply the bearer credential value.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     token_id: String,
 }
 
@@ -3922,7 +3922,7 @@ struct TokenAuthTokenTargetInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TokenAuthTokenCreateInput {
     /// Opaque machine-identity identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     identity_id: String,
     /// Optional non-secret operator label.
     #[schemars(length(min = 1))]
@@ -3951,7 +3951,7 @@ impl TokenAuthTokenCreateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TokenAuthTokenUpdateInput {
     /// Opaque token identifier; never supply the bearer credential value.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     token_id: String,
     /// Complete desired non-secret operator label.
     #[schemars(length(min = 1))]
@@ -3962,7 +3962,7 @@ struct TokenAuthTokenUpdateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TokenAuthTokenRevokeInput {
     /// Opaque token identifier; never supply the bearer credential value.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     token_id: String,
 }
 
@@ -3977,7 +3977,7 @@ impl TagDeleteInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SecretTargetInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Lowercase Infisical environment slug.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
@@ -4058,7 +4058,7 @@ impl SecretDeleteInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ExactSecretScopeInput {
     /// Opaque Infisical project identifier.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Lowercase Infisical environment slug.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
@@ -4196,7 +4196,7 @@ struct SecretImportValuesReadInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SecretImportGetInput {
     /// Opaque identifier of one secret import.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     secret_import_id: String,
 }
 
@@ -4257,7 +4257,7 @@ struct SecretImportUpdateInput {
     /// Exact destination scope containing the import.
     target: ExactSecretScopeInput,
     /// Opaque identifier of the import to change.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     secret_import_id: String,
     /// One complete source-coordinate or position change.
     change: SecretImportChangeInput,
@@ -4278,7 +4278,7 @@ struct SecretImportDeleteInput {
     /// Exact destination scope containing the import.
     target: ExactSecretScopeInput,
     /// Opaque identifier of the import to delete.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     secret_import_id: String,
 }
 
@@ -7567,7 +7567,7 @@ struct CertificateProfileBasicConstraintsInput {
     is_ca: bool,
     /// Optional maximum subordinate CA depth.
     #[schemars(range(min = 0))]
-    path_length: Option<u8>,
+    path_length: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -13978,7 +13978,7 @@ fn is_project_membership_tool(name: &str) -> bool {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProjectRoleWrite<T> {
     /// Project that owns the role.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     #[serde(flatten)]
     change: T,
@@ -14006,7 +14006,7 @@ struct RoleCreateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RoleUpdateInput {
     /// Durable custom role ID from list or get.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     role_id: String,
     /// New role display name.
     #[schemars(length(min = 1))]
@@ -14027,7 +14027,7 @@ struct RoleUpdateInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RoleDeleteInput {
     /// Durable custom role ID from list or get.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     role_id: String,
 }
 
@@ -17970,6 +17970,21 @@ mod tests {
     }
 
     #[test]
+    fn identifier_schemas_accept_any_length_of_safe_path_part() {
+        let schema = super::operation_definition("projects.get")
+            .unwrap()
+            .input_schema();
+        let validator = jsonschema::validator_for(&Value::Object(schema.as_ref().clone())).unwrap();
+        assert!(validator.is_valid(&json!({"projectId": "a".repeat(200)})));
+        for refused in ["", "project/escape", "..", "a?b"] {
+            assert!(
+                !validator.is_valid(&json!({"projectId": refused})),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
     // One schema-boundary test proves closure and nullable-field exclusivity.
     #[allow(clippy::too_many_lines)]
     fn certificate_profile_inputs_are_closed() {
@@ -18027,6 +18042,10 @@ mod tests {
             json!({
                 "target": { "projectId": project_id, "profileId": profile_id },
                 "defaults": { "ttlDays": 30 }
+            }),
+            json!({
+                "target": { "projectId": project_id, "profileId": profile_id },
+                "defaults": { "basicConstraints": { "isCa": true, "pathLength": 300 } }
             }),
             json!({
                 "target": { "projectId": project_id, "profileId": profile_id },
