@@ -1,7 +1,7 @@
 //! Typed access to the self-hosted Infisical REST API.
 
-use std::fmt;
-
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 mod app_automations;
@@ -29,9 +29,11 @@ mod pki_certificate_policies;
 mod pki_certificate_profiles;
 mod pki_certificate_requests;
 mod pki_certificates;
+mod pki_external_certificate_authorities;
 mod project_admin;
 mod project_memberships;
 mod projects;
+mod reply;
 mod resources;
 mod roles;
 mod secret_imports;
@@ -61,8 +63,8 @@ pub use audit_logs::{
 };
 pub use client::{
     ApiErrorKind, ApiFailure, CapabilityAvailability, ClientConfigError, ClientError,
-    ClientSettings, InfisicalClient, MAXIMUM_RESPONSE_BYTES, MutationOperation,
-    ObservableReadBodyOperation, ObservableReadOperation, ReadOperation, TransportErrorKind,
+    ClientSettings, InfisicalClient, MutationOperation, ObservableReadBodyOperation,
+    ObservableReadOperation, ReadOperation, TransportErrorKind, error_chain,
 };
 pub use code_signer_governance::{
     CodeSignerApprovalGrant, CodeSignerApprovalGrantStatus, CodeSignerApprovalPolicy,
@@ -99,7 +101,7 @@ pub use dynamic_secrets::{
 };
 pub use folders::{
     Folder, FolderBatch, FolderBatchUpdate, FolderCreation, FolderEnvironment, FolderParent,
-    FolderUpdate, MAX_FOLDER_BATCH_SIZE,
+    FolderUpdate,
 };
 pub use groups::{
     Group, GroupChanges, GroupIdentity, GroupIdentityReceipt, GroupMember, GroupMemberChange,
@@ -112,29 +114,23 @@ pub use identities::{
 pub use identity_kubernetes_auth::{
     KubernetesAuthChange, KubernetesAuthConfig, KubernetesAuthInputError, KubernetesAuthSettings,
     KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
-    KubernetesTokenReviewerJwtChange, MAX_KUBERNETES_AUTH_AUDIENCE_BYTES,
-    MAX_KUBERNETES_AUTH_CA_CERT_BYTES, MAX_KUBERNETES_AUTH_HOST_BYTES,
-    MAX_KUBERNETES_AUTH_LIFETIME_SECONDS, MAX_KUBERNETES_AUTH_POLICY_PATTERN_BYTES,
-    MAX_KUBERNETES_AUTH_POLICY_PATTERNS, MAX_KUBERNETES_AUTH_REVIEWER_JWT_BYTES,
+    KubernetesTokenReviewerJwtChange, MAX_KUBERNETES_AUTH_LIFETIME_SECONDS,
 };
 pub use identity_project_additional_privileges::{
     AdditionalPrivilegeChange, AdditionalPrivilegeCreation, AdditionalPrivilegeInputError,
     AdditionalPrivilegeLifetime, AdditionalPrivilegeSlug, AdditionalPrivilegeStartTime,
     IdentityProjectAdditionalPrivilege, IdentityProjectAdditionalPrivilegeSummary,
-    MAX_ADDITIONAL_PRIVILEGE_ACTIONS, MAX_ADDITIONAL_PRIVILEGE_CONDITION_BYTES,
-    MAX_ADDITIONAL_PRIVILEGE_DURATION_SECONDS, MAX_ADDITIONAL_PRIVILEGE_PERMISSIONS,
 };
 pub use identity_token_auth::{
     CreatedTokenAuthToken, MAX_TOKEN_AUTH_LIFETIME_SECONDS, MAX_TOKEN_AUTH_LIST_OFFSET,
-    MAX_TOKEN_AUTH_TOKEN_NAME_BYTES, TokenAuthChange, TokenAuthConfig, TokenAuthInputError,
-    TokenAuthSettings, TokenAuthToken, TokenAuthTokenCreation, TokenAuthTokenRevocation,
+    TokenAuthChange, TokenAuthConfig, TokenAuthInputError, TokenAuthSettings, TokenAuthToken,
+    TokenAuthTokenCreation, TokenAuthTokenRevocation,
 };
 pub use identity_universal_auth::{
-    CreatedUniversalAuthClientSecret, MAX_AUTH_LIFETIME_SECONDS,
-    MAX_CLIENT_SECRET_DESCRIPTION_BYTES, TrustedIp, TrustedIpRanges, UniversalAuthChange,
-    UniversalAuthClientSecret, UniversalAuthClientSecretCreation, UniversalAuthConfig,
-    UniversalAuthInputError, UniversalAuthLockoutClear, UniversalAuthLockoutPolicy,
-    UniversalAuthSettings,
+    CreatedUniversalAuthClientSecret, MAX_AUTH_LIFETIME_SECONDS, TrustedIp, TrustedIpRanges,
+    UniversalAuthChange, UniversalAuthClientSecret, UniversalAuthClientSecretCreation,
+    UniversalAuthConfig, UniversalAuthInputError, UniversalAuthLockoutClear,
+    UniversalAuthLockoutPolicy, UniversalAuthSettings,
 };
 pub use kms::{
     KmsBulkImportEntry, KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData,
@@ -148,7 +144,7 @@ pub use network::{
     PrivateHttpResolver, ResolutionPolicy, SystemResolver, url_resolution_policy,
     validate_private_resolution,
 };
-pub use pagination::{MAX_PAGE_OFFSET, MAX_PAGE_SIZE, Page, PageRequest, PaginationError};
+pub use pagination::{Page, PageRequest, PaginationError};
 pub use pki_certificate_authorities::{
     CertificateAuthorityId, CertificateAuthorityInputError, CertificateAuthorityName,
     CertificateAuthorityProjectId, CertificateAuthorityStatus, CertificateAuthoritySubject,
@@ -161,7 +157,7 @@ pub use pki_certificate_issuance::{
     CertificateIssuance, CertificateIssuanceAttributes, CertificateIssuanceBasicConstraints,
     CertificateIssuanceInputError, CertificateIssuanceMetadata, CertificateIssuanceMethod,
     CertificateIssuanceOutcome, CertificateIssuanceSan, CertificateIssuanceValidity,
-    IssuedCertificate, MAX_CERTIFICATE_ISSUANCE_MATERIAL_BYTES,
+    IssuedCertificate,
 };
 pub use pki_certificate_operations::{
     CertificateAuthorityCertificate, CertificateAuthorityCertificateGeneration,
@@ -204,15 +200,18 @@ pub use pki_certificates::{
     CertificateRenewalConfiguration, CertificateRenewalConfigurationChange, CertificateRevocation,
     CertificateRevocationReason, CertificateStatus, RenewedCertificate,
 };
+pub use pki_external_certificate_authorities::{
+    ExternalCertificateAuthority, ExternalCertificateAuthorityChange,
+    ExternalCertificateAuthorityProvider, ExternalCertificateAuthorityStatus,
+};
 pub use project_admin::{
     EnvironmentChange, EnvironmentCreation, ProjectChange, ProjectCreation, ProjectKind,
 };
 pub use project_memberships::{
-    MAX_PROJECT_MEMBERSHIP_BATCH_SIZE, MAX_PROJECT_MEMBERSHIP_ROLES, ProjectIdentityMembership,
-    ProjectMemberIdentity, ProjectMemberUser, ProjectMembershipInputError,
-    ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch, ProjectMembershipRole,
-    ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectRoleSlug, ProjectUserInvitation,
-    ProjectUserMembership,
+    ProjectIdentityMembership, ProjectMemberIdentity, ProjectMemberUser,
+    ProjectMembershipInputError, ProjectMembershipMutationReceipt,
+    ProjectMembershipMutationReceiptBatch, ProjectMembershipRole, ProjectMembershipRoleSet,
+    ProjectMembershipRoles, ProjectRoleSlug, ProjectUserInvitation, ProjectUserMembership,
 };
 pub use projects::{Environment, Project};
 pub use resources::{
@@ -227,10 +226,7 @@ pub use roles::{
     Role, RoleFields, RoleInputError, RoleMutation, RolePermission, RoleScope, RoleSlug,
     RoleSummary,
 };
-pub use secret_imports::{
-    SecretImport, SecretImportChange, SecretImportEnvironment, SecretImportSource,
-    SecretImportTarget,
-};
+pub use secret_imports::SecretImportChange;
 pub use secret_rotation_sql::{
     SqlGeneratedCredential, SqlGeneratedCredentialCleanup, SqlGeneratedCredentials,
     SqlMappedSecretCleanup, SqlSecretRotationChange, SqlSecretRotationCreation,
@@ -238,11 +234,7 @@ pub use secret_rotation_sql::{
     SqlSecretRotationParameters, SqlSecretRotationProvider, SqlSecretRotationSecretsMapping,
     SqlSecretRotationTarget,
 };
-pub use secrets::{
-    MAX_SECRET_BATCH_SIZE, RevealedSecret, SecretApproval, SecretBatchMutationReceipt,
-    SecretMetadata, SecretMetadataEntry, SecretMetadataTag, SecretMutationMetadata,
-    SecretMutationReceipt, SecretValueMutation,
-};
+pub use secrets::SecretValueMutation;
 pub use ssh_certificate_authorities::{
     SshCaKeyMaterial, SshCaKeySource, SshCaReplacement, SshCaStatus, SshCertificateAuthority,
     SshCertificateAuthorityCreation, SshCertificateAuthorityId, SshCertificateAuthorityInputError,
@@ -270,15 +262,15 @@ pub use tags::{Tag, TagCreation, TagSelector, TagUpdate};
 /// Infisical release whose API documentation defines the initial contract.
 pub const TARGET_INFISICAL_VERSION: &str = "0.160.12";
 
-/// A secret-bearing string with redacted standard formatting.
+/// A secret-bearing string whose memory is cleared on drop.
 ///
-/// Callers must opt in to exposing the value at the narrow serialization or
-/// upstream-request boundary. The type intentionally does not implement
-/// `Clone`, `Serialize`, or `AsRef<str>`.
+/// The type intentionally does not implement `Clone`, `Serialize`, or
+/// `AsRef<str>`.
+#[derive(Debug)]
 pub struct SecretValue(Zeroizing<String>);
 
 impl SecretValue {
-    /// Wrap a value that must not appear in logs or ordinary responses.
+    /// Wrap a secret value.
     #[must_use]
     pub fn new(value: impl Into<String>) -> Self {
         Self(Zeroizing::new(value.into()))
@@ -291,21 +283,14 @@ impl SecretValue {
     }
 }
 
-impl fmt::Debug for SecretValue {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("SecretValue([REDACTED])")
-    }
-}
-
-impl fmt::Display for SecretValue {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
+/// A JSON object that can hold credentials.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(transparent)]
+pub struct SensitiveObject(serde_json::Map<String, serde_json::Value>);
 
 #[cfg(test)]
 mod tests {
-    use super::{SecretValue, TARGET_INFISICAL_VERSION};
+    use super::TARGET_INFISICAL_VERSION;
 
     #[test]
     fn target_version_has_three_numeric_components() {
@@ -316,14 +301,5 @@ mod tests {
             .expect("target version components must be numeric");
 
         assert_eq!(components.len(), 3);
-    }
-
-    #[test]
-    fn standard_formatters_never_expose_a_secret() {
-        let secret = SecretValue::new("canary-value");
-
-        assert_eq!(format!("{secret}"), "[REDACTED]");
-        assert_eq!(format!("{secret:?}"), "SecretValue([REDACTED])");
-        assert_eq!(secret.expose_secret(), "canary-value");
     }
 }

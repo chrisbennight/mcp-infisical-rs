@@ -10,14 +10,12 @@ use crate::{
     CertificatePolicyId, InfisicalClient, MutationOperation, ObservableReadOperation, Page,
     PageRequest, ResourceError,
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_bounded_text, utc_timestamp_millis},
+    resources::{is_bounded_text, is_text, utc_timestamp_millis},
 };
 
+// Infisical's own limits (`certificate-policy-router.ts`).
 const MAX_POLICY_NAME_BYTES: usize = 255;
 const MAX_POLICY_DESCRIPTION_BYTES: usize = 1_000;
-const MAX_POLICY_SEARCH_BYTES: usize = 255;
-const MAX_POLICY_VALUE_BYTES: usize = 255;
-const MAX_POLICY_VALUES_PER_RULE: usize = 100;
 const POLICY_COLLISION_SUFFIX_BYTES: usize = 8;
 const POLICY_FALLBACK_NAME_BYTES: usize = 12;
 
@@ -30,7 +28,7 @@ pub enum CertificatePolicyInputError {
     InvalidName,
     #[error("certificate-policy description must be trimmed, control-free, and at most 1000 bytes")]
     InvalidDescription,
-    #[error("certificate-policy search must be trimmed, control-free, and at most 255 bytes")]
+    #[error("certificate-policy search must be trimmed and control-free")]
     InvalidSearch,
     #[error("certificate-policy rule values must be unique bounded non-empty text")]
     InvalidRuleValues,
@@ -512,9 +510,10 @@ impl CertificatePolicyListRequest {
         page: PageRequest,
         search: Option<String>,
     ) -> Result<Self, CertificatePolicyInputError> {
-        if search.as_deref().is_some_and(|value| {
-            !is_bounded_text(value, MAX_POLICY_SEARCH_BYTES) || value != value.trim()
-        }) {
+        if search
+            .as_deref()
+            .is_some_and(|value| !is_text(value) || value != value.trim())
+        {
             return Err(CertificatePolicyInputError::InvalidSearch);
         }
         Ok(Self {
@@ -590,10 +589,9 @@ fn validate_description(value: Option<&str>) -> Result<(), CertificatePolicyInpu
 }
 
 fn value_collection_is_valid(values: &[String]) -> bool {
-    values.len() <= MAX_POLICY_VALUES_PER_RULE
-        && values
-            .iter()
-            .all(|value| !value.is_empty() && is_bounded_text(value, MAX_POLICY_VALUE_BYTES))
+    values
+        .iter()
+        .all(|value| !value.is_empty() && is_text(value))
         && values.iter().collect::<HashSet<_>>().len() == values.len()
 }
 
@@ -1262,21 +1260,17 @@ impl InfisicalClient {
         policy_from_wire(response.certificate_policy, project_id, Some(policy_id))
     }
 
-    /// Create one certificate policy after project validation and explicit confirmation.
+    /// Create one certificate policy after project validation.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, project-kind, typed client, scope, or response-contract error.
+    /// Returns a project-kind, typed client, scope, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn create_certificate_policy(
         &self,
         project_id: &CertificateAuthorityProjectId,
         creation: &CertificatePolicyCreation,
-        confirm: bool,
     ) -> Result<CertificatePolicy, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificatePolicyCreateNotConfirmed);
-        }
         self.ensure_certificate_manager_project(project_id).await?;
         let response = self
             .execute_mutation::<CreatePolicy>(&CreatePolicyRequest {
@@ -1299,22 +1293,18 @@ impl InfisicalClient {
         Ok(policy)
     }
 
-    /// Apply one validated policy change after confirmation and ownership preflight.
+    /// Apply one validated policy change after ownership preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error. The mutation is
+    /// Returns a scope, typed client, or response-contract error. The mutation is
     /// sent exactly once.
     pub async fn update_certificate_policy(
         &self,
         project_id: &CertificateAuthorityProjectId,
         policy_id: &CertificatePolicyId,
         change: CertificatePolicyChange,
-        confirm: bool,
     ) -> Result<CertificatePolicy, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificatePolicyUpdateNotConfirmed);
-        }
         let before = self.get_certificate_policy(project_id, policy_id).await?;
         let request = UpdatePolicyRequest {
             policy_id: policy_id.clone(),
@@ -1336,33 +1326,23 @@ impl InfisicalClient {
         Ok(policy)
     }
 
-    /// Permanently delete one exact policy after confirmation and ownership preflight.
+    /// Permanently delete one exact policy after ownership preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error. The pinned
+    /// Returns a scope, typed client, or response-contract error. The pinned
     /// in-use rejection explains that dependent Certificate Manager configuration must change.
     pub async fn delete_certificate_policy(
         &self,
         project_id: &CertificateAuthorityProjectId,
         policy_id: &CertificatePolicyId,
-        confirm: bool,
     ) -> Result<CertificatePolicy, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificatePolicyDeleteNotConfirmed);
-        }
         let before = self.get_certificate_policy(project_id, policy_id).await?;
         let response = self
             .execute_mutation::<DeletePolicy>(&DeletePolicyRequest {
                 policy_id: policy_id.clone(),
             })
-            .await
-            .map_err(|error| match &error {
-                crate::ClientError::Api(failure) if failure.status() == 400 => {
-                    ResourceError::CertificatePolicyInUse
-                }
-                _ => ResourceError::Client(error),
-            })?;
+            .await?;
         let deleted = policy_from_wire(response.certificate_policy, project_id, Some(policy_id))?;
         if !policy_core_eq(&before, &deleted) {
             return Err(ResourceError::InvalidCertificatePolicyResponse);
@@ -1726,7 +1706,7 @@ mod tests {
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
         let policy = client
-            .create_certificate_policy(&project_id, &creation(), true)
+            .create_certificate_policy(&project_id, &creation())
             .await
             .unwrap();
         assert_eq!(policy.name, "server-certificates-ab12cd34");
@@ -1749,26 +1729,11 @@ mod tests {
         let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
         assert_eq!(
             client
-                .create_certificate_policy(&project_id, &creation(), true)
+                .create_certificate_policy(&project_id, &creation())
                 .await
                 .unwrap_err(),
             ResourceError::InvalidCertificatePolicyResponse
         );
-    }
-
-    #[tokio::test]
-    async fn create_requires_confirmation_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        assert_eq!(
-            client
-                .create_certificate_policy(&project_id, &creation(), false)
-                .await
-                .unwrap_err(),
-            ResourceError::CertificatePolicyCreateNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1820,7 +1785,7 @@ mod tests {
         )
         .unwrap();
         let policy = client
-            .update_certificate_policy(&project_id, &policy_id, change, true)
+            .update_certificate_policy(&project_id, &policy_id, change)
             .await
             .unwrap();
         assert_eq!(policy.name, "renamed-policy-ab12cd34");
@@ -1875,7 +1840,6 @@ mod tests {
                     &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
                     &CertificatePolicyId::new(POLICY_ID).unwrap(),
                     change,
-                    true,
                 )
                 .await
                 .unwrap_err(),
@@ -1902,53 +1866,14 @@ mod tests {
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
         let policy = client
-            .delete_certificate_policy(
-                &project_id,
-                &CertificatePolicyId::new(POLICY_ID).unwrap(),
-                true,
-            )
+            .delete_certificate_policy(&project_id, &CertificatePolicyId::new(POLICY_ID).unwrap())
             .await
             .unwrap();
         assert_eq!(policy.id, POLICY_ID);
     }
 
     #[tokio::test]
-    async fn policy_mutations_require_confirmation_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let policy_id = CertificatePolicyId::new(POLICY_ID).unwrap();
-        let change = CertificatePolicyChange::new(
-            Some("renamed-policy".into()),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            client
-                .update_certificate_policy(&project_id, &policy_id, change, false)
-                .await
-                .unwrap_err(),
-            ResourceError::CertificatePolicyUpdateNotConfirmed
-        );
-        assert_eq!(
-            client
-                .delete_certificate_policy(&project_id, &policy_id, false)
-                .await
-                .unwrap_err(),
-            ResourceError::CertificatePolicyDeleteNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn delete_sanitizes_the_pinned_in_use_rejection() {
+    async fn delete_returns_the_reason_infisical_gives() {
         let server = MockServer::start().await;
         mount_login(&server, "policy-delete-token").await;
         Mock::given(method("GET"))
@@ -1966,7 +1891,7 @@ mod tests {
                 "/api/v1/cert-manager/certificate-policies/{POLICY_ID}"
             )))
             .respond_with(ResponseTemplate::new(400).set_body_json(json!({
-                "message": "profile-name-must-not-cross-the-boundary"
+                "message": "Policy is used by certificate profile web-servers"
             })))
             .expect(1)
             .mount(&server)
@@ -1976,12 +1901,10 @@ mod tests {
             .delete_certificate_policy(
                 &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
                 &CertificatePolicyId::new(POLICY_ID).unwrap(),
-                true,
             )
             .await
             .unwrap_err();
-        assert_eq!(error, ResourceError::CertificatePolicyInUse);
-        assert!(!error.to_string().contains("profile-name"));
+        assert!(error.to_string().contains("web-servers"), "{error}");
     }
 
     #[tokio::test]
@@ -2003,7 +1926,7 @@ mod tests {
                 "/api/v1/cert-manager/certificate-policies/{POLICY_ID}"
             )))
             .respond_with(ResponseTemplate::new(422).set_body_json(json!({
-                "message": "validation-detail-must-not-cross-the-boundary"
+                "message": "validation-detail"
             })))
             .expect(1)
             .mount(&server)
@@ -2013,7 +1936,6 @@ mod tests {
             .delete_certificate_policy(
                 &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
                 &CertificatePolicyId::new(POLICY_ID).unwrap(),
-                true,
             )
             .await
             .unwrap_err();
@@ -2022,6 +1944,6 @@ mod tests {
             ResourceError::Client(crate::ClientError::Api(ref failure))
                 if failure.status() == 422
         ));
-        assert!(!error.to_string().contains("validation-detail"));
+        assert!(error.to_string().contains("validation-detail"));
     }
 }

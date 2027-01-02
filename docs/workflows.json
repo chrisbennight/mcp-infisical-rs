@@ -18,7 +18,7 @@
   {
     "name": "Secret metadata to exact reveal",
     "source": "secrets.metadata.list",
-    "outputPath": ["items", "[]", "name"],
+    "outputPath": ["items", "[]", "secretKey"],
     "consumer": "secrets.reveal",
     "inputPath": ["target", "name"],
     "scope": "Keep the same project, environment, and normalized folder path."

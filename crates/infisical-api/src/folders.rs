@@ -11,9 +11,6 @@ use crate::{
     resources::paginate,
 };
 
-/// Maximum number of folders accepted by one batch update.
-pub const MAX_FOLDER_BATCH_SIZE: usize = 50;
-
 /// Concise secret-folder metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -431,24 +428,20 @@ impl InfisicalClient {
         Ok(response.folders)
     }
 
-    /// Delete one exact folder after explicit confirmation.
+    /// Delete one exact folder.
     ///
     /// `force_delete` permits Infisical to remove contained resources. Callers
     /// should leave it false unless recursive deletion is explicitly intended.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn delete_folder(
         &self,
         parent: &FolderParent,
         folder_id: &FolderId,
         force_delete: bool,
-        confirm: bool,
     ) -> Result<Folder, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::FolderDeletionNotConfirmed);
-        }
         let response = self
             .execute_mutation::<DeleteFolder>(&DeleteFolderRequest {
                 folder_id: folder_id.clone(),
@@ -463,7 +456,7 @@ impl InfisicalClient {
 }
 
 fn validate_folder_batch(updates: &[FolderBatchUpdate]) -> Result<(), ResourceError> {
-    if updates.is_empty() || updates.len() > MAX_FOLDER_BATCH_SIZE {
+    if updates.is_empty() {
         return Err(ResourceError::InvalidFolderBatchSize);
     }
     let unique_ids = updates
@@ -483,8 +476,6 @@ mod tests {
         Mock, MockServer, ResponseTemplate,
         matchers::{header, method, path, query_param},
     };
-
-    use super::validate_folder_batch;
 
     use crate::{
         EnvironmentSlug, FolderBatchUpdate, FolderCreation, FolderDescription, FolderId,
@@ -550,28 +541,6 @@ mod tests {
             environment: EnvironmentSlug::new("prod").unwrap(),
             path: SecretPath::new("/payments").unwrap(),
         }
-    }
-
-    fn batch_update(index: usize) -> FolderBatchUpdate {
-        FolderBatchUpdate {
-            folder_id: FolderId::new(format!("folder-{index}")).unwrap(),
-            environment: EnvironmentSlug::new("prod").unwrap(),
-            path: SecretPath::new("/payments").unwrap(),
-            name: FolderName::new(format!("folder_{index}")).unwrap(),
-            description: None,
-        }
-    }
-
-    #[test]
-    fn folder_batch_bounds_include_fifty_and_reject_fifty_one() {
-        let fifty = (0..50).map(batch_update).collect::<Vec<_>>();
-        assert_eq!(validate_folder_batch(&fifty), Ok(()));
-
-        let fifty_one = (0..51).map(batch_update).collect::<Vec<_>>();
-        assert_eq!(
-            validate_folder_batch(&fifty_one),
-            Err(ResourceError::InvalidFolderBatchSize)
-        );
     }
 
     #[tokio::test]
@@ -669,7 +638,7 @@ mod tests {
             .await
             .unwrap();
         client
-            .delete_folder(&parent(), &folder_id, false, true)
+            .delete_folder(&parent(), &folder_id, false)
             .await
             .unwrap();
     }
@@ -729,19 +698,5 @@ mod tests {
                 .len(),
             1
         );
-    }
-
-    #[tokio::test]
-    async fn unconfirmed_folder_delete_fails_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
-            client
-                .delete_folder(&parent(), &FolderId::new("folder-1").unwrap(), true, false)
-                .await
-                .unwrap_err(),
-            ResourceError::FolderDeletionNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 }

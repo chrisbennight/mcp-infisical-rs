@@ -19,22 +19,15 @@ use crate::{
     certificate::{certificate_bundle_der, certificate_serial_matches, normalize_pem},
     client::{ApiVersion, Endpoint, sealed},
     pki_certificate_profiles::{is_valid_single_certificate, private_key_matches_certificate},
-    resources::{is_bounded_text, is_uuid, utc_timestamp_millis},
+    resources::{is_text, is_uuid, utc_timestamp_millis},
 };
-
-const MAX_REQUEST_SEARCH_BYTES: usize = 255;
-const MAX_REQUEST_TEXT_BYTES: usize = 2_048;
-const MAX_ALTERNATIVE_NAMES_BYTES: usize = 16 * 1_024;
-const MAX_SERIAL_NUMBER_BYTES: usize = 128;
-const MAX_CERTIFICATE_PEM_BYTES: usize = 64 * 1_024;
-const MAX_FILTER_VALUES: usize = 100;
 
 /// Input validation failures for certificate-request observation.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum CertificateRequestInputError {
     #[error("certificate-request ID must be a UUID")]
     InvalidId,
-    #[error("certificate-request search must be trimmed, control-free, and at most 255 bytes")]
+    #[error("certificate-request search must be trimmed and control-free")]
     InvalidSearch,
     #[error("certificate-request profile filters must contain bounded unique UUIDs")]
     InvalidProfileFilter,
@@ -133,11 +126,10 @@ impl CertificateRequestListRequest {
         sort_by: Option<CertificateRequestSort>,
         sort_order: Option<CertificateRequestSortOrder>,
     ) -> Result<Self, CertificateRequestInputError> {
-        if search.as_deref().is_some_and(|value| {
-            value.is_empty()
-                || !is_bounded_text(value, MAX_REQUEST_SEARCH_BYTES)
-                || value != value.trim()
-        }) {
+        if search
+            .as_deref()
+            .is_some_and(|value| value.is_empty() || !is_text(value) || value != value.trim())
+        {
             return Err(CertificateRequestInputError::InvalidSearch);
         }
         let from_millis = from_date.as_deref().and_then(utc_timestamp_millis);
@@ -223,10 +215,7 @@ fn normalize_profile_ids(
     let Some(values) = values else {
         return Ok(None);
     };
-    if values.is_empty()
-        || values.len() > MAX_FILTER_VALUES
-        || values.iter().any(|value| !is_uuid(value))
-    {
+    if values.is_empty() || values.iter().any(|value| !is_uuid(value)) {
         return Err(CertificateRequestInputError::InvalidProfileFilter);
     }
     let values = values
@@ -393,12 +382,9 @@ struct CancelCertificateRequestWire {
     cancelled: bool,
 }
 
-fn valid_optional_text(value: Option<&str>, maximum: usize) -> bool {
+fn valid_optional_text(value: Option<&str>) -> bool {
     value.is_none_or(|value| {
-        !value.is_empty()
-            && value.len() <= maximum
-            && value.trim() == value
-            && !value.chars().any(char::is_control)
+        !value.is_empty() && value.trim() == value && !value.chars().any(char::is_control)
     })
 }
 
@@ -410,9 +396,9 @@ fn request_from_wire(
         .map_err(|_| ResourceError::InvalidCertificateRequestInventoryResponse)?;
     let created_at = utc_timestamp_millis(&wire.created_at);
     let updated_at = utc_timestamp_millis(&wire.updated_at);
-    if !valid_optional_text(wire.common_name.as_deref(), MAX_REQUEST_TEXT_BYTES)
-        || !valid_optional_text(wire.alt_names.as_deref(), MAX_ALTERNATIVE_NAMES_BYTES)
-        || !valid_optional_text(wire.profile_name.as_deref(), MAX_REQUEST_TEXT_BYTES)
+    if !valid_optional_text(wire.common_name.as_deref())
+        || !valid_optional_text(wire.alt_names.as_deref())
+        || !valid_optional_text(wire.profile_name.as_deref())
         || wire
             .profile_id
             .as_deref()
@@ -436,7 +422,6 @@ fn request_from_wire(
         .map(|certificate| {
             if !is_uuid(&certificate.id)
                 || certificate.serial_number.is_empty()
-                || certificate.serial_number.len() > MAX_SERIAL_NUMBER_BYTES
                 || !certificate
                     .serial_number
                     .bytes()
@@ -692,16 +677,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, state, scope, typed client, or response-contract error.
+    /// Returns a state, scope, typed client, or response-contract error.
     pub async fn reveal_certificate_request_material(
         &self,
         project_id: &CertificateAuthorityProjectId,
         request_id: &CertificateRequestId,
-        confirm_reveal: bool,
     ) -> Result<CertificateRequestMaterial, ResourceError> {
-        if !confirm_reveal {
-            return Err(ResourceError::CertificateRequestRevealNotConfirmed);
-        }
         let request = self.get_certificate_request(project_id, request_id).await?;
         if request.status != CertificateRequestStatus::Issued {
             return Err(ResourceError::InvalidCertificateRequestState);
@@ -722,15 +703,10 @@ impl InfisicalClient {
             .to_ascii_lowercase();
         let serial_number = response
             .serial_number
-            .filter(|value| {
-                !value.is_empty()
-                    && value.len() <= MAX_SERIAL_NUMBER_BYTES
-                    && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-            })
+            .filter(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
             .ok_or(ResourceError::InvalidCertificateRequestMaterialResponse)?;
         let certificate = response
             .certificate
-            .filter(|value| value.len() <= MAX_CERTIFICATE_PEM_BYTES)
             .and_then(|value| normalize_pem(&value))
             .ok_or(ResourceError::InvalidCertificateRequestMaterialResponse)?;
         let Some(certificate_der) = certificate_bundle_der(&certificate)
@@ -785,16 +761,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, state, scope, typed client, or response-contract error.
+    /// Returns a state, scope, typed client, or response-contract error.
     pub async fn cancel_certificate_request(
         &self,
         project_id: &CertificateAuthorityProjectId,
         request_id: &CertificateRequestId,
-        confirm: bool,
     ) -> Result<CertificateRequestCancellation, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateRequestCancelNotConfirmed);
-        }
         let request = self.get_certificate_request(project_id, request_id).await?;
         if !matches!(
             request.status,
@@ -1047,25 +1019,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn confirmations_fail_before_authentication_or_inventory_reads() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert!(matches!(
-            client
-                .reveal_certificate_request_material(&project_id(), &request_id(), false)
-                .await,
-            Err(ResourceError::CertificateRequestRevealNotConfirmed)
-        ));
-        assert!(matches!(
-            client
-                .cancel_certificate_request(&project_id(), &request_id(), false)
-                .await,
-            Err(ResourceError::CertificateRequestCancelNotConfirmed)
-        ));
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
     async fn issued_result_reveal_binds_inventory_certificate_and_matching_key() {
         let server = MockServer::start().await;
         mount_login(&server, "request-result-token").await;
@@ -1090,7 +1043,7 @@ mod tests {
 
         let material = InfisicalClient::new(settings(&server))
             .unwrap()
-            .reveal_certificate_request_material(&project_id(), &request_id(), true)
+            .reveal_certificate_request_material(&project_id(), &request_id())
             .await
             .unwrap();
         assert_eq!(material.project_id, PROJECT_ID);
@@ -1121,7 +1074,7 @@ mod tests {
 
         let receipt = InfisicalClient::new(settings(&server))
             .unwrap()
-            .cancel_certificate_request(&project_id(), &request_id(), true)
+            .cancel_certificate_request(&project_id(), &request_id())
             .await
             .unwrap();
         assert!(receipt.cancelled);
@@ -1150,7 +1103,7 @@ mod tests {
 
         let error = InfisicalClient::new(settings(&server))
             .unwrap()
-            .cancel_certificate_request(&project_id(), &request_id(), true)
+            .cancel_certificate_request(&project_id(), &request_id())
             .await
             .unwrap_err();
         assert!(matches!(

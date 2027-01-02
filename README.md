@@ -116,17 +116,19 @@ other operations and their required arguments. See
 ## What to expect
 
 - Discovery tools describe the operation catalog. Calls go through typed
-  executors such as `infisical_read`; operation names are not separate MCP tools.
+  executors such as `infisical_read`; operation names are not separate MCP
+  tools.
 - Infisical enforces the machine identity's permissions. A shared bearer does
   not distinguish users. Put per-user authorization in an upstream gateway.
 - Explicit reveal operations return secret values inline unless the optional
-  HTTP file-transfer extension is enabled. Inline results can enter model context
-  and client history. Confirmation fields are intent checks, not authorization.
+  HTTP file-transfer extension is enabled. Inline results can enter model
+  context and client history. No operation takes a confirmation argument.
 - Mutations are not automatically replayed. After an uncertain result, check
   upstream state before retrying.
 - The protocol target is MCP `2025-11-25`. API coverage is audited against
-  Infisical `v0.160.12`; this is not a compatibility claim for every API version,
-  edition, or license. See the [coverage matrix](docs/api-coverage.md).
+  Infisical `v0.160.12`; this is not a compatibility claim for every API
+  version, edition, or license. See the [coverage
+  matrix](docs/api-coverage.md).
 - CI exercises Linux x86-64 source builds and a hardened Linux/amd64 container.
   Other platforms and named desktop clients have not been qualified. No public
   binary or image release is advertised yet.

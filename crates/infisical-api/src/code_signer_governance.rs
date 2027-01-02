@@ -13,24 +13,12 @@ use crate::{
     CertificateAuthorityProjectId, CodeSignerId, CodeSigningAlgorithm, InfisicalClient,
     MutationOperation, ObservableReadOperation, Page, PageRequest, ResourceError,
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_bounded_text, is_uuid, utc_timestamp_millis},
+    resources::{is_bounded_text, is_text, is_uuid, utc_timestamp_millis},
 };
 
-const MAX_GOVERNANCE_ITEMS: usize = 100;
-const MAX_MEMBER_DETAIL_BYTES: usize = 256;
-const MAX_PERMISSION_RULES: usize = 64;
-const MAX_PERMISSION_VALUES: usize = 32;
-const MAX_PERMISSION_VALUE_BYTES: usize = 64;
-const MAX_PERMISSION_REASON_BYTES: usize = 256;
-const MAX_POLICY_STEPS: usize = 16;
-const MAX_POLICY_APPROVERS: usize = 64;
+// Infisical's own limits (`signer-routers`).
 const MAX_POLICY_STEP_NAME_BYTES: usize = 64;
-const MAX_POLICY_DURATION_BYTES: usize = 32;
-const MAX_POLICY_SIGNINGS: u32 = 1_000_000;
 const MAX_REQUEST_JUSTIFICATION_BYTES: usize = 2_048;
-const MAX_REQUESTER_NAME_BYTES: usize = 256;
-const MAX_REQUESTER_EMAIL_BYTES: usize = 320;
-const MAX_OPERATION_ACTOR_NAME_BYTES: usize = 256;
 
 /// Input validation failures for code-signer governance operations.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -39,7 +27,7 @@ pub enum SignerGovernanceInputError {
     InvalidMemberId,
     #[error("code-signer approval-request ID must be a UUID")]
     InvalidRequestId,
-    #[error("approval policy must contain at most 16 sequentially numbered valid steps")]
+    #[error("approval policy must contain sequentially numbered valid steps")]
     InvalidPolicySteps,
     #[error("approval policy approvers must be unique member UUIDs and cannot be empty")]
     InvalidPolicyApprovers,
@@ -363,16 +351,14 @@ impl CodeSignerApprovalPolicyStepChange {
         let approver_count = approver_user_ids.len() + approver_group_ids.len();
         let mut unique = HashSet::new();
         if step_number == 0
-            || usize::from(step_number) > MAX_POLICY_STEPS
             || name.as_deref().is_some_and(|name| {
                 name.is_empty()
-                    || name.len() > MAX_POLICY_STEP_NAME_BYTES
+                    || crate::resources::text_length(name) > MAX_POLICY_STEP_NAME_BYTES
                     || name.trim() != name
                     || name.chars().any(char::is_control)
             })
             || required_approvals == 0
             || approver_count == 0
-            || approver_count > MAX_POLICY_APPROVERS
             || approver_user_ids
                 .iter()
                 .chain(&approver_group_ids)
@@ -411,17 +397,14 @@ impl CodeSignerApprovalPolicyReplacement {
         steps: Vec<CodeSignerApprovalPolicyStepChange>,
         constraints: CodeSignerApprovalPolicyConstraints,
     ) -> Result<Self, SignerGovernanceInputError> {
-        if steps.len() > MAX_POLICY_STEPS
-            || steps
-                .iter()
-                .enumerate()
-                .any(|(index, step)| usize::from(step.step_number) != index + 1)
+        if steps
+            .iter()
+            .enumerate()
+            .any(|(index, step)| usize::from(step.step_number) != index + 1)
         {
             return Err(SignerGovernanceInputError::InvalidPolicySteps);
         }
-        if constraints
-            .max_signings
-            .is_some_and(|value| value == 0 || value > MAX_POLICY_SIGNINGS)
+        if constraints.max_signings.is_some_and(|value| value == 0)
             || constraints
                 .max_window_duration
                 .as_deref()
@@ -521,7 +504,7 @@ impl CodeSignerApprovalRequestCreation {
             return Err(SignerGovernanceInputError::InvalidRequestJustification);
         }
         if requested_signings.is_none() && requested_window.is_none()
-            || requested_signings.is_some_and(|value| value == 0 || value > MAX_POLICY_SIGNINGS)
+            || requested_signings.is_some_and(|value| value == 0)
             || requested_window.as_ref().is_some_and(|window| {
                 let Some(end) = utc_timestamp_millis(&window.end) else {
                     return true;
@@ -1370,11 +1353,7 @@ governance_mutation!(
 );
 
 fn valid_optional_detail(value: Option<&str>) -> bool {
-    value.is_none_or(|value| {
-        value.len() <= MAX_MEMBER_DETAIL_BYTES
-            && value.trim() == value
-            && !value.chars().any(char::is_control)
-    })
+    value.is_none_or(|value| value.trim() == value && !value.chars().any(char::is_control))
 }
 
 fn details_from_wire(
@@ -1447,9 +1426,6 @@ fn memberships_from_wire(
     signer_id: &CodeSignerId,
     member_kind: CodeSignerMemberKind,
 ) -> Result<Vec<CodeSignerMembership>, ResourceError> {
-    if response.memberships.len() > MAX_GOVERNANCE_ITEMS {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
     let memberships = response
         .memberships
         .into_iter()
@@ -1470,9 +1446,6 @@ fn effective_members_from_wire(
     response: EffectiveMembersWire,
     member_kind: CodeSignerEffectiveMemberKind,
 ) -> Result<Vec<CodeSignerEffectiveMember>, ResourceError> {
-    if response.members.len() > MAX_GOVERNANCE_ITEMS {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
     let expected_kind = member_kind.member_kind();
     let members = response
         .members
@@ -1492,7 +1465,6 @@ fn effective_members_from_wire(
             if present.len() != 1
                 || present[0].0 != expected_kind
                 || !is_uuid(present[0].1)
-                || wire.via_group_ids.len() > MAX_GOVERNANCE_ITEMS
                 || wire.via_group_ids.iter().any(|id| !is_uuid(id))
             {
                 return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
@@ -1520,7 +1492,6 @@ fn effective_members_from_wire(
 
 fn valid_permission_value(value: &str) -> bool {
     !value.is_empty()
-        && value.len() <= MAX_PERMISSION_VALUE_BYTES
         && value.bytes().all(|byte| {
             byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b':' | b'.' | b'*')
         })
@@ -1528,10 +1499,7 @@ fn valid_permission_value(value: &str) -> bool {
 
 fn split_permission_values(value: &str) -> Result<Vec<String>, ResourceError> {
     let values = value.split(',').map(str::to_owned).collect::<Vec<_>>();
-    if values.is_empty()
-        || values.len() > MAX_PERMISSION_VALUES
-        || values.iter().any(|value| !valid_permission_value(value))
-    {
+    if values.is_empty() || values.iter().any(|value| !valid_permission_value(value)) {
         return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
     }
     Ok(values)
@@ -1573,9 +1541,7 @@ fn permission_rule_from_wire(value: Value) -> Result<CodeSignerPermissionRule, R
     };
     let reason = match parts.get(5) {
         None => None,
-        Some(Value::String(value))
-            if is_bounded_text(value, MAX_PERMISSION_REASON_BYTES) && value.trim() == value =>
-        {
+        Some(Value::String(value)) if is_text(value) && value.trim() == value => {
             Some(value.clone())
         }
         _ => return Err(ResourceError::InvalidCodeSignerGovernanceResponse),
@@ -1609,7 +1575,6 @@ fn permission_membership_from_wire(
         || present.len() != 1
         || !is_uuid(present[0].1)
         || wire.roles.is_empty()
-        || wire.roles.len() > MAX_PERMISSION_VALUES
         || wire
             .roles
             .iter()
@@ -1630,11 +1595,6 @@ fn permissions_from_wire(
     response: PermissionsWire,
     signer_id: &CodeSignerId,
 ) -> Result<CodeSignerPermissions, ResourceError> {
-    if response.data.permissions.len() > MAX_PERMISSION_RULES
-        || response.data.memberships.len() > MAX_GOVERNANCE_ITEMS
-    {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
     let rules = response
         .data
         .permissions
@@ -1655,7 +1615,7 @@ fn permissions_from_wire(
 }
 
 fn valid_policy_duration(value: &str) -> bool {
-    if value.is_empty() || value.len() > MAX_POLICY_DURATION_BYTES || value.trim() != value {
+    if value.is_empty() || value.trim() != value {
         return false;
     }
     let digit_count = value.bytes().take_while(u8::is_ascii_digit).count();
@@ -1672,11 +1632,10 @@ fn policy_from_wire(
     if !is_uuid(&wire.id)
         || wire.signer_id != signer_id.as_str()
         || wire.has_steps == wire.steps.is_empty()
-        || wire.steps.len() > MAX_POLICY_STEPS
         || wire
             .constraints
             .max_signings
-            .is_some_and(|value| value == 0 || value > MAX_POLICY_SIGNINGS)
+            .is_some_and(|value| value == 0)
         || wire
             .constraints
             .max_window_duration
@@ -1700,10 +1659,9 @@ fn policy_from_wire(
                 let mut unique = HashSet::new();
                 if step.required_approvals == 0
                     || step.approvers.is_empty()
-                    || step.approvers.len() > MAX_POLICY_APPROVERS
                     || step.name.as_deref().is_some_and(|name| {
                         name.is_empty()
-                            || name.len() > MAX_POLICY_STEP_NAME_BYTES
+                            || crate::resources::text_length(name) > MAX_POLICY_STEP_NAME_BYTES
                             || name.trim() != name
                             || name.chars().any(char::is_control)
                     })
@@ -1882,19 +1840,15 @@ fn approval_request_from_wire(
         || wire.scope_type.as_deref() != Some("pki-signer")
         || wire.scope_id.as_deref() != Some(signer_id.as_str())
         || !is_uuid(requester.1)
-        || !is_bounded_text(&wire.requester_name, MAX_REQUESTER_NAME_BYTES)
-        || wire.requester_email.len() > MAX_REQUESTER_EMAIL_BYTES
+        || !is_text(&wire.requester_name)
         || wire.requester_email.chars().any(char::is_control)
         || wire.justification.as_deref() != Some(request_data.justification.as_str())
         || !is_bounded_text(&request_data.justification, MAX_REQUEST_JUSTIFICATION_BYTES)
         || wire.current_step == 0
-        || usize::from(wire.current_step) > MAX_POLICY_STEPS
         || request_data
             .requested_signings
-            .is_some_and(|value| value == 0 || value > MAX_POLICY_SIGNINGS)
-        || wire
-            .max_signings
-            .is_some_and(|value| value == 0 || value > MAX_POLICY_SIGNINGS)
+            .is_some_and(|value| value == 0)
+        || wire.max_signings.is_some_and(|value| value == 0)
         || invalid_window
         || !valid_optional_timestamp(wire.expires_at.as_deref())
         || utc_timestamp_millis(&wire.created_at).is_none()
@@ -2146,7 +2100,7 @@ fn signing_operations_page_from_wire(
                 || wire
                     .actor_name
                     .as_deref()
-                    .is_some_and(|name| !is_bounded_text(name, MAX_OPERATION_ACTOR_NAME_BYTES))
+                    .is_some_and(|name| !is_text(name))
                 || wire
                     .actor_membership_id
                     .as_deref()
@@ -2265,17 +2219,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, membership, client, or reflected-response error.
+    /// Returns a scope, membership, client, or reflected-response error.
     pub async fn replace_code_signer_approval_policy(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         replacement: CodeSignerApprovalPolicyReplacement,
-        confirm: bool,
     ) -> Result<CodeSignerApprovalPolicy, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerGovernanceMutationNotConfirmed);
-        }
         let before = self
             .get_code_signer_approval_policy(project_id, signer_id)
             .await?;
@@ -2360,17 +2310,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, policy, client, or reflected-response error.
+    /// Returns a scope, policy, client, or reflected-response error.
     pub async fn create_code_signer_approval_request(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         creation: CodeSignerApprovalRequestCreation,
-        confirm: bool,
     ) -> Result<CodeSignerApprovalRequest, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerGovernanceMutationNotConfirmed);
-        }
         let policy = self
             .get_code_signer_approval_policy(project_id, signer_id)
             .await?;
@@ -2406,17 +2352,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, membership, policy, client, or reflected-response error.
+    /// Returns a scope, membership, policy, client, or reflected-response error.
     pub async fn pre_approve_code_signer_request(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         creation: CodeSignerPreApprovalCreation,
-        confirm: bool,
     ) -> Result<CodeSignerPreApproval, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerGovernanceMutationNotConfirmed);
-        }
         let policy = self
             .get_code_signer_approval_policy(project_id, signer_id)
             .await?;
@@ -2488,17 +2430,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, client, or reflected-response error.
+    /// Returns a scope, client, or reflected-response error.
     pub async fn revoke_code_signer_approval_request(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         request_id: &CodeSignerApprovalRequestId,
-        confirm: bool,
     ) -> Result<CodeSignerApprovalRequestRevocation, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerGovernanceMutationNotConfirmed);
-        }
         self.get_code_signer(project_id, signer_id).await?;
         let response = self
             .execute_mutation::<RevokeSignerApprovalRequest>(&RevokeApprovalRequestWire {
@@ -2542,7 +2480,7 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, client, or reflected-response error.
+    /// Returns a scope, client, or reflected-response error.
     pub async fn add_code_signer_member(
         &self,
         project_id: &CertificateAuthorityProjectId,
@@ -2550,11 +2488,7 @@ impl InfisicalClient {
         member_kind: CodeSignerMemberKind,
         member_id: &CodeSignerMemberId,
         role: CodeSignerRole,
-        confirm: bool,
     ) -> Result<CodeSignerMembership, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerGovernanceMutationNotConfirmed);
-        }
         self.get_code_signer(project_id, signer_id).await?;
         let membership = match member_kind {
             CodeSignerMemberKind::User => {
@@ -2614,7 +2548,7 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, state, client, or reflected-response error.
+    /// Returns a scope, state, client, or reflected-response error.
     pub async fn update_code_signer_member_role(
         &self,
         project_id: &CertificateAuthorityProjectId,
@@ -2622,11 +2556,7 @@ impl InfisicalClient {
         member_kind: CodeSignerMemberKind,
         member_id: &CodeSignerMemberId,
         role: CodeSignerRole,
-        confirm: bool,
     ) -> Result<CodeSignerMembership, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerGovernanceMutationNotConfirmed);
-        }
         let existing = self
             .list_code_signer_members(project_id, signer_id, member_kind)
             .await?
@@ -2656,18 +2586,14 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, client, or reflected-response error.
+    /// Returns a scope, client, or reflected-response error.
     pub async fn remove_code_signer_member(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         member_kind: CodeSignerMemberKind,
         member_id: &CodeSignerMemberId,
-        confirm: bool,
     ) -> Result<CodeSignerMembershipMutationReceipt, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CodeSignerGovernanceMutationNotConfirmed);
-        }
         let existing = self
             .list_code_signer_members(project_id, signer_id, member_kind)
             .await?
@@ -2877,10 +2803,6 @@ mod tests {
         })
     }
 
-    fn indexed_uuid(index: usize) -> String {
-        format!("00000000-0000-4000-8000-{index:012x}")
-    }
-
     async fn mount_signer(server: &MockServer) {
         Mock::given(method("GET"))
             .and(path(format!("/api/v1/cert-manager/signers/{SIGNER_ID}")))
@@ -2983,12 +2905,6 @@ mod tests {
     fn member_details_validate_each_field_and_preserve_valid_content() {
         assert!(valid_optional_detail(None));
         assert!(valid_optional_detail(Some("")));
-        assert!(valid_optional_detail(Some(
-            &"a".repeat(MAX_MEMBER_DETAIL_BYTES)
-        )));
-        assert!(!valid_optional_detail(Some(
-            &"a".repeat(MAX_MEMBER_DETAIL_BYTES + 1)
-        )));
         assert!(!valid_optional_detail(Some(" padded ")));
         assert!(!valid_optional_detail(Some("control\n")));
 
@@ -3084,39 +3000,6 @@ mod tests {
             .unwrap_err(),
             ResourceError::InvalidCodeSignerGovernanceResponse
         );
-
-        let memberships = (0..MAX_GOVERNANCE_ITEMS)
-            .map(|index| {
-                let mut value = member_value(CodeSignerMemberKind::User, "operator");
-                value["membershipId"] = json!(indexed_uuid(index));
-                value["actorUserId"] = json!(indexed_uuid(index + 1_000));
-                serde_json::from_value(value).unwrap()
-            })
-            .collect();
-        let parsed = memberships_from_wire(
-            MembershipsWire { memberships },
-            &signer_id(),
-            CodeSignerMemberKind::User,
-        )
-        .unwrap();
-        assert_eq!(parsed.len(), MAX_GOVERNANCE_ITEMS);
-        let memberships = (0..=MAX_GOVERNANCE_ITEMS)
-            .map(|index| {
-                let mut value = member_value(CodeSignerMemberKind::User, "operator");
-                value["membershipId"] = json!(indexed_uuid(index));
-                value["actorUserId"] = json!(indexed_uuid(index + 1_000));
-                serde_json::from_value(value).unwrap()
-            })
-            .collect();
-        assert_eq!(
-            memberships_from_wire(
-                MembershipsWire { memberships },
-                &signer_id(),
-                CodeSignerMemberKind::User,
-            )
-            .unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
         let duplicate: MembershipWire =
             serde_json::from_value(member_value(CodeSignerMemberKind::User, "operator")).unwrap();
         let duplicate_again: MembershipWire =
@@ -3155,21 +3038,6 @@ mod tests {
             effective_members_from_wire(valid, CodeSignerEffectiveMemberKind::Identity).unwrap();
         assert_eq!(parsed[0].member_id, MEMBER_ID);
         assert_eq!(parsed[0].via_group_ids, [OTHER_ID]);
-        let mut exact_groups = effective_value(MEMBER_ID);
-        exact_groups["viaGroupIds"] = json!(
-            (0..MAX_GOVERNANCE_ITEMS)
-                .map(indexed_uuid)
-                .collect::<Vec<_>>()
-        );
-        let response: EffectiveMembersWire =
-            serde_json::from_value(json!({ "members": [exact_groups] })).unwrap();
-        assert_eq!(
-            effective_members_from_wire(response, CodeSignerEffectiveMemberKind::Identity).unwrap()
-                [0]
-            .via_group_ids
-            .len(),
-            MAX_GOVERNANCE_ITEMS
-        );
 
         let mut cases = Vec::new();
         let mut no_actor = effective_value(MEMBER_ID);
@@ -3192,13 +3060,6 @@ mod tests {
         let mut invalid_group = effective_value(MEMBER_ID);
         invalid_group["viaGroupIds"] = json!(["not-a-uuid"]);
         cases.push(invalid_group);
-        let mut too_many_groups = effective_value(MEMBER_ID);
-        too_many_groups["viaGroupIds"] = json!(
-            (0..=MAX_GOVERNANCE_ITEMS)
-                .map(indexed_uuid)
-                .collect::<Vec<_>>()
-        );
-        cases.push(too_many_groups);
         for (index, value) in cases.into_iter().enumerate() {
             let response: EffectiveMembersWire =
                 serde_json::from_value(json!({ "members": [value] })).unwrap();
@@ -3209,29 +3070,6 @@ mod tests {
                 "case {index}"
             );
         }
-        let members = (0..MAX_GOVERNANCE_ITEMS)
-            .map(|index| serde_json::from_value(effective_value(&indexed_uuid(index))).unwrap())
-            .collect();
-        assert_eq!(
-            effective_members_from_wire(
-                EffectiveMembersWire { members },
-                CodeSignerEffectiveMemberKind::Identity,
-            )
-            .unwrap()
-            .len(),
-            MAX_GOVERNANCE_ITEMS
-        );
-        let members = (0..=MAX_GOVERNANCE_ITEMS)
-            .map(|index| serde_json::from_value(effective_value(&indexed_uuid(index))).unwrap())
-            .collect();
-        assert_eq!(
-            effective_members_from_wire(
-                EffectiveMembersWire { members },
-                CodeSignerEffectiveMemberKind::Identity,
-            )
-            .unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
         let duplicate: EffectiveMemberWire =
             serde_json::from_value(effective_value(MEMBER_ID)).unwrap();
         let duplicate_again: EffectiveMemberWire =
@@ -3252,35 +3090,8 @@ mod tests {
     #[allow(clippy::too_many_lines)]
     fn packed_permissions_are_strict_bounded_and_condition_safe() {
         assert!(valid_permission_value("read:*_scope.value"));
-        assert!(valid_permission_value(
-            &"a".repeat(MAX_PERMISSION_VALUE_BYTES)
-        ));
         assert!(!valid_permission_value(""));
-        assert!(!valid_permission_value(
-            &"a".repeat(MAX_PERMISSION_VALUE_BYTES + 1)
-        ));
         assert!(!valid_permission_value("read/write"));
-        assert_eq!(
-            split_permission_values(
-                &(0..MAX_PERMISSION_VALUES)
-                    .map(|index| format!("value{index}"))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-            .unwrap()
-            .len(),
-            MAX_PERMISSION_VALUES
-        );
-        assert_eq!(
-            split_permission_values(
-                &(0..=MAX_PERMISSION_VALUES)
-                    .map(|index| format!("value{index}"))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-            .unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
         for invalid in ["read,", "read,write/value", "read, padded"] {
             assert_eq!(
                 split_permission_values(invalid).unwrap_err(),
@@ -3325,14 +3136,6 @@ mod tests {
             json!(["read", "signer", 0, 0, 1]),
             json!(["read", "signer", 0, 0, {}]),
             json!(["read", "signer", 0, 0, 0, " padded "]),
-            json!([
-                "read",
-                "signer",
-                0,
-                0,
-                0,
-                "a".repeat(MAX_PERMISSION_REASON_BYTES + 1)
-            ]),
         ] {
             assert_eq!(
                 permission_rule_from_wire(invalid).unwrap_err(),
@@ -3361,18 +3164,6 @@ mod tests {
         assert_eq!(parsed.rules.len(), 1);
         assert_eq!(parsed.memberships.len(), 1);
 
-        let mut exact_roles = membership(MEMBERSHIP_ID);
-        exact_roles["roles"] = json!(
-            (0..MAX_PERMISSION_VALUES)
-                .map(|_| json!({ "role": "operator", "customRoleSlug": null }))
-                .collect::<Vec<_>>()
-        );
-        let wire: PermissionMembershipWire = serde_json::from_value(exact_roles).unwrap();
-        assert_eq!(
-            permission_membership_from_wire(wire).unwrap().roles.len(),
-            MAX_PERMISSION_VALUES
-        );
-
         let mut membership_cases = Vec::new();
         let mut invalid_id = membership(MEMBERSHIP_ID);
         invalid_id["id"] = json!("not-a-uuid");
@@ -3389,13 +3180,6 @@ mod tests {
         let mut no_roles = membership(MEMBERSHIP_ID);
         no_roles["roles"] = json!([]);
         membership_cases.push(no_roles);
-        let mut too_many_roles = membership(MEMBERSHIP_ID);
-        too_many_roles["roles"] = json!(
-            (0..=MAX_PERMISSION_VALUES)
-                .map(|_| json!({ "role": "operator", "customRoleSlug": null }))
-                .collect::<Vec<_>>()
-        );
-        membership_cases.push(too_many_roles);
         let mut custom_role = membership(MEMBERSHIP_ID);
         custom_role["roles"][0]["customRoleSlug"] = json!("custom");
         membership_cases.push(custom_role);
@@ -3406,57 +3190,6 @@ mod tests {
                 ResourceError::InvalidCodeSignerGovernanceResponse
             );
         }
-
-        let permissions = (0..MAX_PERMISSION_RULES)
-            .map(|_| json!(["read", "signer"]))
-            .collect::<Vec<_>>();
-        let response: PermissionsWire = serde_json::from_value(json!({
-            "data": { "permissions": permissions, "memberships": [] }
-        }))
-        .unwrap();
-        assert_eq!(
-            permissions_from_wire(response, &signer_id())
-                .unwrap()
-                .rules
-                .len(),
-            MAX_PERMISSION_RULES
-        );
-        let permissions = (0..=MAX_PERMISSION_RULES)
-            .map(|_| json!(["read", "signer"]))
-            .collect::<Vec<_>>();
-        let response: PermissionsWire = serde_json::from_value(json!({
-            "data": { "permissions": permissions, "memberships": [] }
-        }))
-        .unwrap();
-        assert_eq!(
-            permissions_from_wire(response, &signer_id()).unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
-        let memberships = (0..MAX_GOVERNANCE_ITEMS)
-            .map(|index| membership(&indexed_uuid(index)))
-            .collect::<Vec<_>>();
-        let response: PermissionsWire = serde_json::from_value(json!({
-            "data": { "permissions": [], "memberships": memberships }
-        }))
-        .unwrap();
-        assert_eq!(
-            permissions_from_wire(response, &signer_id())
-                .unwrap()
-                .memberships
-                .len(),
-            MAX_GOVERNANCE_ITEMS
-        );
-        let memberships = (0..=MAX_GOVERNANCE_ITEMS)
-            .map(|index| membership(&indexed_uuid(index)))
-            .collect::<Vec<_>>();
-        let response: PermissionsWire = serde_json::from_value(json!({
-            "data": { "permissions": [], "memberships": memberships }
-        }))
-        .unwrap();
-        assert_eq!(
-            permissions_from_wire(response, &signer_id()).unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
     }
 
     #[test]
@@ -3516,17 +3249,9 @@ mod tests {
         for valid in ["1ms", "1s", "1m", "1h", "1d", "1w", "999999999999w"] {
             assert!(valid_policy_duration(valid), "{valid}");
         }
-        assert!(valid_policy_duration(&format!(
-            "1{}s",
-            "0".repeat(MAX_POLICY_DURATION_BYTES - 2)
-        )));
         for invalid in ["", "0s", "01s", "1y", "1 h", " 1h", "1h ", "1\nh"] {
             assert!(!valid_policy_duration(invalid), "{invalid:?}");
         }
-        assert!(!valid_policy_duration(&format!(
-            "1{}s",
-            "0".repeat(MAX_POLICY_DURATION_BYTES)
-        )));
 
         let wire: PolicyWire = serde_json::from_value(policy_value()).unwrap();
         let policy = policy_from_wire(wire, &signer_id()).unwrap();
@@ -3543,7 +3268,6 @@ mod tests {
             ("/signerId", json!(OTHER_ID)),
             ("/hasSteps", json!(false)),
             ("/constraints/maxSignings", json!(0)),
-            ("/constraints/maxSignings", json!(MAX_POLICY_SIGNINGS + 1)),
             ("/constraints/maxWindowDuration", json!("0h")),
         ] {
             let mut value = policy_value();
@@ -3554,13 +3278,6 @@ mod tests {
         no_limits["constraints"]["maxSignings"] = Value::Null;
         no_limits["constraints"]["maxWindowDuration"] = Value::Null;
         top_level_cases.push(no_limits);
-        let mut too_many_steps = policy_value();
-        too_many_steps["steps"] = json!(
-            (0..=MAX_POLICY_STEPS)
-                .map(|_| policy_value()["steps"][0].clone())
-                .collect::<Vec<_>>()
-        );
-        top_level_cases.push(too_many_steps);
         let mut empty_inconsistent = policy_value();
         empty_inconsistent["steps"] = json!([]);
         top_level_cases.push(empty_inconsistent);
@@ -3572,11 +3289,6 @@ mod tests {
                 "top-level case {index}"
             );
         }
-
-        let mut exact_max = policy_value();
-        exact_max["constraints"]["maxSignings"] = json!(MAX_POLICY_SIGNINGS);
-        let wire: PolicyWire = serde_json::from_value(exact_max).unwrap();
-        assert!(policy_from_wire(wire, &signer_id()).is_ok());
         for missing_constraint in ["maxSignings", "maxWindowDuration"] {
             let mut one_limit = policy_value();
             one_limit["constraints"][missing_constraint] = Value::Null;
@@ -3586,17 +3298,6 @@ mod tests {
                 "one finite limit remains when {missing_constraint} is absent"
             );
         }
-        let mut exact_steps = policy_value();
-        exact_steps["steps"] = json!(
-            (0..MAX_POLICY_STEPS)
-                .map(|_| policy_value()["steps"][0].clone())
-                .collect::<Vec<_>>()
-        );
-        let wire: PolicyWire = serde_json::from_value(exact_steps).unwrap();
-        assert_eq!(
-            policy_from_wire(wire, &signer_id()).unwrap().steps.len(),
-            16
-        );
 
         let mut step_cases = Vec::new();
         for (pointer, replacement) in [
@@ -3623,13 +3324,6 @@ mod tests {
             { "type": "user", "id": MEMBER_ID }
         ]);
         step_cases.push(duplicate_approver);
-        let mut too_many_approvers = policy_value();
-        too_many_approvers["steps"][0]["approvers"] = json!(
-            (0..=MAX_POLICY_APPROVERS)
-                .map(|index| json!({ "type": "user", "id": indexed_uuid(index) }))
-                .collect::<Vec<_>>()
-        );
-        step_cases.push(too_many_approvers);
         let mut threshold_too_high = policy_value();
         threshold_too_high["steps"][0]["requiredApprovals"] = json!(2);
         step_cases.push(threshold_too_high);
@@ -3641,14 +3335,6 @@ mod tests {
                 "step case {index}"
             );
         }
-        let mut max_approvers = policy_value();
-        max_approvers["steps"][0]["approvers"] = json!(
-            (0..MAX_POLICY_APPROVERS)
-                .map(|index| json!({ "type": "user", "id": indexed_uuid(index) }))
-                .collect::<Vec<_>>()
-        );
-        let wire: PolicyWire = serde_json::from_value(max_approvers).unwrap();
-        assert!(policy_from_wire(wire, &signer_id()).is_ok());
         let mut max_name = policy_value();
         max_name["steps"][0]["name"] = json!("a".repeat(MAX_POLICY_STEP_NAME_BYTES));
         let wire: PolicyWire = serde_json::from_value(max_name).unwrap();
@@ -3926,14 +3612,8 @@ mod tests {
             ("/requesterEmail", json!("control\n")),
             ("/justification", json!("Other")),
             ("/currentStep", json!(0)),
-            ("/currentStep", json!(MAX_POLICY_STEPS + 1)),
             ("/requestData/requestData/requestedSignings", json!(0)),
-            (
-                "/requestData/requestData/requestedSignings",
-                json!(MAX_POLICY_SIGNINGS + 1),
-            ),
             ("/maxSignings", json!(0)),
-            ("/maxSignings", json!(MAX_POLICY_SIGNINGS + 1)),
             (
                 "/requestData/requestData/requestedWindowStart",
                 json!("not-a-timestamp"),
@@ -3990,22 +3670,6 @@ mod tests {
                 Some(&CodeSignerApprovalRequestId::new(OTHER_ID).unwrap()),
             )
             .unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
-
-        let mut boundaries = approval_request_value("pending");
-        boundaries["requesterEmail"] = json!("a".repeat(MAX_REQUESTER_EMAIL_BYTES));
-        boundaries["currentStep"] = json!(MAX_POLICY_STEPS);
-        boundaries["requestData"]["requestData"]["requestedSignings"] = json!(MAX_POLICY_SIGNINGS);
-        boundaries["maxSignings"] = json!(MAX_POLICY_SIGNINGS);
-        boundaries["usedSignings"] = json!(MAX_POLICY_SIGNINGS);
-        let wire: ApprovalRequestWire = serde_json::from_value(boundaries).unwrap();
-        assert!(approval_request_from_wire(wire, &project_id(), &signer_id(), None).is_ok());
-        let mut overlong_email = approval_request_value("pending");
-        overlong_email["requesterEmail"] = json!("a".repeat(MAX_REQUESTER_EMAIL_BYTES + 1));
-        let wire: ApprovalRequestWire = serde_json::from_value(overlong_email).unwrap();
-        assert_eq!(
-            approval_request_from_wire(wire, &project_id(), &signer_id(), None).unwrap_err(),
             ResourceError::InvalidCodeSignerGovernanceResponse
         );
     }
@@ -4266,10 +3930,6 @@ mod tests {
             ("/dataHash", json!("a".repeat(63))),
             ("/dataHash", json!("g".repeat(64))),
             ("/actorId", json!("not-a-uuid")),
-            (
-                "/actorName",
-                json!("a".repeat(MAX_OPERATION_ACTOR_NAME_BYTES + 1)),
-            ),
             ("/actorMembershipId", json!("not-a-uuid")),
             ("/approvalGrantId", json!("not-a-uuid")),
             ("/createdAt", json!("not-a-timestamp")),
@@ -4291,14 +3951,6 @@ mod tests {
                 "case {index}"
             );
         }
-        let mut boundary = operation_value(OPERATION_ID);
-        boundary["actorName"] = json!("a".repeat(MAX_OPERATION_ACTOR_NAME_BYTES));
-        let response: SigningOperationsWire = serde_json::from_value(json!({
-            "operations": [boundary],
-            "totalCount": 1
-        }))
-        .unwrap();
-        assert!(signing_operations_page_from_wire(response, &request).is_ok());
 
         let paged_request = CodeSignerSigningOperationListRequest::new(
             project_id(),
@@ -4385,12 +4037,7 @@ mod tests {
 
         let error = InfisicalClient::new(settings(&server))
             .unwrap()
-            .replace_code_signer_approval_policy(
-                &project_id(),
-                &signer_id(),
-                replacement_policy(),
-                true,
-            )
+            .replace_code_signer_approval_policy(&project_id(), &signer_id(), replacement_policy())
             .await
             .unwrap_err();
 
@@ -4422,12 +4069,7 @@ mod tests {
 
         let policy = InfisicalClient::new(settings(&server))
             .unwrap()
-            .replace_code_signer_approval_policy(
-                &project_id(),
-                &signer_id(),
-                replacement_policy(),
-                true,
-            )
+            .replace_code_signer_approval_policy(&project_id(), &signer_id(), replacement_policy())
             .await
             .unwrap();
 
@@ -4464,7 +4106,7 @@ mod tests {
 
         let policy = InfisicalClient::new(settings(&server))
             .unwrap()
-            .replace_code_signer_approval_policy(&project_id(), &signer_id(), replacement, true)
+            .replace_code_signer_approval_policy(&project_id(), &signer_id(), replacement)
             .await
             .unwrap();
 
@@ -4500,7 +4142,6 @@ mod tests {
                     &project_id(),
                     &signer_id(),
                     approval_creation(),
-                    true,
                 )
                 .await
                 .unwrap_err();
@@ -4527,7 +4168,7 @@ mod tests {
 
         let error = InfisicalClient::new(settings(&server))
             .unwrap()
-            .create_code_signer_approval_request(&project_id(), &signer_id(), creation, true)
+            .create_code_signer_approval_request(&project_id(), &signer_id(), creation)
             .await
             .unwrap_err();
 
@@ -4559,12 +4200,7 @@ mod tests {
 
         let error = InfisicalClient::new(settings(&server))
             .unwrap()
-            .pre_approve_code_signer_request(
-                &project_id(),
-                &signer_id(),
-                pre_approval_creation(),
-                true,
-            )
+            .pre_approve_code_signer_request(&project_id(), &signer_id(), pre_approval_creation())
             .await
             .unwrap_err();
 
@@ -4613,7 +4249,6 @@ mod tests {
                     &project_id(),
                     &signer_id(),
                     pre_approval_creation(),
-                    true,
                 )
                 .await
                 .unwrap_err();
@@ -4649,7 +4284,6 @@ mod tests {
                     CodeSignerMemberKind::User,
                     &member_id(),
                     CodeSignerRole::Operator,
-                    true,
                 )
                 .await
                 .unwrap_err();
@@ -4687,7 +4321,6 @@ mod tests {
                 CodeSignerMemberKind::User,
                 &member_id(),
                 CodeSignerRole::Admin,
-                true,
             )
             .await
             .unwrap_err();
@@ -4724,36 +4357,11 @@ mod tests {
                 &signer_id(),
                 CodeSignerMemberKind::User,
                 &member_id(),
-                true,
             )
             .await
             .unwrap_err();
 
         assert_eq!(error, ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-
-    #[tokio::test]
-    async fn confirmation_is_checked_before_governance_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-
-        let error = client
-            .add_code_signer_member(
-                &project_id(),
-                &signer_id(),
-                CodeSignerMemberKind::User,
-                &member_id(),
-                CodeSignerRole::Operator,
-                false,
-            )
-            .await
-            .unwrap_err();
-
-        assert_eq!(
-            error,
-            ResourceError::CodeSignerGovernanceMutationNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -4787,7 +4395,6 @@ mod tests {
                 CodeSignerMemberKind::User,
                 &member_id(),
                 CodeSignerRole::Operator,
-                true,
             )
             .await
             .unwrap();

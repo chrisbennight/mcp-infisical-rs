@@ -70,7 +70,7 @@ executor rather than appearing individually in `tools/list`.
 Closing stdin ends the connection. Process termination is supported even while
 stdin is open. Invalid or oversized protocol messages close the connection with
 a bounded diagnostic. `INFISICAL_MCP_MAX_BODY_BYTES` bounds an incoming stdio message
-(default 1 MiB). HTTP concurrency and request-timeout settings do not configure
+(default 2 MiB). HTTP concurrency and request-timeout settings do not configure
 stdio; the upstream client retains its own timeouts and response bounds.
 
 ## Stateless HTTP
@@ -114,8 +114,7 @@ is authenticated independently. Stop the process with SIGINT or SIGTERM.
 
 Stdio and HTTP without a file-transfer configuration return explicit reveal
 results inline. These results can enter client logs, conversation history, or
-model context. Confirmation fields express intent; they are not authorization.
-Ordinary metadata reads do not reveal credential values.
+model context. Ordinary metadata reads do not reveal credential values.
 
 The optional HTTP file-transfer extension uses short-lived, single-use,
 instance-local references. It requires a client or gateway that understands

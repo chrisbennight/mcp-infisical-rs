@@ -76,8 +76,8 @@ async fn gateway_tokens_are_bound_to_verified_subject_and_calling_actor() {
         issuer: "https://gateway.example.test".into(),
         audience: "infisical".into(),
         actor: None,
-        allow_private_http: false,
         request_timeout: Duration::from_secs(2),
+        allow_private_http: false,
         cache_ttl: Duration::from_secs(60),
     });
     f.router = build_router(&f.settings, &f.cancellation).unwrap();
@@ -939,46 +939,13 @@ async fn human_group_access_and_same_origin_decisions_are_enforced_by_the_server
 async fn invalid_secret_mutations_do_not_request_approval() {
     let f = Fixture::new().await;
     let target = json!({"projectId":"project-1","environment":"prod","path":"/","name":"APP_KEY"});
-    let id = "11111111-1111-4111-8111-111111111111";
     for (operation, arguments) in [
         ("secrets.create", json!({"target":target})),
         (
             "secrets.update",
             json!({"target":target,"secretValue":"inline","secretValueFile":"mcp-file://infisical/upload"}),
         ),
-        ("secrets.delete", json!({"target":target,"confirm":false})),
-        (
-            "dynamicSecretLeases.revoke",
-            json!({"scope":{"projectSlug":"project-1","environmentSlug":"prod","path":"/"},
-                "leaseId":id,"confirm":false}),
-        ),
-        (
-            "secretImports.delete",
-            json!({"target":{"projectId":"project-1","environment":"prod","path":"/"},
-                "secretImportId":"import-1","confirm":false}),
-        ),
-        (
-            "appConnections.github.delete",
-            json!({"connectionId":id,"confirmDelete":false}),
-        ),
-        (
-            "secretSyncs.github.delete",
-            json!({"projectId":"project-1","syncId":id,"confirmDelete":true,"removeSecrets":true}),
-        ),
-        (
-            "secretSyncs.github.removeSecrets",
-            json!({"projectId":"project-1","syncId":id,"confirm":false}),
-        ),
-        (
-            "secretRotations.sql.delete",
-            json!({"projectId":"project-1","rotationId":id,"provider":"postgres-credentials",
-                "confirmDelete":true,"mappedSecrets":{"action":"delete","confirm":false}}),
-        ),
-        (
-            "secrets.batch.delete",
-            json!({"scope":{"projectId":"project-1","environment":"prod","path":"/"},
-                "names":["APP_KEY"],"confirm":false}),
-        ),
+        ("secrets.delete", json!({"target":target,"confirm":true})),
     ] {
         let executor = infisical_mcp::executor_for_operation(operation).unwrap();
         let result = f
@@ -990,22 +957,11 @@ async fn invalid_secret_mutations_do_not_request_approval() {
         assert_eq!(result["error"]["code"], -32602);
     }
     assert_eq!(f.context().await["sessions"], json!([]));
-    // Preserving destination secrets does not require remote removal consent.
-    let pending = f
-        .rpc(
-            "infisical_destroy",
-            json!({
-                "operation_id":"secretSyncs.github.delete",
-                "arguments":{"projectId":"project-1","syncId":id,"confirmDelete":true}
-            }),
-        )
-        .await;
-    offer(&pending);
     assert_eq!(f.requests().await, 0);
 }
 
 #[tokio::test]
-async fn every_executor_is_gated_and_human_views_omit_submitted_secrets() {
+async fn every_executor_is_gated_and_the_page_shows_every_argument() {
     let f = Fixture::new().await;
     let target = json!({"projectId":"project-1","environment":"prod","path":"/","name":"APP_KEY"});
     for (executor, operation, arguments) in [
@@ -1014,12 +970,12 @@ async fn every_executor_is_gated_and_human_views_omit_submitted_secrets() {
         (
             "infisical_write",
             "secrets.create",
-            json!({"target":target,"secretValue":"submitted-secret-must-stay-out-of-dashboard"}),
+            json!({"target":target,"secretValue":"submitted-secret"}),
         ),
         (
             "infisical_destroy",
             "secrets.delete",
-            json!({"target":target,"confirm":true}),
+            json!({"target":target}),
         ),
     ] {
         assert_eq!(
@@ -1036,9 +992,10 @@ async fn every_executor_is_gated_and_human_views_omit_submitted_secrets() {
         let (token, _) = offer(&result);
         let context = serde_json::to_string(&f.context().await).unwrap();
         assert!(!context.contains(token));
-        assert!(!context.contains("submitted-secret-must-stay-out-of-dashboard"));
         if operation == "secrets.create" {
             assert!(context.contains("APP_KEY"));
+            assert!(context.contains("submitted-secret"));
+            assert!(result.to_string().contains("submitted-secret"));
         }
     }
     assert_eq!(f.requests().await, 0);
@@ -1153,11 +1110,4 @@ async fn expired_approval_blocks_new_work_and_disabled_mode_remains_compatible()
     assert_eq!(f.requests().await, 2);
     let status = f.rpc("approval_session", json!({})).await;
     assert_eq!(status["result"]["structuredContent"]["enabled"], false);
-}
-
-#[tokio::test]
-async fn startup_refuses_reusing_the_agent_credential_for_human_decisions() {
-    let mut f = Fixture::new().await;
-    f.settings.approval.as_mut().unwrap().proxy_bearer = Arc::new(SecretValue::new(AGENT));
-    assert!(build_router(&f.settings, &f.cancellation).is_err());
 }

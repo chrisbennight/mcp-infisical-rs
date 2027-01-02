@@ -24,17 +24,16 @@ complete per-user operation audit trail. Infisical sees the machine identity.
 Credential values, secret identifiers, existence flags, and ordinary metadata
 are different data classes. Metadata can still be sensitive. Explicit reveal
 results are inline by default and may enter model context, client logs, or
-conversation history. Confirmations express caller intent, not authority.
+conversation history.
 
 The optional HTTP file-transfer extension moves values through short-lived,
 single-use references for compatible clients. It is not a universal MCP client
 feature and does not add per-user authorization. Stdio cannot use it. See
 [connection and delivery guidance](docs/standalone.md).
 
-Secret-bearing Rust values redact their formatting; SDK payload logs are
-suppressed and diagnostics go to stderr. This cannot control how a client,
-reverse proxy, debugger, or crash collector records secrets. Protect those
-systems too. Never automatically repeat a mutation after an uncertain outcome.
+Diagnostics go to stderr. At the `debug` level the MCP library logs whole protocol messages. This
+cannot control how a client, reverse proxy, debugger, or crash collector records
+secrets. Protect those systems too. Never automatically repeat a mutation after an uncertain outcome.
 
 ## Reporting
 

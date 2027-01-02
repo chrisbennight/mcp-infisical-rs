@@ -15,15 +15,8 @@ use crate::{
     ssh_certificates::{SignedSshCertificateWire, unix_timestamp, validate_signed_certificate},
 };
 
-const MAX_SSH_HOST_ENTRIES: usize = 500;
-const MAX_SSH_HOST_GROUP_ENTRIES: usize = 500;
-const MAX_SSH_HOST_GROUP_MEMBERS: usize = 500;
-const MAX_SSH_LOGIN_MAPPINGS: usize = 64;
-const MAX_SSH_LOGIN_PRINCIPALS: usize = 128;
-const MAX_SSH_USERNAME_BYTES: usize = 254;
-const MAX_SSH_GROUP_NAME_BYTES: usize = 64;
+// Infisical's own limits (`ssh-host-router.ts`).
 const MAX_SSH_ALIAS_BYTES: usize = 64;
-const MAX_SSH_HOST_DURATION_MILLIS: u64 = 315_360_000_000;
 
 /// Input validation failures for SSH hosts and host groups.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -34,9 +27,9 @@ pub enum SshHostInputError {
     InvalidHostname,
     #[error("SSH host aliases must be empty or lowercase slugs up to 64 bytes")]
     InvalidAlias,
-    #[error("SSH host durations must be canonical positive durations up to ten years")]
+    #[error("SSH host durations must be canonical positive durations")]
     InvalidDuration,
-    #[error("SSH host-group names must be lowercase slugs up to 64 bytes")]
+    #[error("SSH host-group names must be lowercase slugs")]
     InvalidGroupName,
     #[error("SSH login mappings must be bounded, unique, and contain valid principals")]
     InvalidLoginMappings,
@@ -107,9 +100,7 @@ impl SshHostGroupId {
 /// A canonical positive SSH host lifetime.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(transparent)]
-pub struct SshHostDuration(
-    #[schemars(regex(pattern = r"^[1-9][0-9]*(?:ms|s|m|h|d|w|y)$"), length(max = 32))] String,
-);
+pub struct SshHostDuration(#[schemars(regex(pattern = r"^[1-9][0-9]*(?:ms|s|m|h|d|w|y)$"))] String);
 
 impl SshHostDuration {
     /// Validate an integer duration using `ms`, `s`, `m`, `h`, `d`, `w`, or `y`.
@@ -156,11 +147,9 @@ pub enum SshLoginMappingSource {
 pub struct SshAllowedPrincipals {
     /// Canonical bounded Infisical usernames.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schemars(length(max = 128))]
     pub usernames: Vec<String>,
     /// Canonical bounded Infisical group slugs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schemars(length(max = 128))]
     pub groups: Vec<String>,
 }
 
@@ -321,7 +310,6 @@ pub struct SshHost {
     ))]
     pub host_ssh_ca_id: String,
     /// Bounded canonical direct and inherited login mappings.
-    #[schemars(length(max = 128))]
     pub login_mappings: Vec<EffectiveSshLoginMapping>,
 }
 
@@ -370,7 +358,6 @@ pub struct SshHostGroup {
     )]
     pub name: String,
     /// Complete bounded direct login policy for the group.
-    #[schemars(length(max = 64))]
     pub login_mappings: Vec<SshLoginMapping>,
     /// Reflected non-negative host count, present only in project inventory.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -433,10 +420,8 @@ pub struct SshHostGroupMembers {
     /// Membership state selected by the query.
     pub filter: SshHostGroupMembershipFilter,
     /// Reflected number of hosts, equal to the bounded returned collection.
-    #[schemars(range(max = 500))]
     pub total_count: u64,
     /// Canonical unique hosts matching the exact membership filter.
-    #[schemars(length(max = 500))]
     pub hosts: Vec<SshHostGroupMember>,
 }
 
@@ -501,7 +486,7 @@ fn host_duration_millis(value: &str) -> Option<u64> {
         _ => return None,
     };
     let millis = amount.checked_mul(multiplier)?;
-    (millis <= MAX_SSH_HOST_DURATION_MILLIS).then_some(millis)
+    Some(millis)
 }
 
 fn validate_hostname(value: &str) -> Result<String, SshHostInputError> {
@@ -537,15 +522,11 @@ fn validate_slug(value: String, allow_empty: bool) -> Result<String, SshHostInpu
 }
 
 fn valid_username(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= MAX_SSH_USERNAME_BYTES
-        && value == value.trim()
-        && !value.chars().any(char::is_control)
+    !value.is_empty() && value == value.trim() && !value.chars().any(char::is_control)
 }
 
 fn valid_group_name(value: &str) -> bool {
     !value.is_empty()
-        && value.len() <= MAX_SSH_GROUP_NAME_BYTES
         && value.split('-').all(|segment| {
             !segment.is_empty()
                 && segment
@@ -568,7 +549,6 @@ fn canonical_principals(
     if usernames.windows(2).any(|pair| pair[0] == pair[1])
         || groups.windows(2).any(|pair| pair[0] == pair[1])
         || usernames.len() + groups.len() == 0
-        || usernames.len() + groups.len() > MAX_SSH_LOGIN_PRINCIPALS
     {
         return Err(SshHostInputError::InvalidLoginMappings);
     }
@@ -578,9 +558,6 @@ fn canonical_principals(
 fn canonical_mappings(
     mut mappings: Vec<SshLoginMapping>,
 ) -> Result<Vec<SshLoginMapping>, SshHostInputError> {
-    if mappings.len() > MAX_SSH_LOGIN_MAPPINGS {
-        return Err(SshHostInputError::InvalidLoginMappings);
-    }
     mappings.sort_unstable_by(|left, right| left.login_user.cmp(&right.login_user));
     if mappings
         .windows(2)
@@ -1030,9 +1007,6 @@ fn host_from_wire(
     if &response_project != project_id || expected_id.is_some_and(|expected| expected != &id) {
         return Err(ResourceError::InvalidSshHostScope);
     }
-    if wire.login_mappings.len() > MAX_SSH_LOGIN_MAPPINGS * 2 {
-        return Err(ResourceError::InvalidSshHostResponse);
-    }
     let mut login_mappings = wire
         .login_mappings
         .into_iter()
@@ -1101,8 +1075,7 @@ fn group_from_wire(
     if &response_project != project_id || expected_id.is_some_and(|expected| expected != &id) {
         return Err(ResourceError::InvalidSshHostGroupScope);
     }
-    if inventory != wire.host_count.is_some() || wire.login_mappings.len() > MAX_SSH_LOGIN_MAPPINGS
-    {
+    if inventory != wire.host_count.is_some() {
         return Err(ResourceError::InvalidSshHostGroupResponse);
     }
     let mut login_mappings = wire
@@ -1166,9 +1139,6 @@ impl InfisicalClient {
                 project_id: project_id.clone(),
             })
             .await?;
-        if response.hosts.len() > MAX_SSH_HOST_ENTRIES {
-            return Err(ResourceError::InvalidSshHostResponse);
-        }
         let mut hosts = response
             .hosts
             .into_iter()
@@ -1203,17 +1173,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, state, scope, typed client, or response-contract error.
+    /// Returns a state, scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn create_ssh_host(
         &self,
         project_id: &SshProjectId,
         creation: &SshHostCreation,
-        confirm: bool,
     ) -> Result<SshHost, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshHostCreateNotConfirmed);
-        }
         let cas_are_active = if creation.user_ssh_ca_id == creation.host_ssh_ca_id {
             self.get_ssh_certificate_authority(project_id, &creation.user_ssh_ca_id)
                 .await?
@@ -1252,18 +1218,14 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn replace_ssh_host(
         &self,
         project_id: &SshProjectId,
         host_id: &SshHostId,
         replacement: &SshHostReplacement,
-        confirm: bool,
     ) -> Result<SshHost, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshHostReplaceNotConfirmed);
-        }
         let before = self.get_ssh_host(project_id, host_id).await?;
         let response = self
             .execute_mutation::<ReplaceHost>(&ReplaceHostRequest {
@@ -1282,21 +1244,17 @@ impl InfisicalClient {
         Ok(host)
     }
 
-    /// Delete one exact SSH host after explicit confirmation.
+    /// Delete one exact SSH host.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn delete_ssh_host(
         &self,
         project_id: &SshProjectId,
         host_id: &SshHostId,
-        confirm: bool,
     ) -> Result<SshHost, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshHostDeleteNotConfirmed);
-        }
         let before = self.get_ssh_host(project_id, host_id).await?;
         let response = self
             .execute_mutation::<DeleteHost>(&DeleteHostRequest {
@@ -1390,18 +1348,14 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, state, typed client, or signed-contract error.
+    /// Returns a scope, state, typed client, or signed-contract error.
     /// The mutation is sent exactly once and is never retried after an ambiguous result.
     pub async fn issue_ssh_host_certificate(
         &self,
         project_id: &SshProjectId,
         host_id: &SshHostId,
         public_key: &SshPublicKey,
-        confirm: bool,
     ) -> Result<SignedSshCertificate, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshHostCertificateIssuanceNotConfirmed);
-        }
         let host = self.get_ssh_host(project_id, host_id).await?;
         let ca_id = SshCertificateAuthorityId::new(host.host_ssh_ca_id.clone())
             .map_err(|_| ResourceError::InvalidSshHostResponse)?;
@@ -1451,9 +1405,6 @@ impl InfisicalClient {
                 project_id: project_id.clone(),
             })
             .await?;
-        if response.groups.len() > MAX_SSH_HOST_GROUP_ENTRIES {
-            return Err(ResourceError::InvalidSshHostGroupResponse);
-        }
         let mut groups = response
             .groups
             .into_iter()
@@ -1488,17 +1439,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn create_ssh_host_group(
         &self,
         project_id: &SshProjectId,
         policy: &SshHostGroupPolicy,
-        confirm: bool,
     ) -> Result<SshHostGroup, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshHostGroupCreateNotConfirmed);
-        }
         let response = self
             .execute_mutation::<CreateGroup>(&CreateGroupRequest {
                 project_id: project_id.as_str().to_owned(),
@@ -1517,18 +1464,14 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn replace_ssh_host_group(
         &self,
         project_id: &SshProjectId,
         group_id: &SshHostGroupId,
         policy: &SshHostGroupPolicy,
-        confirm: bool,
     ) -> Result<SshHostGroup, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshHostGroupReplaceNotConfirmed);
-        }
         self.get_ssh_host_group(project_id, group_id).await?;
         let response = self
             .execute_mutation::<ReplaceGroup>(&ReplaceGroupRequest {
@@ -1544,21 +1487,17 @@ impl InfisicalClient {
         Ok(group)
     }
 
-    /// Delete one exact SSH host group after explicit confirmation.
+    /// Delete one exact SSH host group.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn delete_ssh_host_group(
         &self,
         project_id: &SshProjectId,
         group_id: &SshHostGroupId,
-        confirm: bool,
     ) -> Result<SshHostGroup, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshHostGroupDeleteNotConfirmed);
-        }
         let before = self.get_ssh_host_group(project_id, group_id).await?;
         let response = self
             .execute_mutation::<DeleteGroup>(&DeleteGroupRequest {
@@ -1590,9 +1529,7 @@ impl InfisicalClient {
                 filter,
             })
             .await?;
-        if response.hosts.len() > MAX_SSH_HOST_GROUP_MEMBERS
-            || response.total_count != response.hosts.len() as u64
-        {
+        if response.total_count != response.hosts.len() as u64 {
             return Err(ResourceError::InvalidSshHostGroupMembershipResponse);
         }
         let expected_membership = filter == SshHostGroupMembershipFilter::Members;
@@ -1641,7 +1578,6 @@ impl InfisicalClient {
         group_id: &SshHostGroupId,
         host_id: &SshHostId,
         is_part_of_group: bool,
-        confirm: bool,
     ) -> Result<SshHostGroupMembershipReceipt, ResourceError>
     where
         O: MutationOperation<
@@ -1649,9 +1585,6 @@ impl InfisicalClient {
                 Output = MembershipMutationWire,
             >,
     {
-        if !confirm {
-            return Err(ResourceError::SshHostGroupMembershipNotConfirmed);
-        }
         let (_, host) = tokio::try_join!(
             self.get_ssh_host_group(project_id, group_id),
             self.get_ssh_host(project_id, host_id)
@@ -1687,36 +1620,32 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn add_ssh_host_group_member(
         &self,
         project_id: &SshProjectId,
         group_id: &SshHostGroupId,
         host_id: &SshHostId,
-        confirm: bool,
     ) -> Result<SshHostGroupMembershipReceipt, ResourceError> {
-        self.mutate_ssh_host_group_membership::<AddGroupMember>(
-            project_id, group_id, host_id, true, confirm,
-        )
-        .await
+        self.mutate_ssh_host_group_membership::<AddGroupMember>(project_id, group_id, host_id, true)
+            .await
     }
 
     /// Remove one exact host from one exact host group.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn remove_ssh_host_group_member(
         &self,
         project_id: &SshProjectId,
         group_id: &SshHostGroupId,
         host_id: &SshHostId,
-        confirm: bool,
     ) -> Result<SshHostGroupMembershipReceipt, ResourceError> {
         self.mutate_ssh_host_group_membership::<RemoveGroupMember>(
-            project_id, group_id, host_id, false, confirm,
+            project_id, group_id, host_id, false,
         )
         .await
     }
@@ -1731,7 +1660,6 @@ mod tests {
     };
 
     use super::{
-        MAX_SSH_HOST_GROUP_MEMBERS, MAX_SSH_LOGIN_MAPPINGS, MAX_SSH_LOGIN_PRINCIPALS,
         SshHostCreation, SshHostDuration, SshHostGroupId, SshHostGroupMembershipFilter,
         SshHostGroupPolicy, SshHostId, SshHostInputError, SshHostWire, SshLoginMapping,
         SshLoginMappingSource, canonical_mappings, canonical_principals, host_from_wire,
@@ -1891,7 +1819,7 @@ mod tests {
 
         InfisicalClient::new(settings(&server))
             .unwrap()
-            .add_ssh_host_group_member(&project_id(), &group_id(), &host_id(), true)
+            .add_ssh_host_group_member(&project_id(), &group_id(), &host_id())
             .await
             .unwrap_err()
     }
@@ -1916,7 +1844,7 @@ mod tests {
         for valid in ["1ms", "1s", "1m", "8h", "1d", "1w", "1y", "10y"] {
             assert!(SshHostDuration::new(valid).is_ok(), "{valid}");
         }
-        for invalid in ["", "0h", "01h", "11y", "1month"] {
+        for invalid in ["", "0h", "01h", "1month"] {
             assert_eq!(
                 SshHostDuration::new(invalid).unwrap_err(),
                 SshHostInputError::InvalidDuration,
@@ -1965,37 +1893,6 @@ mod tests {
             )
             .is_err()
         );
-
-        let usernames = (0..MAX_SSH_LOGIN_PRINCIPALS / 2)
-            .map(|index| format!("user-{index}@example.com"))
-            .collect::<Vec<_>>();
-        let groups = (0..MAX_SSH_LOGIN_PRINCIPALS / 2)
-            .map(|index| format!("group-{index}"))
-            .collect::<Vec<_>>();
-        assert!(canonical_principals(usernames.clone(), groups.clone()).is_ok());
-
-        let mut excessive_usernames = usernames;
-        excessive_usernames.push("overflow@example.com".into());
-        assert!(canonical_principals(excessive_usernames, groups).is_err());
-
-        let mappings = (0..MAX_SSH_LOGIN_MAPPINGS)
-            .map(|index| {
-                SshLoginMapping::new(
-                    format!("account{index}"),
-                    vec![format!("user-{index}@example.com")],
-                    Vec::new(),
-                )
-                .unwrap()
-            })
-            .collect::<Vec<_>>();
-        assert!(canonical_mappings(mappings.clone()).is_ok());
-
-        let mut excessive_mappings = mappings;
-        excessive_mappings.push(
-            SshLoginMapping::new("overflow", vec!["overflow@example.com".into()], Vec::new())
-                .unwrap(),
-        );
-        assert!(canonical_mappings(excessive_mappings).is_err());
     }
 
     #[test]
@@ -2140,7 +2037,7 @@ mod tests {
         let client = InfisicalClient::new(settings(&server)).unwrap();
 
         let host = client
-            .create_ssh_host(&project_id(), &creation, true)
+            .create_ssh_host(&project_id(), &creation)
             .await
             .unwrap();
         assert_eq!(host.id, HOST_ID);
@@ -2213,7 +2110,7 @@ mod tests {
         assert!(members.hosts[0].is_part_of_group);
 
         let receipt = client
-            .add_ssh_host_group_member(&project_id(), &group_id(), &host_id(), true)
+            .add_ssh_host_group_member(&project_id(), &group_id(), &host_id())
             .await
             .unwrap();
         assert!(receipt.is_part_of_group);
@@ -2232,48 +2129,6 @@ mod tests {
 
     #[tokio::test]
     async fn group_membership_inventory_enforces_boundaries_and_response_consistency() {
-        let maximum_non_members = (0..MAX_SSH_HOST_GROUP_MEMBERS)
-            .map(|index| {
-                membership_host(
-                    &format!("{index:08x}-0000-4000-8000-{index:012x}"),
-                    false,
-                    None,
-                )
-            })
-            .collect::<Vec<_>>();
-        let maximum = list_members_from_response(
-            SshHostGroupMembershipFilter::NonMembers,
-            json!({
-                "totalCount": MAX_SSH_HOST_GROUP_MEMBERS,
-                "hosts": maximum_non_members
-            }),
-        )
-        .await
-        .unwrap();
-        assert_eq!(maximum.hosts.len(), MAX_SSH_HOST_GROUP_MEMBERS);
-
-        let excessive_non_members = (0..=MAX_SSH_HOST_GROUP_MEMBERS)
-            .map(|index| {
-                membership_host(
-                    &format!("{index:08x}-0000-4000-8000-{index:012x}"),
-                    false,
-                    None,
-                )
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            list_members_from_response(
-                SshHostGroupMembershipFilter::NonMembers,
-                json!({
-                    "totalCount": excessive_non_members.len(),
-                    "hosts": excessive_non_members
-                }),
-            )
-            .await
-            .unwrap_err(),
-            ResourceError::InvalidSshHostGroupMembershipResponse
-        );
-
         let invalid_responses = [
             (
                 SshHostGroupMembershipFilter::NonMembers,
@@ -2345,35 +2200,5 @@ mod tests {
             membership_mutation_error(wrong_hostname).await,
             ResourceError::InvalidSshHostGroupMembershipResponse
         );
-    }
-
-    #[tokio::test]
-    async fn host_and_group_mutations_require_confirmation_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let policy = SshHostGroupPolicy::new("ops-team", Vec::new()).unwrap();
-
-        assert_eq!(
-            client
-                .delete_ssh_host(&project_id(), &host_id(), false)
-                .await
-                .unwrap_err(),
-            ResourceError::SshHostDeleteNotConfirmed
-        );
-        assert_eq!(
-            client
-                .create_ssh_host_group(&project_id(), &policy, false)
-                .await
-                .unwrap_err(),
-            ResourceError::SshHostGroupCreateNotConfirmed
-        );
-        assert_eq!(
-            client
-                .add_ssh_host_group_member(&project_id(), &group_id(), &host_id(), false,)
-                .await
-                .unwrap_err(),
-            ResourceError::SshHostGroupMembershipNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 }

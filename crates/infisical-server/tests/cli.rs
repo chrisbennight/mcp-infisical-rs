@@ -24,7 +24,6 @@ fn configured_server_command(api_url: &str) -> Command {
         .env_remove("INFISICAL_MCP_BEARER_PREVIOUS")
         .env("INFISICAL_MCP_IDENTITY_JWKS_URL", "http://127.0.0.1:9/jwks")
         .env("INFISICAL_MCP_IDENTITY_ISSUER", "https://gateway.test")
-        .env_remove("INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP")
         .env_remove("INFISICAL_MCP_IDENTITY_AUDIENCE")
         .env("INFISICAL_API_URL", api_url)
         .env_remove("INFISICAL_API_ALLOW_PRIVATE_HTTP")
@@ -76,7 +75,6 @@ fn server_fails_closed_when_gateway_credentials_are_missing() {
         .env_remove("INFISICAL_MCP_BEARER_PREVIOUS")
         .env_remove("INFISICAL_MCP_IDENTITY_ISSUER")
         .env_remove("INFISICAL_MCP_IDENTITY_JWKS_URL")
-        .env_remove("INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP")
         .env_remove("INFISICAL_API_ALLOW_PRIVATE_HTTP")
         .output()
         .expect("server command must start");
@@ -98,7 +96,6 @@ fn server_fails_closed_when_infisical_credentials_are_missing() {
         )
         .env("INFISICAL_MCP_IDENTITY_JWKS_URL", "http://127.0.0.1:9/jwks")
         .env("INFISICAL_MCP_IDENTITY_ISSUER", "https://gateway.test")
-        .env_remove("INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP")
         .env_remove("INFISICAL_MCP_IDENTITY_AUDIENCE")
         .env_remove("INFISICAL_API_URL")
         .env_remove("INFISICAL_UNIVERSAL_AUTH_CLIENT_ID")
@@ -146,7 +143,7 @@ fn server_rejects_a_set_but_unusable_identity_audience() {
         assert!(output.stdout.is_empty(), "{invalid:?}");
         assert_eq!(
             String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
-            "configuration error: invalid value for INFISICAL_MCP_IDENTITY_AUDIENCE: use 1 to 255 visible ASCII characters with no spaces\n",
+            "configuration error: invalid value for INFISICAL_MCP_IDENTITY_AUDIENCE: use visible ASCII characters with no spaces\n",
             "{invalid:?}"
         );
     }
@@ -219,7 +216,6 @@ async fn native_healthcheck_needs_only_the_listener_coordinates() {
             .env_remove("INFISICAL_MCP_BEARER_PREVIOUS")
             .env_remove("INFISICAL_MCP_IDENTITY_ISSUER")
             .env_remove("INFISICAL_MCP_IDENTITY_JWKS_URL")
-            .env_remove("INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP")
             .env_remove("INFISICAL_API_ALLOW_PRIVATE_HTTP")
             .output()
             .expect("healthcheck command must start")

@@ -48,37 +48,37 @@ that its version tag resolves to the pinned upstream commit, and obtains
 capability states by executing the same serialized registry returned by the
 `server_capabilities` MCP tool.
 
-The pinned generic `GET /api/v1/app-connections`,
-`GET /api/v1/secret-syncs`, and `GET /api/v2/secret-rotations` routes accept
-Universal Auth identity access tokens and each records an audit event. Their
-responses join provider-specific records with connection, project,
-environment, and folder metadata while retaining provider configuration,
-credential hashes, sync options, secret mappings, generated-credential state,
-and encrypted or decrypted status-message surfaces. The inventory foundation
-therefore uses the non-replaying observable-read path, validates the closed
-provider unions and ownership joins, and emits only common value-free metadata.
-Because the generic records do not echo the environment's owning project, sync
-and rotation inventory follows the audited list with one ordinary exact-project
-read and accepts joined environment metadata only when it exactly matches that
-project's embedded environment catalog.
-The first provider-specific implementation follows the pinned
-[GitHub connection router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/app-connection-routers/github-connection-router.ts)
-and [GitHub secret-sync router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/secret-sync-routers/github-sync-router.ts).
+The pinned generic `GET /api/v1/app-connections`, `GET /api/v1/secret-syncs`,
+and `GET /api/v2/secret-rotations` routes accept Universal Auth identity access
+tokens and each records an audit event. Their responses join provider-specific
+records with connection, project, environment, and folder metadata while
+retaining provider configuration, credential hashes, sync options, secret
+mappings, generated-credential state, and encrypted or decrypted status-message
+surfaces. The inventory foundation therefore uses the non-replaying
+observable-read path, validates the closed provider unions and ownership joins,
+and emits only common value-free metadata. Because the generic records do not
+echo the environment's owning project, sync and rotation inventory follows the
+audited list with one ordinary exact-project read and accepts joined
+environment metadata only when it exactly matches that project's embedded
+environment catalog. The first provider-specific implementation follows the
+pinned [GitHub connection
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/app-connection-routers/github-connection-router.ts)
+and [GitHub secret-sync
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/secret-sync-routers/github-sync-router.ts).
 The connection routes accept GitHub App, OAuth, and personal-access-token
 credentials plus GitHub Cloud, optional Enterprise Cloud host, or Enterprise
-Server routing. Their safe response
-surface exposes only instance type and host; repository, organization, and
-environment discovery routes require a user JWT and are not exposed. The sync
-routes support organization, repository, and repository-environment
-destinations, complete options replacement, manual sync, manual removal, and a
-delete-time `removeSecrets` query flag. The provider fixes initial behavior to
-destination overwrite and declares import unsupported. The MCP contract makes
-each destructive or externally mutating choice explicit, validates scope before
-the mutation, redacts all credentials, and returns no provider job or status
-payload. The pinned connection endpoint also supports Machine
-Identity-authenticated credential rotation. Its typed lifecycle requires
-explicit confirmation, sends the bodyless mutation exactly once, and returns
-only value-free connection metadata.
+Server routing. Their safe response surface exposes only instance type and
+host; repository, organization, and environment discovery routes require a user
+JWT and are not exposed. The sync routes support organization, repository, and
+repository-environment destinations, complete options replacement, manual sync,
+manual removal, and a delete-time `removeSecrets` query flag. The provider
+fixes initial behavior to destination overwrite and declares import
+unsupported. The MCP contract makes each destructive or externally mutating
+choice explicit, validates scope before the mutation,
+and returns no provider job or status payload. The pinned connection endpoint
+also supports Machine Identity-authenticated credential rotation. Its typed
+lifecycle sends the bodyless mutation exactly once, and returns only value-free
+connection metadata.
 
 The same pinned source defines one reusable v2 lifecycle for PostgreSQL, MySQL,
 Microsoft SQL Server, and Oracle Database credential rotations. Each provider
@@ -88,40 +88,37 @@ immediately creates an external database principal and mapped Infisical
 secrets; mapping updates rename secrets; move can overwrite destination
 secrets; delete can independently remove mapped secrets and revoke generated
 principals. The MCP tools therefore validate the closed SQL parameter and
-mapping schemas and require separate confirmations for each destructive effect.
-Other provider-specific rotation contracts, including AWS IAM, remain
-unavailable rather than accepting arbitrary parameter maps.
+mapping schemas. Other provider-specific rotation contracts, including AWS IAM,
+remain unavailable rather than accepting arbitrary parameter maps.
 
-The pinned [KMS router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/cmek-router.ts)
+The pinned [KMS
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/cmek-router.ts)
 defines fifteen `/api/v1/kms` operations, and every one accepts identity access
 tokens. Key list, exact ID/name reads, public/private material reads, and
-signing-algorithm discovery also create KMS audit events, so they cannot use the
-retryable ordinary-read path. The remaining create, update, delete, encrypt,
-decrypt, bulk import/export, sign, and verify requests are mutations and are
-also attempted once. The route accepts up to one MiB of decoded operation data
-inside a two-MiB HTTP envelope; this server narrows message, digest, and
-plaintext inputs to 512 KiB so MCP JSON plus base64 remains within the
-authenticated one-MiB ingress default. Bulk import and private-key export are
-locally capped at one hundred unique targets; bulk import also caps aggregate
-decoded key material at 512 KiB because the pinned route retains Fastify's
-one-MiB default body limit. The pinned signing implementation binds RSA keys to
-RSASSA algorithms, ECC keys to ECDSA algorithms, and each ML-DSA key to its
-matching algorithm. Digest mode is unavailable for RSA-PSS and ML-DSA, while
-RSA PKCS#1 v1.5 and ECDSA require the exact selected SHA digest length.
-The MCP projection therefore requires an explicit `isDisabled` value, retains
-the validated algorithm with imported key material, and accepts signing
-algorithm discovery only when the complete response set exactly matches the
-preflighted key family. Bulk-import rejection text is an upstream diagnostic
-surface that may reflect submitted material, so it is consumed as a redacting
-value and replaced with a fixed local message.
+signing-algorithm discovery also create KMS audit events, so they cannot use
+the retryable ordinary-read path. The remaining create, update, delete,
+encrypt, decrypt, bulk import/export, sign, and verify requests are mutations
+and are also attempted once. The route accepts up to one MiB of decoded
+operation data inside a two-MiB HTTP envelope; this server uses the same
+limits. Bulk import and private-key export accept one hundred unique targets,
+as in Infisical; the pinned import route retains Fastify's one-MiB default body
+limit. The pinned signing implementation binds RSA keys to RSASSA algorithms,
+ECC keys to ECDSA algorithms, and each ML-DSA key to its matching algorithm.
+Digest mode is unavailable for RSA-PSS and ML-DSA, while RSA PKCS#1 v1.5 and
+ECDSA require the exact selected SHA digest length. The MCP projection
+therefore requires an explicit `isDisabled` value, retains the validated
+algorithm with imported key material, and accepts signing algorithm discovery
+only when the complete response set exactly matches the preflighted key family.
+Bulk-import rejections return Infisical's own message.
 
-The pinned [KMS service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/cmek/cmek-service.ts)
+The pinned [KMS
+service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/cmek/cmek-service.ts)
 enforces the `kmsPqc` plan for ML-DSA key creation, import, and use. The MCP
 contract keeps ML-DSA-44/65/87 in its closed key and signing enums so entitled
 deployments can use the exact upstream capability, but reports entitlement
 detection unavailable because no Machine-Identity-compatible plan probe exists.
-Plaintext and private-key responses are redacting types and cross MCP only
-through the three explicit confirmed reveal tools.
+Plaintext and private-key responses cross MCP only
+through the three explicit reveal tools.
 
 The pinned [general CA router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-authority-routers/general-certificate-authority-router.ts)
 and provider router registration accept Machine Identity access tokens for the
@@ -139,13 +136,14 @@ public key without explicitly verifying the PKCS #10 self-signature. The MCP
 boundary therefore verifies proof of possession locally for the classical and
 ML-DSA algorithms accepted by the pinned CA model before permitting issuance.
 
-The pinned [internal CA service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/certificate-authority/internal/internal-certificate-authority-service.ts)
+The pinned [internal CA
+service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/certificate-authority/internal/internal-certificate-authority-service.ts)
 rejects SLH-DSA creation, plan-gates post-quantum algorithms, and ignores
 `notBefore` unless `notAfter` is supplied. The MCP creation contract therefore
 keeps every returned key algorithm typed, rejects SLH-DSA inputs and incomplete
-validity locally, and requires full response reflection after the confirmed
-mutation. The public DER route has no Machine Identity authentication and the
-older `/api/v1/pki` surface is deprecated, so neither is exposed.
+validity locally, and requires full response reflection after the mutation. The
+public DER route has no Machine Identity authentication and the older
+`/api/v1/pki` surface is deprecated, so neither is exposed.
 
 The pinned SSH Access
 [CA router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-certificate-authority-router.ts)
@@ -230,12 +228,13 @@ emit audit events.
 
 The pinned source also establishes the Machine Identity boundary for the
 remaining secret workflows. Secret-import list, get, create, update, and delete
-accept Universal Auth identity tokens. Replication resync, secret-version reads,
-and supported point-in-time recovery require user JWTs. The older snapshot
-rollback route accepts an identity token but is deprecated and unconditionally
-directs callers to point-in-time recovery. The server therefore implements only
-the five supported mapping-management routes, forces new imports to be
-non-replicating, and intentionally omits the bulk imported-values response.
+accept Universal Auth identity tokens. Replication resync, secret-version
+reads, and supported point-in-time recovery require user JWTs. The older
+snapshot rollback route accepts an identity token but is deprecated and
+unconditionally directs callers to point-in-time recovery. The server therefore
+implements only the five supported mapping-management routes, forces new
+imports to be non-replicating, and reads imported values through the bulk
+imported-values route.
 
 The pinned v1 identity router establishes a separate administrative boundary.
 Its core list, get, create, update, and delete routes accept Universal Auth
@@ -254,18 +253,19 @@ The pinned v1 project-membership routers also accept Universal Auth identity
 tokens. Human membership list and get use opaque membership IDs; invite accepts
 lowercase emails or usernames plus permanent role slugs; update replaces the
 complete role set; and delete removes one exact membership. Machine-identity
-membership routes instead key create, get, update, and delete by identity ID and
-offer an upstream offset/limit list. Read responses preserve existing
+membership routes instead key create, get, update, and delete by identity ID
+and offer an upstream offset/limit list. Read responses preserve existing
 temporary-role scheduling metadata. Mutation responses are deliberately
 narrower than read responses, so the MCP surface returns explicit receipts
 instead of inventing missing profile or role state. Custom project-role slugs
-can be assigned when already known, while temporary-role creation and scheduling
-are reported unavailable rather than accepting unvalidated relative-duration
-and timestamp strings. Permanent-only updates require explicit confirmation
-that complete replacement removes every omitted assignment, including an
-existing temporary role. The implementation follows the exact
-[human membership route](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/project-membership-router.ts)
-and [identity membership route](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/identity-project-membership-router.ts).
+can be assigned when already known, while temporary-role creation and
+scheduling are reported unavailable rather than accepting unvalidated
+relative-duration and timestamp strings. A permanent-only update is a complete
+replacement: it removes every omitted assignment, including an existing
+temporary role. The implementation follows the exact [human membership
+route](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/project-membership-router.ts)
+and [identity membership
+route](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/identity-project-membership-router.ts).
 
 The pinned role service returns built-in and custom role definitions without a
 license check on list or exact reads. Project built-ins receive a new UUID and
@@ -361,50 +361,49 @@ implementation is grounded in the exact
 
 The pinned dynamic-secret configuration and lease routers accept Machine
 Identity access tokens for configuration list/get/update/delete and lease
-list/get, renew, and revoke. Each of the four GET handlers creates an audit event, so none is a
-retryable read even though it does not change the requested resource. The
-configuration payload contains encrypted or provider-specific input objects
-and arbitrary metadata, while lease payloads can contain a provider
-configuration map and free-form status details. The MCP projection deliberately
-drops those fields and validates the remaining identifiers, provider enum,
-pinned duration syntax, default/maximum lifetime ordering, ownership
-relationship, and timestamps. Unpaginated lists are
-locally bounded. The provider-neutral update surface narrows each call to a
-rename or complete lifetime policy and rejects incoherent lifetimes before the
-first call. The pinned service still validates the stored provider connection
-during either update, so the operation is never replayed. Confirmed deletion
-keeps ordinary lease cleanup distinct from forced removal of Infisical tracking.
-This mapping follows the pinned
-[dynamic-secret router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/dynamic-secret-router.ts)
-and [dynamic-secret lease router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/dynamic-secret-lease-router.ts).
+list/get, renew, and revoke. Each of the four GET handlers creates an audit
+event, so none is a retryable read even though it does not change the requested
+resource. The configuration payload contains encrypted or provider-specific
+input objects and arbitrary metadata, while lease payloads can contain a
+provider configuration map and free-form status details. The MCP projection
+deliberately drops those fields and validates the remaining identifiers,
+provider enum, pinned duration syntax, default/maximum lifetime ordering,
+ownership relationship, and timestamps. Unpaginated lists are locally bounded.
+The provider-neutral update surface narrows each call to a rename or complete
+lifetime policy and rejects incoherent lifetimes before the first call. The
+pinned service still validates the stored provider connection during either
+update, so the operation is never replayed. Deletion keeps ordinary lease
+cleanup distinct from forced removal of Infisical tracking. This mapping
+follows the pinned [dynamic-secret
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/dynamic-secret-router.ts)
+and [dynamic-secret lease
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/dynamic-secret-lease-router.ts).
 
 The first provider-specific cohort implements the pinned `sql-database`
 contract. Its upstream schema selects PostgreSQL, MySQL, Oracle, Microsoft SQL
 Server, SAP ASE, or Vertica and requires connection credentials, password
 requirements, lifecycle SQL statements, TLS settings, and optional gateway or
-gateway-pool routing. Infisical's update service merges provider inputs, but its
-pinned route is name-addressed and accepts no configuration ID, version, or
-conditional precondition. The MCP server therefore marks provider-input
-replacement unavailable: a preflight read cannot prevent a concurrent delete
-and recreation from redirecting root credentials and privileged statements.
-The provider validates plain lifecycle-template placeholders
-and returns lease credentials as `DB_USERNAME` and `DB_PASSWORD`; the MCP layer
-narrows the same placeholder vocabulary before the upstream call and exposes
-those credentials only through the lease-creation output. Oracle's pinned
-provider default uses a 30-character generated password; explicit MCP policies
-enforce that same conservative bound. Because the provider-generic lease
-route has no atomic provider discriminator, the MCP client performs the audited
-exact-configuration GET before creation and binds the result to the observed
-configuration ID. An invalid returned lease is compensatingly revoked only
-when it belongs to that configuration or the direct response coherently names
-the same SQL replacement configuration as its owner; an unrelated returned
-lease is never touched. The
-exact contract is
-grounded in the pinned [provider models](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/services/dynamic-secret/providers/models.ts)
-and [SQL provider implementation](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/services/dynamic-secret/providers/sql-database.ts).
-All provider-input replacement and other provider-specific creation and
-credential-lease contracts remain capability-marked unavailable rather than
-accepting free-form JSON.
+gateway-pool routing. Infisical's update service merges provider inputs, but
+its pinned route is name-addressed and accepts no configuration ID, version, or
+conditional precondition. A provider-input change can therefore reach a
+recreated configuration with the same name. The provider validates plain
+lifecycle-template placeholders and returns lease credentials as `DB_USERNAME`
+and `DB_PASSWORD`; the MCP layer narrows the same placeholder vocabulary before
+the upstream call and exposes those credentials only through the lease-creation
+output. Oracle's pinned provider default uses a 30-character generated
+password; explicit MCP policies enforce that same conservative bound. Because
+the provider-generic lease route has no atomic provider discriminator, the MCP
+client performs the audited exact-configuration GET before creation and binds
+the result to the observed configuration ID. An invalid returned lease is
+compensatingly revoked only when it belongs to that configuration or the direct
+response coherently names the same SQL replacement configuration as its owner;
+an unrelated returned lease is never touched. The exact contract is grounded in
+the pinned [provider
+models](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/services/dynamic-secret/providers/models.ts)
+and [SQL provider
+implementation](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/services/dynamic-secret/providers/sql-database.ts).
+Other provider-specific creation and credential-lease contracts remain
+capability-marked unavailable rather than accepting free-form JSON.
 
 Infisical documents Machine Identities and Universal Auth in its
 [API authentication guide](https://infisical.com/docs/api-reference/overview/authentication).

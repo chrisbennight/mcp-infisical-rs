@@ -18,10 +18,8 @@ use crate::{
     ssh_certificate_templates::{valid_host_pattern, valid_user_pattern},
 };
 
-const MAX_SSH_CERTIFICATE_PRINCIPALS: usize = 128;
+// Infisical's own limits (`ssh-certificate-router.ts`).
 const MAX_SSH_CERTIFICATE_KEY_ID_BYTES: usize = 50;
-const MAX_SSH_SIGNED_KEY_BYTES: usize = 131_072;
-const MAX_SSH_ISSUED_PRIVATE_KEY_BYTES: usize = 131_072;
 const SSH_KEYGEN_MAX_BACKDATE_SECONDS: u64 = 120;
 const OPENSSH_USER_CERTIFICATE_EXTENSIONS: [&str; 5] = [
     "permit-X11-forwarding",
@@ -34,7 +32,7 @@ const OPENSSH_USER_CERTIFICATE_EXTENSIONS: [&str; 5] = [
 /// Input validation failures for SSH certificate signing and issuance.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum SshCertificateInputError {
-    #[error("SSH certificates require 1 to 128 unique bounded principals")]
+    #[error("SSH certificates require unique principals")]
     InvalidPrincipals,
     #[error(
         "SSH certificate key IDs must contain 1 to 50 alphanumeric, hyphen, colon, or period characters"
@@ -83,7 +81,6 @@ impl SshCertificateRequest {
         key_id: Option<String>,
     ) -> Result<Self, SshCertificateInputError> {
         if principals.is_empty()
-            || principals.len() > MAX_SSH_CERTIFICATE_PRINCIPALS
             || principals
                 .iter()
                 .any(|principal| !valid_principal(certificate_type, principal))
@@ -248,14 +245,6 @@ fn valid_key_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b':' | b'.'))
 }
 
-fn valid_signed_key_size(value: &str) -> bool {
-    !value.is_empty() && value.len() <= MAX_SSH_SIGNED_KEY_BYTES
-}
-
-fn valid_issued_private_key_size(value: &str) -> bool {
-    value.len() <= MAX_SSH_ISSUED_PRIVATE_KEY_BYTES
-}
-
 fn principal_is_allowed(
     certificate_type: SshCertificateType,
     principal: &str,
@@ -397,7 +386,7 @@ pub(crate) fn validate_signed_certificate(
         .serial_number
         .parse::<u64>()
         .map_err(|_| ResourceError::InvalidSshCertificateResponse)?;
-    if serial.to_string() != wire.serial_number || !valid_signed_key_size(&wire.signed_key) {
+    if serial.to_string() != wire.serial_number || wire.signed_key.is_empty() {
         return Err(ResourceError::InvalidSshCertificateResponse);
     }
     let certificate = ParsedSshCertificate::from_openssh(wire.signed_key.trim())
@@ -478,9 +467,7 @@ fn validate_issued_key_pair(
 ) -> Result<(SecretValue, SshPublicKey), ResourceError> {
     let public_key =
         SshPublicKey::new(public_key).map_err(|_| ResourceError::InvalidSshCertificateResponse)?;
-    if !public_key.matches_algorithm(expected_algorithm)
-        || !valid_issued_private_key_size(private_key.0.expose_secret())
-    {
+    if !public_key.matches_algorithm(expected_algorithm) {
         return Err(ResourceError::InvalidSshCertificateResponse);
     }
     let parsed_private_key = ParsedSshPrivateKey::from_openssh(private_key.0.expose_secret())
@@ -500,7 +487,7 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, input-policy, scope, state, client, or signed-response error.
+    /// Returns an input-policy, scope, state, client, or signed-response error.
     /// The signing mutation is sent exactly once and is never replayed.
     pub async fn sign_ssh_certificate(
         &self,
@@ -508,11 +495,7 @@ impl InfisicalClient {
         ca_id: &SshCertificateAuthorityId,
         template_id: &SshCertificateTemplateId,
         request: &SshCertificateSignRequest,
-        confirm: bool,
     ) -> Result<SignedSshCertificate, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::SshCertificateSigningNotConfirmed);
-        }
         let (authority, template) = self
             .preflight_ssh_certificate_template(project_id, ca_id, template_id)
             .await?;
@@ -543,7 +526,7 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, input-policy, scope, state, client, key-pair, or signed-response
+    /// Returns an input-policy, scope, state, client, key-pair, or signed-response
     /// error. The issuance mutation is sent exactly once and is never replayed.
     pub async fn issue_ssh_certificate(
         &self,
@@ -551,11 +534,7 @@ impl InfisicalClient {
         ca_id: &SshCertificateAuthorityId,
         template_id: &SshCertificateTemplateId,
         request: &SshCertificateIssueRequest,
-        confirm_reveal: bool,
     ) -> Result<IssuedSshCertificate, ResourceError> {
-        if !confirm_reveal {
-            return Err(ResourceError::SshCertificateIssuanceNotConfirmed);
-        }
         let (authority, template) = self
             .preflight_ssh_certificate_template(project_id, ca_id, template_id)
             .await?;
@@ -619,8 +598,7 @@ mod tests {
         OPENSSH_USER_CERTIFICATE_EXTENSIONS, SignedSshCertificateWire, SshCertificateInputError,
         SshCertificateIssueRequest, SshCertificateRequest, SshCertificateSignRequest,
         SshCertificateType, certificate_validity_within_bounds, principal_is_allowed,
-        valid_issued_private_key_size, valid_signed_key_size, validate_issued_key_pair,
-        validate_request_policy, validate_signed_certificate,
+        validate_issued_key_pair, validate_request_policy, validate_signed_certificate,
     };
     use crate::{
         InfisicalClient, ResourceError, SshCaKeySource, SshCaStatus, SshCertificateAuthority,
@@ -1007,15 +985,6 @@ mod tests {
             "web.example.com",
             &policy
         ));
-    }
-
-    #[test]
-    fn response_size_limits_have_inclusive_upper_bounds() {
-        assert!(!valid_signed_key_size(""));
-        assert!(valid_signed_key_size(&"x".repeat(131_072)));
-        assert!(!valid_signed_key_size(&"x".repeat(131_073)));
-        assert!(valid_issued_private_key_size(&"x".repeat(131_072)));
-        assert!(!valid_issued_private_key_size(&"x".repeat(131_073)));
     }
 
     #[test]
@@ -1422,30 +1391,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unconfirmed_certificate_mutations_fail_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = SshProjectId::new(PROJECT_ID).unwrap();
-        let ca_id = SshCertificateAuthorityId::new(CA_ID).unwrap();
-        let template_id = SshCertificateTemplateId::new(TEMPLATE_ID).unwrap();
-        let sign =
-            SshCertificateSignRequest::new(SshPublicKey::new(public_key()).unwrap(), request());
-        assert!(matches!(
-            client
-                .sign_ssh_certificate(&project_id, &ca_id, &template_id, &sign, false)
-                .await,
-            Err(ResourceError::SshCertificateSigningNotConfirmed)
-        ));
-        let issue = SshCertificateIssueRequest::new(SshKeyAlgorithm::Ed25519, request());
-        assert!(matches!(
-            client
-                .issue_ssh_certificate(&project_id, &ca_id, &template_id, &issue, false)
-                .await,
-            Err(ResourceError::SshCertificateIssuanceNotConfirmed)
-        ));
-    }
-
-    #[tokio::test]
     async fn signing_uses_two_preflights_one_mutation_and_verifies_the_certificate() {
         let server = MockServer::start().await;
         mount_login(&server, "ssh-sign-token").await;
@@ -1482,7 +1427,6 @@ mod tests {
                     SshPublicKey::new(public_key()).unwrap(),
                     default_ttl_request(),
                 ),
-                true,
             )
             .await
             .unwrap();
@@ -1528,7 +1472,6 @@ mod tests {
                 &SshCertificateAuthorityId::new(CA_ID).unwrap(),
                 &SshCertificateTemplateId::new(TEMPLATE_ID).unwrap(),
                 &SshCertificateIssueRequest::new(SshKeyAlgorithm::Ed25519, request()),
-                true,
             )
             .await
             .unwrap();
@@ -1562,7 +1505,6 @@ mod tests {
                     &SshCertificateAuthorityId::new(CA_ID).unwrap(),
                     &SshCertificateTemplateId::new(TEMPLATE_ID).unwrap(),
                     &SshCertificateIssueRequest::new(SshKeyAlgorithm::Ed25519, request()),
-                    true,
                 )
                 .await,
             Err(ResourceError::InvalidSshCertificateResponse)
@@ -1594,7 +1536,6 @@ mod tests {
                         SshPublicKey::new(public_key()).unwrap(),
                         request(),
                     ),
-                    true,
                 )
                 .await,
             Err(ResourceError::InvalidSshCertificateResponse)

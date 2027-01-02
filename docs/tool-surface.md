@@ -10,9 +10,7 @@ There is no tool that accepts an arbitrary HTTP method, URL, or JSON body.
 
 Collections are paginated and bounded. Writes use the upstream API's exact
 resource identity plus human-readable scope fields where ambiguity is possible.
-Delete, revoke, rollback, rotate, and other irreversible operations require
-explicit confirmation, and every input is validated before the first upstream
-call.
+Every input is validated before the first upstream call.
 
 ## Planned families
 
@@ -62,13 +60,14 @@ returns one operation's input and output schema on demand. Names are discovered
 there rather than repeated in every connection's initial catalog. Dispatch
 rejects unknown names and wrong-tier calls before contacting Infisical.
 
-When [human approval](human-approval.md) is enabled, every executor additionally
-requires `approvalToken`. An initial unapproved call returns a structured
-`approvalRequired` rejection, public approval URL, and inactive token before
-Infisical work. The human approves separately; the client explicitly retries
-with that token. `approval_session` accepts `approvalToken` and optional
-`action: "status" | "close"`; it remains available while approval is pending.
-Tokens supplement the existing authentication, operation profile, and confirmations.
+When [human approval](human-approval.md) is enabled, every executor
+additionally requires `approvalToken`. An initial unapproved call returns a
+structured `approvalRequired` rejection, public approval URL, and inactive
+token before Infisical work. The human approves separately; the client
+explicitly retries with that token. `approval_session` accepts `approvalToken`
+and optional `action: "status" | "close"`; it remains available while approval
+is pending. Tokens supplement the existing authentication and operation
+profile.
 
 Describe and executor calls also accept hidden `name`, `operation`, or `tool`
 spellings for `operation_id`; executors accept `args` for `arguments`.
@@ -87,15 +86,12 @@ sort by operation name. For example, `list secret names` finds value-free
 inventory and `show secret value` finds the audited reveal operation.
 
 Use a positive `limit` and the returned `nextOffset` to continue, retaining the
-same filters. Pages can end early to keep both the structured result and its
-compatibility text within the 256 KiB response budget. `matched` is the filtered count and `total` is the catalog count.
-An absent `nextOffset` means the final page. Set `fullDescriptions: true`
-for complete descriptions. Prefixes are limited to 64 characters and intent
-queries to 128 characters; handlers enforce these bounds. Set
-`includeInputSchema: true` to receive each selected operation's exact input
-schema in the discovery reply. The default omits schemas for compact discovery.
-Use `operations_describe` with `includeOutputSchema: false` for an input-only
-schema or to inspect execution and deployment details.
+same filters. `matched` is the filtered count and `total` is the catalog count.
+An absent `nextOffset` means the final page. Set `includeInputSchema: true` to
+receive each selected operation's exact input schema in the discovery reply. The
+default omits schemas. Use `operations_describe` with
+`includeOutputSchema: false` for an input-only schema or to inspect execution
+and deployment details.
 
 ### Collection cost and projections
 
@@ -111,28 +107,25 @@ Offset pages are separate reads of mutable collections, not a stable snapshot.
 Use each returned continuation until it is absent or null, and allow for records
 moving between pages if the upstream collection changes. The effective upstream
 response-byte ceiling is reported by `server_capabilities.runtime.limits` and
-applies before local slicing or projection. No cross-caller inventory cache is
+applies before local slicing. No cross-caller inventory cache is
 introduced.
 
 Project lists return identity, name, slug, type, and organization by default.
 Set `includeDetails: true` for descriptions and embedded environments; exact
-`projects.get` still returns full details. Secret metadata lists retain secret
-identity, name, environment, path, version, type, and hidden-value state. Set
-`includeMetadata: true` to include operator metadata values, which may contain
-sensitive configuration, and `includeTags: true` for full embedded tag details.
-These projections reduce MCP output, not upstream bytes or audit events.
+`projects.get` still returns full details. This reduces MCP output, not upstream
+bytes or audit events.
 
 For secret and folder inventory, choose an exact path and leave `recursive`
 false unless descendants are needed. Secret metadata also accepts `tagSlugs`,
-with up to sixteen distinct validated tag slugs, each at most 64 characters.
-The [pinned secret router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v4/secret-router.ts)
-applies this comma-separated filter upstream; the client encodes it through
-its typed query serializer and rejects returned secrets with no matching tag.
-These filters reduce the upstream collection. A smaller MCP `limit` cannot fix
-an oversized unpaged upstream body.
-For project inventory that exceeds that bound, use `projects.get` with a known
-project identifier. Native collection filters and page parameters remain bound
-to the pinned API; the server does not send invented pagination parameters.
+with distinct validated tag slugs, each at most 64 characters as in Infisical.
+The [pinned secret
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v4/secret-router.ts)
+applies this comma-separated filter upstream. These filters
+reduce the upstream collection. A smaller MCP `limit` cannot fix an oversized
+unpaged upstream body. For project inventory that exceeds that bound, use
+`projects.get` with a known project identifier. Native collection filters
+and page parameters remain bound to the pinned API; the server does not send
+invented pagination parameters.
 
 ### Runtime capabilities
 
@@ -213,8 +206,8 @@ The operations below are served through the executors above.
 `secrets.metadata.list`, `secrets.reveal`, `secrets.create`,
 `secrets.update`, `secrets.delete`, `secrets.batch.create`,
 `secrets.batch.update`, `secrets.batch.delete`, `secretImports.list`,
-`secretImports.get`, `secretImports.create`, `secretImports.update`,
-`secretImports.delete`, `auditLogs.list`, `appConnections.list`,
+`secretImports.get`, `secretImports.values.read`, `secretImports.create`,
+`secretImports.update`, `secretImports.delete`, `auditLogs.list`, `appConnections.list`,
 `secretSyncs.list`, `secretRotations.list`, `secretRotations.sql.get`,
 `secretRotations.sql.getByName`, `secretRotations.sql.create`,
 `secretRotations.sql.update`, `secretRotations.sql.delete`,
@@ -233,7 +226,11 @@ The operations below are served through the executors above.
 `certificateAuthorities.internal.certificate.renew`,
 `certificateAuthorities.internal.intermediate.sign`,
 `certificateAuthorities.internal.certificate.import`,
-`certificateAuthorities.internal.crls.list`, `certificates.list`,
+`certificateAuthorities.internal.crls.list`,
+`certificateAuthorities.external.list`, `certificateAuthorities.external.get`,
+`certificateAuthorities.external.create`,
+`certificateAuthorities.external.update`,
+`certificateAuthorities.external.delete`, `certificates.list`,
 `certificates.get`, `certificates.issue`, `certificates.renew`, `certificates.revoke`,
 `certificates.renewalConfiguration.update`, `certificates.delete`,
 `certificates.import`, `certificates.certificate.get`,
@@ -291,9 +288,9 @@ The operations below are served through the executors above.
 
 Ordinary read operations are annotated read-only, non-destructive, and
 idempotent. Audited reads and writes are non-idempotent and sent exactly once.
-Destructive operations carry the destructive annotation. Each operation’s
-schema specifies whether it requires a confirmation field. Every operation has Rust-derived input
-and output schemas plus structured JSON and compatibility text results.
+Destructive operations carry the destructive annotation. No operation takes a
+confirmation argument. Every operation has Rust-derived input and output
+schemas plus structured JSON and compatibility text results.
 
 ## App-automation inventory and GitHub administration
 
@@ -302,7 +299,7 @@ pinned generic inventory routes rather than provider-specific credential
 routes. All three accept bounded local pagination. App connections optionally
 filter by exact project ID; syncs and rotations require one exact project ID.
 The upstream collections are unpaginated, remain bounded by the client response
-limit, and are locally paged to at most one hundred records.
+limit, and are locally paged.
 
 Infisical writes an audit event for each inventory GET, so these tools are
 observable, non-idempotent, and sent exactly once. Their output validates the
@@ -321,57 +318,48 @@ privileged automation topology, even though the projected records are
 value-free.
 
 The five `appConnections.github.*` tools implement exact get, create, update,
-confirmed credential rotation, and confirmed delete for the pinned GitHub
-provider. Creation accepts closed GitHub App, OAuth, and personal-access-token
-credentials plus GitHub Cloud, an optional Enterprise Cloud host, or a
-validated GitHub Enterprise Server host. Secret values deserialize directly
-into redacting types and never appear in results. Exact gets are audited
-observable reads. Credential update performs that exact read first and requires
-`confirmCredentialReplacement: true`; only then does it authenticate, perform
-the read, and require the replacement to preserve the stored authentication
-method because the pinned update route cannot change methods. The update tool
-is classified destructive because its optional credential path can overwrite
-the stored authorization credential. Credential rotation requires
-`confirm: true` before authentication, then sends the pinned bodyless action
-exactly once without automatic replay and returns only value-free metadata.
-Delete requires `confirmDelete: true`.
+credential rotation, and delete for the pinned GitHub provider. Creation
+accepts closed GitHub App, OAuth, and personal-access-token credentials plus
+GitHub Cloud, an optional Enterprise Cloud host, or a validated GitHub
+Enterprise Server host. Secret values deserialize directly into secret types
+and never appear in results. Exact gets are audited observable reads.
+Credential update performs that exact read first and requires the replacement
+to preserve the stored authentication method because the pinned update route
+cannot change methods. The update tool is classified destructive because its
+optional credential path can overwrite the stored authorization credential.
+Credential rotation sends the pinned bodyless action exactly once without
+automatic replay and returns only value-free metadata.
 
 The six `secretSyncs.github.*` tools implement exact get, create, update,
-confirmed delete, manual sync, and manual remote-secret removal. The closed
-configuration supports organization, repository, and repository-environment
-destinations; organization visibility is restricted to all, private, or a
-unique set of positive repository IDs. The key schema must contain exactly one
+delete, manual sync, and manual remote-secret removal. The closed configuration
+supports organization, repository, and repository-environment destinations;
+organization visibility is restricted to all, private, or a unique set of
+positive repository IDs. The key schema must contain exactly one
 `{{secretKey}}` placeholder and may contain zero or more `{{environment}}`
-placeholders.
-Creation fixes the initial behavior to destination overwrite and requires an
-explicit acknowledgement. Update, deletion, optional remote removal, manual
-sync, and manual remote-secret removal each require an operation-specific
-confirmation. ID-only operations first perform the audited exact GitHub sync
-read and prove project and environment ownership before one non-replayed
-mutation. Delete transmits the independent remote-removal choice as the pinned
-`removeSecrets` query parameter rather than an undocumented body.
+placeholders. Creation fixes the initial behavior to destination overwrite.
+ID-only operations first perform the audited exact GitHub sync read and prove
+project and environment ownership before one non-replayed mutation. Delete
+transmits the independent remote-removal choice as the pinned `removeSecrets`
+query parameter rather than an undocumented body.
 
 The nine `secretRotations.sql.*` tools implement the shared credential-rotation
 lifecycle for PostgreSQL, MySQL, Microsoft SQL Server, and Oracle Database.
-Exact ID and name reads validate the selected provider, project, app connection,
-environment, and folder. Creation accepts two distinct alternating usernames,
-an optional rotation statement restricted to the `username`, `password`, and
-`database` templates, a coherent password policy, and two distinct mapped
-secret names. It requires confirmation because Infisical immediately creates a
-database principal and both mapped secrets.
+Exact ID and name reads validate the selected provider, project, app
+connection, environment, and folder. Creation accepts two distinct alternating
+usernames, an optional rotation statement restricted to the `username`,
+`password`, and `database` templates, a coherent password policy, and two
+distinct mapped secret names. Infisical immediately creates a database
+principal and both mapped secrets.
 
 ID-only update, delete, generated-credential reveal, move, rotate, and check
 perform the audited exact provider read before the action and prove project and
-provider ownership. Updates require confirmation because mapped-secret changes
-rename live secrets and scheduling changes can queue an imminent rotation.
-Deletion represents mapped-secret cleanup and generated-principal cleanup as
-independent tagged choices; selecting either destructive action requires its
-own confirmation before authentication. Move requires confirmation and a
-separate acknowledgement before overwriting destination secrets. Manual rotate
-and external credential check both require confirmation and are sent exactly
-once. Generated credential reveal requires `confirmReveal: true`, returns one
-or two typed username/password pairs with a validated active index, and is the
-only SQL rotation result that contains credential values.
+provider ownership. Mapped-secret changes rename live secrets, and scheduling
+changes can queue an imminent rotation. Deletion represents mapped-secret
+cleanup and generated-principal cleanup as independent tagged choices. Move
+overwrites destination secrets only when the caller selects that. Manual rotate
+and external credential check are sent exactly once. Generated credential
+reveal returns one or two typed username/password pairs with a validated active
+index, and is the only SQL rotation result that contains credential values.
 
 `server_capabilities` reports GitHub connection administration, GitHub sync
 administration, GitHub credential rotation, and GitHub manual sync available.
@@ -401,7 +389,7 @@ asymmetric key. The upstream disabled-state field is mandatory and is never
 defaulted to active. Private-key reveals and bulk export reject disabled keys.
 Update and delete deliberately still accept a disabled key so operators can
 re-enable or remove it. Create validates the project before sending its single
-confirmed mutation.
+mutation.
 
 Key usage and algorithm are closed enums. AES-128-GCM and AES-256-GCM are
 accepted only for encryption/decryption; RSA-4096, NIST P-256/P-384/P-521, and
@@ -414,30 +402,23 @@ Signing-algorithm discovery requires the upstream set to match the observed key
 family exactly; missing, extra, duplicate, or cross-family values are rejected.
 
 All binary inputs and outputs use canonical padded base64 and bounded response
-validation. Although Infisical accepts one MiB of decoded operation data, the
-MCP contract limits plaintext, message, or digest input to 512 KiB so base64
-and JSON overhead remain inside the authenticated one-MiB ingress envelope.
-Bulk requests contain at most one hundred unique key names or IDs, and bulk
-import caps aggregate decoded key material at 512 KiB so every valid request
-fits the same ingress envelope. AES imports must decode to exactly 16 or 32
-bytes as selected. Validated import material retains its algorithm and cannot be
-rebound to another algorithm when constructing a bulk entry. Per-key upstream
-rejection messages are consumed as redacting values and replaced with a fixed
-local rejection message. Sign and verify require an algorithm from the observed
-key family. Digest mode accepts exact 32-, 48-, or 64-byte SHA-256, SHA-384, or
-SHA-512 input for RSA PKCS#1 v1.5 and ECDSA; RSA-PSS and ML-DSA reject digest
-mode.
+validation. Plaintext, message, and digest input accept up to one MiB of
+decoded data, which is Infisical's own limit. Bulk requests contain at most one
+hundred unique key names or IDs, which is Infisical's own limit. AES imports
+must decode to exactly 16 or 32 bytes as selected. Validated import material
+retains its algorithm and cannot be rebound to another algorithm when
+constructing a bulk entry. Per-key rejections return Infisical's own message.
+Sign and verify require an algorithm from the observed key family. Digest mode
+accepts exact 32-, 48-, or 64-byte SHA-256, SHA-384, or SHA-512 input for RSA
+PKCS#1 v1.5 and ECDSA; RSA-PSS and ML-DSA reject digest mode.
 
 Every KMS GET is an audited observable read and is never replayed. Every POST,
-PATCH, and DELETE is likewise sent once. Creation, metadata or availability
-changes, deletion, bulk import, encrypt, sign, and verify require explicit
-confirmation. Decrypt and private-key results require `confirmReveal: true`;
-plaintext or private material is held in redacting types and serialized only by
-`kms.decrypt`, `kms.keys.privateKey.reveal`, or
-`kms.keys.privateKeys.bulkReveal`. Every KMS operation is reached through an executor the
-manifest classifies high risk, and each is a recorded or mutating call because
-audited GETs create an upstream audit event and
-all other KMS routes are mutations.
+PATCH, and DELETE is likewise sent once. Decrypted plaintext or private
+material is held in secret types and serialized only by `kms.decrypt`,
+`kms.keys.privateKey.reveal`, or `kms.keys.privateKeys.bulkReveal`. Every KMS
+operation is reached through an executor the manifest classifies high risk, and
+each is a recorded or mutating call because audited GETs create an upstream
+audit event and all other KMS routes are mutations.
 
 Bulk private-key reveal checks at most eight keys concurrently and shares the
 client's upstream HTTP budget across requests and client clones. All preflights
@@ -472,22 +453,21 @@ Outputs include bounded subject, hierarchy, key-algorithm, validity,
 path-length, certificate-ID, serial-number, and CRL-distribution metadata but
 never the encrypted private key returned internally by Infisical.
 
-Creation requires an existing Certificate Manager project and explicit
-confirmation before one non-replayed mutation. Root and intermediate inputs use
-closed hierarchy and key-algorithm enums plus a bounded subject. A root can be
-created pending without validity or active with `notAfter` and an optional
-`notBefore`; `notBefore` without `notAfter` is rejected because the pinned
-service ignores it. Intermediate creation rejects root validity and path-length
-fields. SLH-DSA algorithms remain output-compatible but are rejected for
-creation exactly as the pinned service requires; Infisical enforces plan
-entitlement for ML-DSA algorithms.
+Creation requires an existing Certificate Manager project and sends one
+non-replayed mutation. Root and intermediate inputs use closed hierarchy and
+key-algorithm enums plus a bounded subject. A root can be created pending
+without validity or active with `notAfter` and an optional `notBefore`;
+`notBefore` without `notAfter` is rejected because the pinned service ignores
+it. Intermediate creation rejects root validity and path-length fields. SLH-DSA
+algorithms remain output-compatible but are rejected for creation exactly as
+the pinned service requires; Infisical enforces plan entitlement for ML-DSA
+algorithms.
 
 Update accepts only a non-empty complete desired name, lifecycle state, CRL
 distribution-point set, or managed-distribution-point flag. It performs an
 audited exact read before the mutation and requires the complete response to
 equal that snapshot with only the requested fields changed. Delete likewise
-preflights ownership, requires confirmation, and accepts only the exact deleted
-snapshot in response.
+preflights ownership and accepts only the exact deleted snapshot in response.
 
 Every certificate read first proves that the supplied Certificate Manager
 project owns the internal CA, then uses one audited non-replayed GET. PEM
@@ -495,19 +475,23 @@ certificates, issuer chains, PKCS #10 CSRs, and CRLs have explicit size and
 structure bounds; certificate identifiers, serials, versions, timestamps, and
 path lengths are validated before serialization. Generation additionally
 preflights an optional parent CA in the same project. Initial generation and
-import require the target to be `pending-certificate` with no active certificate;
-renewal and signing require an active certificate. Intermediate signing verifies
-the PKCS #10 proof-of-possession signature, including the pinned ML-DSA families,
-before contacting Infisical. Imported certificates must assert CA Basic
-Constraints and `keyCertSign`; import has no private-key field. Every mutation
-requires confirmation before authentication and sends exactly one request.
+import require the target to be `pending-certificate` with no active
+certificate; renewal and signing require an active certificate. Intermediate
+signing verifies the PKCS #10 proof-of-possession signature, including the
+pinned ML-DSA families, before contacting Infisical. Imported certificates must
+assert CA Basic Constraints and `keyCertSign`; import has no private-key field.
+Every mutation sends exactly one request.
 
-External-provider administration and installation, signing-configuration and
-auto-renewal configuration, the unauthenticated public DER route, and deprecated
-`/api/v1/pki` routes remain explicit unavailable capabilities. All fifteen CA operations are reached through executors the
-manifest classifies high risk: reads disclose privileged PKI topology and create
-audit events, while mutations create, change, or permanently remove trust
-material.
+`certificateAuthorities.external.*` lists, gets, creates, updates, and deletes
+certificate authorities run by an external provider: ACME, Azure AD CS, AWS
+PCA, DigiCert, AWS ACM public CA, Venafi TPP, or GoDaddy. Infisical validates
+each provider's `configuration` and leaves credentials out of results.
+Installing external certificates, signing-configuration and auto-renewal
+configuration, the unauthenticated public DER route, and deprecated
+`/api/v1/pki` routes remain explicit unavailable capabilities. All fifteen CA
+operations are reached through executors the manifest classifies high risk:
+reads disclose privileged PKI topology and create audit events, while mutations
+create, change, or permanently remove trust material.
 
 ## Certificate-policy lifecycle
 
@@ -521,18 +505,18 @@ project.
 
 The typed result includes the policy's subject and SAN rules, key and extended
 key usages, allowed algorithms, maximum validity, basic constraints, name,
-description, and timestamps. Creation and update accept those rule families through
-closed enums and bounded collections. They validate duplicate or contradictory
-rules before an upstream call. Update distinguishes omitted basic constraints
-from their explicit clearing, rejects empty changes, and proves exact project ownership before its
-single confirmed mutation. Delete also requires confirmation and an exact
-ownership preflight before its single request.
-When the pinned service rejects deletion because a policy is still referenced,
-the tool returns corrective guidance without forwarding dependent profile names;
-the behavior is defined by the pinned
-[policy service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/certificate-policy/certificate-policy-service.ts).
-The validation contract follows the pinned
-[policy schemas](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/certificate-policy/certificate-policy-schemas.ts).
+description, and timestamps. Creation and update accept those rule families
+through closed enums and bounded collections. They validate duplicate or
+contradictory rules before an upstream call. Update distinguishes omitted basic
+constraints from their explicit clearing, rejects empty changes, and proves
+exact project ownership before its single mutation. Delete also needs an exact
+ownership preflight before its single request. When the pinned service rejects
+deletion because a policy is still referenced, the tool returns corrective
+guidance without forwarding dependent profile names; the behavior is defined by
+the pinned [policy
+service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/certificate-policy/certificate-policy-service.ts).
+The validation contract follows the pinned [policy
+schemas](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/certificate-policy/certificate-policy-schemas.ts).
 
 Policy reads are audited and therefore use the audited-read executor. Creation
 and update use the write executor; delete uses the destructive executor. The
@@ -568,24 +552,24 @@ executor and is sent once without authentication replay.
 ## Certificate material transfer
 
 `certificates.import` consumes the leaf certificate, optional private key, and
-optional issuer chain from governed upload references. Confirmation is checked
-before an upload is consumed. The leaf, chain, and key must agree before the
-single import mutation; the response and project inventory are then reconciled
-by certificate serial. This follows Infisical's
-[import contract](https://infisical.com/docs/api-reference/endpoints/certificates/import-certificate).
+optional issuer chain from governed upload references. The leaf, chain, and key
+must agree before the single import mutation; the response and project
+inventory are then reconciled by certificate serial. This follows Infisical's
+[import
+contract](https://infisical.com/docs/api-reference/endpoints/certificates/import-certificate).
 The explicit project UUID is supplied to the request pre-validation hook rather
 than relying on its cookie or organization fallback, matching the pinned
-[Certificate Manager project resolver](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/plugins/inject-cert-manager-project-id.ts).
+[Certificate Manager project
+resolver](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/plugins/inject-cert-manager-project-id.ts).
 
 `certificates.certificate.get` returns the public leaf and issuer chain through
-Infisical's
-[certificate-body route](https://infisical.com/docs/api-reference/endpoints/certificates/cert-body)
-after binding the material to the selected project inventory record.
-`certificates.bundle.reveal` and `certificates.privateKey.reveal` require explicit
-confirmation. Their private-key value uses governed reference delivery by
-default when the transfer plane is configured; inline delivery remains an
-explicit caller choice. The private key is checked against the selected leaf.
-These operations follow the published
+Infisical's [certificate-body
+route](https://infisical.com/docs/api-reference/endpoints/certificates/cert-body)
+after binding the material to the selected project inventory record. Their
+private-key value uses governed reference delivery by default when the transfer
+plane is configured; inline delivery remains an explicit caller choice. The
+private key is checked against the selected leaf. These operations follow the
+published
 [bundle](https://infisical.com/docs/api-reference/endpoints/certificates/bundle)
 and
 [private-key](https://infisical.com/docs/api-reference/endpoints/certificates/private-key)
@@ -596,13 +580,13 @@ routes.
 `certificates.issue` uses Infisical's canonical profile issuance route and
 accepts either typed managed-key attributes or one validated signed PKCS #10
 CSR. It proves that the selected profile belongs to the supplied project and
-uses API enrollment before sending the confirmed mutation. Subject fields,
-typed SANs, usages, algorithms, validity, CA constraints, application scope,
-and non-secret metadata are bounded before that preflight. This contract follows
-the pinned
-[certificate router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-router.ts)
-and
-[resource-metadata schema](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/resource-metadata/resource-metadata-schema.ts).
+uses API enrollment before sending the mutation. Subject fields, typed SANs,
+usages, algorithms, validity, CA constraints, application scope, and non-secret
+metadata are bounded before that preflight. This contract follows the pinned
+[certificate
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-router.ts)
+and [resource-metadata
+schema](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/resource-metadata/resource-metadata-schema.ts).
 
 An immediate managed result is accepted only when its leaf, reported serial,
 requested subject and SANs, and generated private key agree. A CSR result must
@@ -620,16 +604,16 @@ route rather than becoming parallel issuance contracts.
 ## Certificate lifecycle
 
 `certificates.renew`, `certificates.revoke`,
-`certificates.renewalConfiguration.update`, and `certificates.delete` expose the
-four distinct lifecycle mutations in the pinned
-[certificate router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-router.ts).
+`certificates.renewalConfiguration.update`, and `certificates.delete` expose
+the four distinct lifecycle mutations in the pinned [certificate
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-router.ts).
 Each operation first finds the exact end-entity certificate through
-project-scoped inventory. Renewal and renewal-configuration changes additionally
-require an active API-enrolled certificate whose managed private key and profile
-are present. Revocation accepts the reason codes defined by
+project-scoped inventory. Renewal and renewal-configuration changes
+additionally require an active API-enrolled certificate whose managed private
+key and profile are present. Revocation accepts the reason codes defined by
 [RFC 5280 section 5.3.1](https://www.rfc-editor.org/rfc/rfc5280#section-5.3.1)
-and requires an active certificate. Revocation and deletion require explicit
-confirmation because they invalidate trust or remove the inventory record.
+and requires an active certificate. Revocation invalidates trust, and deletion
+removes the inventory record.
 
 The pinned renewal route preserves the certificate attributes and accepts only
 `removeRootsFromChain`; newer optional renewal controls are not inferred for
@@ -678,14 +662,14 @@ defaults to an out-of-context reference when the transfer plane is configured.
 CSR-based results without a returned private key do not create an empty secret
 file.
 
-`certificateRequests.cancel` requires confirmation before authentication,
-finds the request in project inventory, accepts only pending or
-pending-validation state, and sends the bodyless cancellation once. A race that
-settles the request first is returned as a definitive non-cancellation rather
-than retried. The contracts follow the pinned
-[certificate router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-router.ts)
-and
-[certificate-request service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/certificate-request/certificate-request-service.ts).
+`certificateRequests.cancel` finds the request in project inventory, accepts
+only pending or pending-validation state, and sends the bodyless cancellation
+once. A race that settles the request first is returned as a definitive
+non-cancellation rather than retried. The contracts follow the pinned
+[certificate
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-router.ts)
+and [certificate-request
+service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/certificate-request/certificate-request-service.ts).
 
 ## Certificate-profile lifecycle
 
@@ -705,25 +689,23 @@ pinned v0.160.12 Certificate Manager router:
 Creation supports closed API, EST, ACME, and SCEP enrollment variants. It
 validates the Certificate Manager project, policy ownership, optional CA
 ownership, issuer/enrollment compatibility, defaults, and provider-specific
-configuration before one confirmed mutation. Self-signed issuance is restricted
-to API enrollment. An Azure AD CS template requires an Azure AD CS-backed CA,
-and every certificate in an EST bootstrap chain must assert CA Basic Constraints
+configuration before one mutation. Self-signed issuance is restricted to API
+enrollment. An Azure AD CS template requires an Azure AD CS-backed CA, and
+every certificate in an EST bootstrap chain must assert CA Basic Constraints
 and `keyCertSign`. EST passphrases and SCEP challenge passwords deserialize
-directly into zeroizing redacted values.
+directly into zeroizing values.
 
 The pinned PATCH route cannot safely switch enrollment families: its service
 only updates a configuration row that already exists and does not create the
 new family’s row. The update tool therefore supports non-empty metadata,
-defaults, public external configuration, and same-family enrollment changes.
-A partial defaults object sends only supplied fields; for example,
-`{"ttlDays": 365}` does not send null subject names or algorithms.
-`clearDefaults: true` still sends an explicit null for the whole defaults object.
-Basic constraints use `isCa` in tool inputs and Infisical's `isCA` spelling in
-upstream requests and returned metadata.
-It preflights exact profile ownership and re-reads configuration after a
-same-family change so the public fields must reflect the request. Update and
-delete require confirmation; delete accepts only the preflighted core profile
-snapshot in response.
+defaults, public external configuration, and same-family enrollment changes. A
+partial defaults object sends only supplied fields; for example, `{"ttlDays":
+365}` does not send null subject names or algorithms. `clearDefaults: true`
+still sends an explicit null for the whole defaults object. Basic constraints
+use `isCa` in tool inputs and Infisical's `isCA` spelling in upstream requests
+and returned metadata. It preflights exact profile ownership and re-reads
+configuration after a same-family change so the public fields must reflect the
+request. Delete accepts only the preflighted core profile snapshot in response.
 SCEP challenge-mode transitions are rejected because the PATCH contract cannot
 coherently prove creation or removal of the mode-specific stored password;
 same-mode SCEP policy changes remain supported.
@@ -737,20 +719,18 @@ verified through the pinned application-profile relationship route; nested CA
 references use closed state and provider enums and remain bound to the
 profile's scoped CA ID. PEM inputs and responses accept one terminal LF or CRLF
 and cross the MCP boundary without that line ending. Issued-certificate listing
-validates IDs, serials,
-timestamps, requested state, and pagination. The latest bundle and ACME EAB
-routes require `confirmReveal: true`; only those two tool serializers can expose
-the bounded private key or EAB secret. Before a latest bundle crosses that
-boundary, the client verifies the leaf certificate against its PKCS#8 private
-key and serial and cryptographically links every supplied CA certificate in
-issuer order; the leaf and every issuer must also be within their validity
-periods. All nine operations are reached through executors the manifest
-classifies high risk and PII-bearing, because every GET is audited. The six
-profile-returning operations, issued-certificate listing, and latest-bundle
-reveal carry personal data because subject fields and certificate contents can
-identify people. The ACME EAB secret reveal returns no such content, but it is
-reached through the same executor and therefore shares that executor's
-classification.
+validates IDs, serials, timestamps, requested state, and pagination. Only the
+latest-bundle and ACME EAB tool serializers can expose the private key or EAB
+secret. Before a latest bundle crosses that boundary, the client verifies the
+leaf certificate against its PKCS#8 private key and serial and
+cryptographically links every supplied CA certificate in issuer order; the leaf
+and every issuer must also be within their validity periods. All nine
+operations are reached through executors the manifest classifies high risk and
+PII-bearing, because every GET is audited. The six profile-returning
+operations, issued-certificate listing, and latest-bundle reveal carry personal
+data because subject fields and certificate contents can identify people. The
+ACME EAB secret reveal returns no such content, but it is reached through the
+same executor and therefore shares that executor's classification.
 
 ## SSH Access administration
 
@@ -778,19 +758,18 @@ host, and host-group lifecycles, plus certificate signing and issuance routes:
 - `GET|POST /api/v1/ssh/host-groups/:sshHostGroupId/hosts[/:sshHostId]`
 - `DELETE /api/v1/ssh/host-groups/:sshHostGroupId/hosts/:sshHostId`
 
-CA creation sends the project ID in its one confirmed mutation and rebinds the
-response, avoiding a redundant project read. Internal creation accepts the
-closed RSA-2048, RSA-4096, NIST P-256/P-384, and Ed25519 algorithm set. External
+CA creation sends the project ID in its one mutation and rebinds the response,
+avoiding a redundant project read. Internal creation accepts the closed
+RSA-2048, RSA-4096, NIST P-256/P-384, and Ed25519 algorithm set. External
 creation accepts a bounded matching public and unencrypted private key pair.
 The OpenSSH public key is structurally parsed to prove its exact RSA size, NIST
 curve, or Ed25519 family. OpenSSH, PKCS#1 RSA, SEC1 EC, and PKCS#8 private keys
 are structurally parsed and must match that family. The private key
-deserializes directly into a zeroizing, redacted value, is sent once to
+deserializes directly into a zeroizing value, is sent once to
 Infisical, and cannot enter structured or text output; Infisical remains
 responsible for proving the two halves are the same key. CA replacement is a
-complete name/status replacement. Delete and every write require confirmation
-before authentication. Exact reads and writes bind the response to the
-requested project and CA; the public-key route must equal the key on the
+complete name/status replacement. Exact reads and writes bind the response to
+the requested project and CA; the public-key route must equal the key on the
 authenticated CA record.
 
 Template creation and full replacement use one closed issuance policy: canonical
@@ -803,25 +782,24 @@ survive accidentally. Lists are bounded and reject duplicate IDs; every exact
 result is rebound to its project, CA, and template target.
 
 Signing accepts one structurally parsed OpenSSH public key; issuance generates
-one selected supported key pair and reveals the private half only through
-`confirmReveal: true`. Both operations validate bounded unique principals,
-template certificate-type and allowlist policy, optional TTL, and optional
-custom key ID before one non-replayed mutation. Their two preflight reads prove
-the supplied project, CA, and template relationship without redundant upstream
-lookups. The returned OpenSSH certificate must be currently valid, signed by
-the preflighted CA, and reflect the exact subject key, serial, certificate type,
-principals, key ID, and requested usable lifetime. Issuance additionally parses
-the unencrypted private key, proves its public half and algorithm match the
+one selected supported key pair and reveals the private half only in its own
+result. Both operations validate bounded unique principals, template
+certificate-type and allowlist policy, optional TTL, and optional custom key ID
+before one non-replayed mutation. Their two preflight reads prove the supplied
+project, CA, and template relationship without redundant upstream lookups. The
+returned OpenSSH certificate must be currently valid, signed by the preflighted
+CA, and reflect the exact subject key, serial, certificate type, principals,
+key ID, and requested usable lifetime. Issuance additionally parses the
+unencrypted private key, proves its public half and algorithm match the
 returned public key, and only then exposes the zeroizing private value. Bounded
 past-only backdating from ssh-keygen is accepted, but expiry cannot exceed one
 requested TTL after the response is received. Critical options are always
 rejected. User certificates must contain exactly OpenSSH's default
-`permit-X11-forwarding`,
-`permit-agent-forwarding`, `permit-port-forwarding`, `permit-pty`, and
-`permit-user-rc` extensions with empty values; host certificates must contain
-no extensions. Infisical remains the persistence, permission, and upstream-error
-authority; the MCP neither retries these mutations nor translates Infisical
-failures into synthetic success.
+`permit-X11-forwarding`, `permit-agent-forwarding`, `permit-port-forwarding`,
+`permit-pty`, and `permit-user-rc` extensions with empty values; host
+certificates must contain no extensions. Infisical remains the persistence,
+permission, and upstream-error authority; the MCP neither retries these
+mutations nor translates Infisical failures into synthetic success.
 
 The pinned signing and issuance routes expose no template version or conditional
 precondition. The MCP therefore sends the preflighted effective TTL explicitly,
@@ -915,35 +893,33 @@ than crossing the MCP boundary.
 
 Approval-policy replacement is complete rather than patch-like: ordered steps,
 eligible user/group approvers, signing count, and time-window constraints are
-validated against active non-auditor signer memberships before one confirmed
-PUT. Approval requests must ask for a finite signing count, a finite time
-window, or both, and cannot exceed the observed policy. Administrator
-pre-approval additionally proves an effective non-auditor grantee and binds the
-returned request and grant to that principal. Revocation binds the returned
-receipt to the exact request. Operation history omits data hashes, client
-metadata, and upstream error text while retaining bounded attribution and
-approval-grant identifiers.
+validated against active non-auditor signer memberships before one PUT.
+Approval requests must ask for a finite signing count, a finite time window, or
+both, and cannot exceed the observed policy. Administrator pre-approval
+additionally proves an effective non-auditor grantee and binds the returned
+request and grant to that principal. Revocation binds the returned receipt to
+the exact request. Operation history omits data hashes, client metadata, and
+upstream error text while retaining bounded attribution and approval-grant
+identifiers.
 
-Every metadata, status, deletion, certificate-reissue, and signing mutation
-requires `confirm: true` before authentication. Update is non-empty and cannot
-confuse omission with clearing. Omitted name, description, renewal window, and
-status must remain equal to the preflight snapshot. Status changes must be real
-transitions; enabling is accepted only from disabled state with an attached
-certificate.
-Reissue is restricted to internal CAs. Active signers retain their subject and
-validity, while pending or failed signers may set missing values. The returned
-resource must belong to the requested project and match the exact signer ID.
-Non-delete mutations additionally reflect the requested or preserved
-certificate, CA, state, and key-family invariants.
+Update is non-empty and cannot confuse omission with clearing. Omitted name,
+description, renewal window, and status must remain equal to the preflight
+snapshot. Status changes must be real transitions; enabling is accepted only
+from disabled state with an attached certificate. Reissue is restricted to
+internal CAs. Active signers retain their subject and validity, while pending
+or failed signers may set missing values. The returned resource must belong to
+the requested project and match the exact signer ID. Non-delete mutations
+additionally reflect the requested or preserved certificate, CA, state, and
+key-family invariants.
 
 Signing accepts canonical padded base64 containing at most 128 decoded bytes;
-the redacting domain value plus its decoded and re-encoded validation buffers
+the domain value plus its decoded and re-encoded validation buffers
 zeroize on drop.
 RSA and ECDSA algorithm families must match the signer key. Digest mode accepts
 only exact SHA-256, SHA-384, or SHA-512 lengths for RSA PKCS #1 v1.5 or ECDSA;
 RSA-PSS requires message mode. The attached certificate must be active, within
 its validity interval, and report the exact signer key algorithm. Submitted
-data is zeroizing and redacted, is never emitted by MCP, and the mutation is
+data is zeroizing, is never emitted by MCP, and the mutation is
 attempted once. Signature, algorithm, and signer ID must exactly reflect the
 request. Certificate export validates a
 single non-CA PEM leaf, and public-key export accepts only bounded canonical
@@ -963,11 +939,11 @@ metadata, or submitted data may identify people.
 which accepts the dedicated Machine Identity's access token. It forwards a
 bounded offset and limit and optionally filters by exact project, environment,
 principal family, client family, normalized secret path, bounded secret key,
-up to thirty-two canonical event types, and one complete canonical UTC range
-of at most ninety days. The narrower local range stays within Infisical's
-three-calendar-month maximum. Environment, secret-path, and secret-key filters
-require an exact project and either no event filter or at least one of the
-pinned secret-event types for which Infisical applies those metadata filters.
+canonical event types, and one complete canonical UTC range. Infisical accepts
+a range of at most three calendar months. Environment, secret-path, and
+secret-key filters require an exact project and either no event filter or at
+least one of the pinned secret-event types for which Infisical applies those
+metadata filters.
 
 Results include the event and actor types, project coordinates, source IP,
 bounded user agent and classification, and timestamps. Arbitrary actor and
@@ -1011,22 +987,23 @@ These operations are reached through executors the manifest classifies high
 risk; lease external-entity identifiers are PII-bearing.
 
 `dynamicSecretLeases.renew` requires an explicit whole-second TTL from 60
-through 315360000 and sends the mutation once. `dynamicSecretLeases.revoke`
-requires `confirm: true`; its independent `force` flag defaults to false and is
-reserved for provider cleanup failure. It is destructive and also sent once.
+through 315576000 and sends the mutation once. The `force` flag of
+`dynamicSecretLeases.revoke` defaults to false and is reserved for provider
+cleanup failure. It is destructive and also sent once.
 
-`dynamicSecrets.update` applies exactly one provider-neutral change: a canonical
-rename or complete default/optional-maximum lifetime replacement. Lifetime
-ordering is validated before the first upstream call. The pinned service probes
-the stored provider connection on every update, even when provider inputs are
-unchanged, so the tool is non-idempotent and never replayed. It does not accept
-metadata, username templates, gateway selection, or provider input maps.
+`dynamicSecrets.update` applies exactly one change: a canonical rename, a
+complete default/optional-maximum lifetime replacement, or changed provider
+inputs (`kind: "providerInputs"`). Omitted provider inputs keep their stored
+value, and Infisical validates the supplied ones. Lifetime ordering is
+validated before the first upstream call. The pinned service probes the stored
+provider connection on every update, even when provider inputs are unchanged,
+so the tool is non-idempotent and never replayed. It does not accept metadata
+or username templates.
 
-`dynamicSecrets.delete` requires `confirm: true`. Ordinary deletion revokes
-existing provider leases before removing the configuration; `force: true`
-instead removes Infisical tracking without requiring provider cleanup. The
-force flag is independent and defaults to false. Both paths are destructive and
-sent once.
+Ordinary `dynamicSecrets.delete` revokes existing provider leases before
+removing the configuration; `force: true` instead removes Infisical tracking
+without requiring provider cleanup. The force flag is independent and defaults
+to false. Both paths are destructive and sent once.
 
 `dynamicSecrets.create` accepts the `sqlDatabase` provider tag with a complete,
 closed input object for PostgreSQL, MySQL, Oracle, Microsoft SQL Server, SAP
@@ -1041,12 +1018,9 @@ by Infisical against the configured database. Both configuration mutations and
 credential lease creation are reached through executors the manifest classifies
 high risk.
 
-`dynamicSecrets.updateProviderInputs` is intentionally unavailable. Infisical
-v0.160.12 exposes only a name-addressed replacement route with no configuration
-ID, version, or conditional precondition. A concurrent delete and recreation
-could therefore apply root credentials and privileged statements to a different
-configuration after any preflight read. The server fails closed instead of
-advertising that racy mutation.
+Infisical addresses a configuration by name only. If someone deletes and
+recreates it during a `providerInputs` change, the change applies to the new
+one.
 
 `dynamicSecretLeases.create` optionally accepts a bounded
 TTL and returns exactly one generated database username and password; the
@@ -1064,10 +1038,9 @@ lease creation executes the configured privileged SQL, it advertises
 
 `server_capabilities` reports configuration/lease reads, provider-neutral
 settings updates, SQL-database creation, configuration deletion, SQL lease
-creation, lease renewal, and lease revocation available. Provider-input
-replacement is unavailable for every provider family; creation and credential
-leases for non-SQL providers are also explicitly unavailable. No generic JSON
-passthrough is exposed.
+creation, lease renewal, and lease revocation available. Creation and
+credential leases for non-SQL providers are explicitly unavailable. No generic
+JSON passthrough is exposed.
 
 Machine-identity authentication is intentionally limited to Universal Auth,
 Token Auth, and Kubernetes Auth. The capability catalog explicitly reports AWS
@@ -1112,10 +1085,9 @@ delivery failures cannot prove that nothing happened. Queue and authentication
 failures do not erase possible earlier operation steps. Successful receipts retain
 their existing `applied` or `approvalRequired` outcomes where those receipts apply.
 
-Malformed executor envelopes, unknown operations, and wrong executor routing stay
-protocol errors. Invalid sensitive values are never repeated in correction text.
-Errors stay inline even when successful results request file delivery; retained
-delivery references in oversized-result errors remain usable until expiration.
+Malformed executor envelopes, unknown operations, and wrong executor routing
+stay protocol errors. Invalid sensitive values are never repeated in correction
+text. Errors stay inline even when successful results request file delivery.
 
 Typed argument errors identify the declared field with a JSON Pointer in
 `fieldPath`, or its nearest declared parent when an input supplies an unknown
@@ -1138,17 +1110,17 @@ method and path for the pinned release.
 defaults both default-environment creation and deletion protection to true.
 `projects.update` applies exactly one typed change per request: name,
 description, slug, deletion protection, automatic capitalization, encrypted
-secret-metadata enforcement, secret sharing, or point-in-time version limit.
-It does not expose the secret-detection ignore-value array or deprecated
-snapshot presentation setting. `projects.delete` requires `confirm: true`,
-uses the upstream soft-delete route, and remains marked destructive because
-Infisical schedules later cleanup. Upstream deletion protection is honored.
+secret-metadata enforcement, secret sharing, or point-in-time version limit. It
+does not expose the secret-detection ignore-value array or deprecated snapshot
+presentation setting. `projects.delete` uses the upstream soft-delete route,
+and remains marked destructive because Infisical schedules later cleanup.
+Upstream deletion protection is honored.
 
-Environment tools use exact validated project and environment IDs. Create has
-a bounded optional one-based position, and update changes exactly one of name,
-slug, or position. Delete requires `confirm: true` and deliberately omits the
-upstream `hardDelete` query parameter, so it can only soft-delete. Restore is a
-separate typed mutation for a previously soft-deleted environment.
+Environment tools use exact validated project and environment IDs. Create has a
+bounded optional one-based position, and update changes exactly one of name,
+slug, or position. Delete deliberately omits the upstream `hardDelete` query
+parameter, so it can only soft-delete. Restore is a separate typed mutation for
+a previously soft-deleted environment.
 
 ## Folder and tag administration
 
@@ -1156,17 +1128,16 @@ Folder tools use the pinned v2 route family. Get addresses one opaque folder
 ID. Create requires an exact project, environment slug, parent path, and name;
 Infisical may create missing parent segments as part of that request. Update
 replaces the complete desired name and a required nullable description without
-a racy read-before-write. Batch update accepts between one and fifty unique
-folder IDs under one project and requires complete environment, path, name, and
-nullable description state for every entry. Delete requires `confirm: true`;
-recursive resource removal is separately controlled by `forceDelete`, which
-defaults to false.
+a racy read-before-write. Batch update accepts unique folder IDs under one
+project and requires complete environment, path, name, and nullable description
+state for every entry. Recursive resource removal is separately controlled by
+`forceDelete`, which defaults to false.
 
 Tag tools use the pinned v1 project route family. Get selects exactly one tag
 by opaque ID or stable slug. Create requires a lowercase slug and defaults the
 opaque upstream color string to empty. Update replaces the complete slug and
 color without first reading mutable state. Delete uses the exact project and
-tag IDs and requires `confirm: true`.
+tag IDs.
 
 ## Machine-identity and organization administration
 
@@ -1187,9 +1158,9 @@ Create defaults to the built-in `no-access` role and enables delete protection.
 Supply a built-in or custom organization role slug in `role` on create or in
 `change` as `{"kind":"role","role":"release-bot"}` on update. Update applies
 exactly one name, role, or delete-protection change, avoiding a racy
-read-before-write. Delete requires `confirm: true`, honors upstream delete
-protection, and is marked destructive because Infisical also revokes the
-identity's authentication tokens.
+read-before-write. Delete honors upstream delete protection, and is marked
+destructive because Infisical also revokes the identity's authentication
+tokens.
 
 The pinned core organization read and administration routes accept user JWTs,
 not Universal Auth identity tokens. `server_capabilities` reports
@@ -1209,27 +1180,23 @@ and limit; reads return concise identity metadata and role assignments,
 including the mode, range, start, and end metadata for existing temporary
 roles.
 
-`projectUserMemberships.invite` accepts one to fifty unique lowercase emails or
-usernames and a complete set of one to ten permanent built-in or existing custom
-role slugs. Updates replace the complete role set with permanent assignments
-without first reading mutable state. They require
-`confirmReplaceAllRoles: true`, explicitly acknowledging that every omitted
-assignment—including a temporary role—is removed, and are classified as
-destructive. Human-user get, update, and delete address the opaque
-membership ID. Machine-identity create, get, update, and delete address the
-identity ID. Both families require an exact project ID; both delete tools
-require `confirm: true`; all writes are sent exactly once. Mutation responses
-use narrow membership receipts when the pinned route does not return profile or
-role state.
+`projectUserMemberships.invite` accepts unique lowercase emails or usernames
+and a complete set of permanent built-in or existing custom role slugs. Updates
+replace the complete role set with permanent assignments without first reading
+mutable state. Every omitted assignment, including a temporary role, is
+removed, so they are classified as destructive. Human-user get, update, and
+delete address the opaque membership ID. Machine-identity create, get, update,
+and delete address the identity ID. Both families require an exact project ID;
+all writes are sent exactly once. Mutation responses use narrow membership
+receipts when the pinned route does not return profile or role state.
 
 Temporary membership roles cannot be created or scheduled through a generic
-string boundary. Confirmed complete role replacement can remove an omitted
-temporary assignment.
-`server_capabilities` reports `projectMemberships.temporaryRoles.update`
-unavailable until relative durations and start timestamps have a bounded,
-validated representation. Permanent custom-role assignment is supported by
-slug, and the role discovery tools provide the stable slugs needed for that
-workflow.
+string boundary. Complete role replacement can remove an omitted temporary
+assignment. `server_capabilities` reports
+`projectMemberships.temporaryRoles.update` unavailable until relative durations
+and start timestamps have a bounded, validated representation. Permanent
+custom-role assignment is supported by slug, and the role discovery tools
+provide the stable slugs needed for that workflow.
 
 ## Role discovery
 
@@ -1249,9 +1216,9 @@ slug and `builtIn` marker.
 Use `infisical_destroy` for create, update and delete in both role families.
 Infisical checks the machine identity’s authority and applicable plan features.
 Project operations require `projectId`. Create requires a name, slug and
-permissions. Names and descriptions each accept up to 255 characters.
-Use the custom `roleId` from list or get for updates and deletion.
-Deletion requires `confirmDelete: true` and Infisical checks for existing assignments.
+permissions. Names and descriptions each accept up to 255 characters. Use the
+custom `roleId` from list or get for updates and deletion. On deletion
+Infisical checks for existing assignments.
 
 A patch can change the name, slug, description or permissions. Updates reject
 the creation field `permissions`. Omit `replacePermissions` to preserve access.
@@ -1275,17 +1242,15 @@ role before submitting another change.
 ## Groups and memberships
 
 Groups belong to the authenticated organization. `groups.list` paginates
-locally. Member and project lists use upstream pagination. A project with
-a null `joinedGroupAt` is unassigned. Use `groups.get` to inspect the current
-organization role. Create and update accept a built-in or custom role slug
-and return the group's identifiers, name and slug. Omitted update fields
-are preserved. Use the exact username for user membership changes and the
-identity ID for machine identities. Removals and group deletion require
-`confirm: true`.
+locally. Member and project lists use upstream pagination. A project with a
+null `joinedGroupAt` is unassigned. Use `groups.get` to inspect the current
+organization role. Create and update accept a built-in or custom role slug and
+return the group's identifiers, name and slug. Omitted update fields are
+preserved. Use the exact username for user membership changes and the identity
+ID for machine identities.
 
 Project group creation and update take complete, permanent role assignments.
-Update requires `confirmReplaceAllRoles: true` and removes omitted roles,
-including temporary ones. Deleting the membership with `confirm: true`
+Update removes omitted roles, including temporary ones. Deleting the membership
 removes the group from that project and leaves the group itself intact.
 
 `organizationGroupMemberships.list` and `organizationGroupMemberships.get`
@@ -1305,31 +1270,27 @@ resource in that collection, then require the exact response to preserve its ID
 or slug. Slug reads also require the stable project slug used by the upstream
 route. Optional scope fields are validated if a future response includes them.
 
-Permission inputs require a bounded subject, one to sixty-four bounded actions,
-at most 256 rules, and at most 64 KiB of serialized conditions per rule.
-Infisical v2 remains authoritative for the subject-specific action and condition
-union, so new pinned permission subjects remain representable without an
-arbitrary HTTP or request-body escape hatch. Outputs expose normalized permission
-rules and scheduling metadata but no credential or secret values. Temporary
-responses require a bounded duration and parseable UTC start/end timestamps with
-an exact start-plus-duration relationship. Create and update additionally reject
-a response whose start, duration, or supplied complete permission set differs
+Permission inputs require a subject and at least one action. Infisical v2
+remains authoritative for the subject-specific action and condition union, so
+new pinned permission subjects remain representable without an arbitrary HTTP
+or request-body escape hatch. Outputs expose normalized permission rules and
+scheduling metadata but no credential or secret values. Temporary responses
+require a bounded duration and parseable UTC start/end timestamps with an exact
+start-plus-duration relationship. Create and update additionally reject a
+response whose start, duration, or supplied complete permission set differs
 from the request.
 
 Creation supports permanent grants and temporary relative grants with a
-positive duration of at most ten years and a validated UTC activation timestamp
-in `YYYY-MM-DDTHH:MM:SSZ` form. Because an inverted rule denies its actions,
-creation requires `confirmDenyPermissions: true` whenever any permission has
-`inverted: true`. Update replaces the slug and complete lifetime;
-permissions are preserved when omitted and completely replaced only when
-`confirmReplacePermissions` is true. Supplying an empty confirmed set removes
+positive duration and a validated UTC activation timestamp in
+`YYYY-MM-DDTHH:MM:SSZ` form. A rule with `inverted: true` denies its actions.
+Update replaces the slug and complete lifetime; permissions are preserved when
+omitted and completely replaced when supplied. Supplying an empty set removes
 all rules. Update and delete first read and validate the immutable project and
 identity scope through the scoped collection before sending their single
-mutation. Delete additionally
-requires `confirmDelete: true`. Capabilities report read, create, update, and
-delete as available; user-specific additional privileges remain outside this
-Machine-Identity boundary because their pinned route is JWT-only. The capability
-catalog reports `userProjectAdditionalPrivileges.read` and
+mutation. Capabilities report read, create, update, and delete as available;
+user-specific additional privileges remain outside this Machine-Identity
+boundary because their pinned route is JWT-only. The capability catalog reports
+`userProjectAdditionalPrivileges.read` and
 `userProjectAdditionalPrivileges.admin` unavailable rather than implying that
 the absent tools can be reached through another surface.
 
@@ -1349,25 +1310,24 @@ name as the change kind and supply all desired ranges. For example,
 `{"kind":"accessTokenTrustedIps","ranges":["192.0.2.0/24","2001:db8::1"]}`
 replaces the access token list and preserves all other settings.
 
-Infisical returns extra metadata for each address. Very large lists can
-exceed the server's 2 MiB upstream response limit on both writes and reads.
-A write may have succeeded even if its response was too large. Check the
-configuration directly in Infisical before retrying.
+Infisical returns extra metadata for each address. Very large lists can exceed
+the upstream response limit (`INFISICAL_API_MAX_RESPONSE_BYTES`, default 2 MiB)
+on both writes and reads. A write may have succeeded even if its response was
+too large. Check the configuration directly in Infisical before retrying.
 
-Removing Universal Auth requires `confirm: true` and
-is destructive because it revokes the method's credentials and derived tokens.
-Clearing lockouts also requires confirmation because it changes an authentication
+Removing Universal Auth is destructive because it revokes the method's
+credentials and derived tokens. Clearing lockouts changes an authentication
 security control.
 
 Client-secret list and get are locally bounded and return metadata only: ID,
 safe prefix, description, lifetime, usage counts, revocation state, and
 timestamps. Create is the sole credential-bearing operation in this family and
 returns the generated client secret exactly once in an explicitly sensitive
-field. The value is held in the same zeroizing, redacted type as other secrets
+field. The value is held in the same zeroizing type as other secrets
 until that narrow serialization boundary. Creation requires the caller to state
-both TTL and use-limit settings explicitly, including when intentionally selecting
-zero for no limit. Revoke requires exact identity and
-credential IDs plus `confirm: true`; it never returns the secret value.
+both TTL and use-limit settings explicitly, including when intentionally
+selecting zero for no limit. Revoke requires exact identity and credential IDs;
+it never returns the secret value.
 
 ## Token Auth administration
 
@@ -1383,10 +1343,9 @@ lifetime counters, revocation state, scope, and timestamps. The pinned list
 route accepts offsets only through 100, so its schema narrows that bound and
 rejects a full terminal page rather than emitting an unusable continuation.
 Create is the sole credential-bearing Token Auth operation and returns the
-generated bearer exactly once from the same zeroizing, redacted secret type.
+generated bearer exactly once from the same zeroizing secret type.
 Later reads never return it. Update replaces one bounded non-secret token name.
-Token revocation and authentication-method removal both require explicit
-confirmation and are sent exactly once.
+Token revocation and authentication-method removal are sent exactly once.
 
 ## Kubernetes Auth administration
 
@@ -1395,7 +1354,7 @@ The Kubernetes Auth family uses the pinned v1 routes under
 upstream response into a value-free model: it returns workload policy, token
 settings, TLS and credential-presence booleans, and current gateway/trusted-IP
 metadata, but never the stored token-reviewer JWT or CA bundle. The reviewer
-JWT is held in the zeroizing redacted secret type until it is discarded.
+JWT is held in the zeroizing secret type until it is discarded.
 
 Attach requires namespace and service-account names or patterns, an exact
 token audience, and explicit token lifetimes and use limit. Supply `*` only
@@ -1409,16 +1368,18 @@ to allow every namespace or service-account name. Choose one review mode.
   own service account. Infisical stores optional API settings for future use.
 
 Update changes lifetimes, the use limit, trusted IPs, workload policy or
-reviewer configuration. A `directReviewer` change configures API review
-and explicitly preserves, replaces or clears the stored token. Omit both
-gateway fields to return to direct routing. A `gatewayReviewer` change
-selects one gateway or pool and preserves stored API credentials. Other
-changes leave routing untouched. Removal requires `confirm: true` and
-revokes derived tokens.
+reviewer configuration. A `directReviewer` change configures API review and
+explicitly preserves, replaces or clears the stored token. Omit both gateway
+fields to return to direct routing. A `gatewayReviewer` change selects one
+gateway or pool and preserves stored API credentials. Other changes leave
+routing untouched. Removal revokes derived tokens.
 
 ## Secret response policy
 
-`secrets.metadata.list` never returns values. The high-risk `secrets.reveal`
+`secrets.metadata.list` returns every field that Infisical sends for a secret,
+including comment, metadata and tags, except the value. Where the reply carries
+a value, `"secretValueFrom": "secrets.reveal"` stands in its place. The
+high-risk `secrets.reveal`
 operation requires a precise project, environment, path, and secret identity
 and returns one current shared-secret value to the authorized MCP caller.
 Imports and reference expansion are always disabled. That reveal tool exists
@@ -1431,7 +1392,7 @@ The other credential-bearing results are the explicitly documented one-time
 outputs of `identityUniversalAuth.clientSecrets.create`,
 `identityTokenAuth.tokens.create`, `dynamicSecretLeases.create`, and
 `sshCertificates.issue`, the managed-key result of `certificates.issue`, the
-managed-key result of `certificates.renew`, plus the confirmed
+managed-key result of `certificates.renew`, `secretImports.values.read`,
 `secretRotations.sql.generatedCredentials.get`, `kms.decrypt`,
 `kms.keys.privateKey.reveal`, `kms.keys.privateKeys.bulkReveal`,
 `certificates.bundle.reveal`, `certificates.privateKey.reveal`,
@@ -1464,12 +1425,9 @@ the operation's whole structured result as an out-of-context envelope and
 returns one fixed wrapper shape — the operation name plus a `resultFile`
 reference — so the response type stays a function of the request rather than of
 the payload; a host reads the staged result selectively instead of receiving it
-in context. `inline` (the default) is unchanged and remains subject to the
-result budget, whose oversized-result error names `resultDelivery` as a retry
-path when the plane is configured and the refusal already classifies the call
-as safely repeatable; an error whose effect was already applied never points
-at a retry. Without the plane, `resultDelivery: "file"` is refused before any
-upstream call. Tool errors are always returned inline.
+in context. `inline` (the default) returns the complete result. Without the
+plane, `resultDelivery: "file"` is refused before any upstream call. Tool
+errors are always returned inline.
 
 The pinned `v0.160.12` secret-version listing route accepts user JWTs but not
 Universal Auth identity tokens. `server_capabilities` therefore reports version
@@ -1477,20 +1435,18 @@ history as unavailable for this deployment instead of routing around the
 Machine Identity boundary. Version mutations remain out of scope until
 Infisical exposes a compatible authenticated contract.
 
-Create and update inputs contain a redacting secret value, but their results
-never echo it—even though Infisical's v4 response does. Results contain only
-safe identity, version, timestamp, or approval-request metadata. Delete
-requires `confirm: true`. All four workflows require exact project,
-environment, normalized path, and secret name coordinates and currently act
-only on shared secrets. Error messages refer to field names and upstream
-request IDs, never field values.
+Create, update, and delete results are Infisical's reply with the secret or
+approval-request record. Infisical's v4 reply repeats the value; the result has
+`"secretValueFrom": "secrets.reveal"` in its place. All four
+workflows require exact project, environment, normalized path, and secret name
+coordinates and currently act only on shared secrets. Error messages refer to
+field names and upstream request IDs, never field values.
 
-Batch create, update, and delete accept between one and fifty unique names under
-one exact project, environment, and normalized path. They reject empty,
-oversized, or duplicate-name batches before authenticating upstream. Batch
-update always selects Infisical's `failOnNotFound` mode so a missing target
-cannot silently become a create. Batch delete requires `confirm: true`. Batch
-receipts discard every submitted and upstream-echoed value.
+Batch create, update, and delete accept unique names under one exact project,
+environment, and normalized path. They reject empty or duplicate-name batches
+before authenticating upstream. Batch update always selects Infisical's
+`failOnNotFound` mode so a missing target cannot silently become a create.
+Batch results treat values the same way.
 
 Secret-import tools manage mappings, never imported values. List is locally
 paginated because the pinned upstream route returns the complete exact-scope
@@ -1499,15 +1455,15 @@ validated opaque import ID. Create requires complete destination and source
 coordinates in the same project and forces replication off. Update replaces the
 complete source coordinate or moves the mapping to a one-based position between
 1 and 100,000; partial source updates are rejected so direct-cycle validation
-does not require a racy read before the write. Delete requires `confirm: true`.
-Every result contains value-free mapping metadata only.
+does not require a racy read before the write. Results are Infisical's reply.
 
-The bulk imported-values route is intentionally omitted; callers must use
-`secrets.reveal` for one exact shared secret. Replication resync and supported
-point-in-time recovery routes accept user JWTs, not Universal Auth identity
-tokens, so capabilities report them unavailable. The older snapshot rollback
-route accepts an identity token but is deprecated and always rejects requests;
-the server does not advertise a nonfunctional rollback tool.
+`secretImports.values.read` returns every secret, with its value, that the
+imports of one scope bring in, grouped by source as Infisical sends them and
+delivered inline or by reference like `secrets.reveal`. Replication resync
+and supported point-in-time recovery routes accept user JWTs, not Universal Auth identity tokens, so capabilities
+report them unavailable. The older snapshot rollback route accepts an identity
+token but is deprecated and always rejects requests; the server does not
+advertise a nonfunctional rollback tool.
 
 Infisical v0.160.12 does not expose an atomic version precondition on the v4
 update, delete, or batch routes. The server therefore does not perform a racy

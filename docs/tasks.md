@@ -13,7 +13,7 @@ explicit positive limits are honored. For a full contract, call
 `operations_describe` with `operation_id`; set `includeOutputSchema: false`
 when only the arguments are needed. Executors also use `operation_id` and
 `arguments`. A disabled startup-profile operation cannot be enabled by choosing
-another executor or supplying a confirmation field.
+another executor.
 
 ## Choose a connection
 
@@ -23,9 +23,10 @@ another executor or supplying a confirmation field.
 | Standalone HTTP | Bearer on every request, then the configured machine identity upstream | Inline, or file references when the instance enables its file plane |
 | Gateway HTTP | Bearer and identity JWT, or a configured Authentik access token, on every request, gateway policy, then the configured machine identity upstream | Inline, or file references when both the instance and intermediary support transfer |
 
-See [standalone setup](standalone.md), [HTTP configuration](http-configuration.md),
-and [operation policy](operation-policy.md). Sessions and network membership do
-not replace credentials. A confirmation records intent; it grants no authority.
+See [standalone setup](standalone.md), [HTTP
+configuration](http-configuration.md), and [operation
+policy](operation-policy.md). Sessions and network membership do not replace
+credentials.
 
 For reveal operations, `delivery: "reference"` keeps credential values outside
 the tool result. With file transfer enabled, reference delivery is the default
@@ -69,13 +70,13 @@ then describe `secrets.reveal`, `secrets.create`, or `secrets.update`. Reveal on
 the selected value. Choose reference delivery before execution when it is
 required by the host's information boundary.
 
-Create and update accept either an inline value or an uploaded `secretValueFile`,
-according to their schema. Upload through the file plane, or with
-[`prepare_upload`](http-configuration.md#client-uploads) where it is listed, before invoking the
-operation, and keep the resulting reference in the authorized host. The server
-consumes uploads once and does not echo mutation values. Read the returned
-receipt: a request awaiting upstream approval is not an applied change. Deletion
-requires its explicit confirmation and the same exact scope.
+Create and update accept either an inline value or an uploaded
+`secretValueFile`, according to their schema. Upload through the file plane, or
+with [`prepare_upload`](http-configuration.md#client-uploads) where it is
+listed, before invoking the operation, and keep the resulting reference in the
+authorized host. The server consumes uploads once and does not echo mutation
+values. Read the returned receipt: a request awaiting upstream approval is not
+an applied change. Deletion requires the same exact scope.
 
 A transport error after a mutation can leave its outcome uncertain. Inspect the
 resource's current state before deciding what to do next; never replay a
@@ -104,9 +105,9 @@ revocation, or deletion. Do not infer lifecycle completeness from catalog counts
 ## Use KMS or manage authentication resources
 
 KMS cryptographic, disclosure, and key-management actions require the full
-startup profile; reviewed KMS metadata reads also appear in the metadata profile.
-Describe the selected action, validate its project and key identifiers, and
-supply the confirmations required by that action. Bulk operations validate their bounded set before the final
+startup profile; reviewed KMS metadata reads also appear in the metadata
+profile. Describe the selected action, validate its project and key
+identifiers. Bulk operations validate their bounded set before the final
 request. A failed preflight can still have produced upstream audit records.
 Reconcile uncertain final outcomes instead of replaying cryptographic or
 mutation-class requests automatically.
@@ -125,8 +126,8 @@ entry explains a compiled omission. Infisical decides whether it will accept
 each operation. The [API coverage matrix](api-coverage.md) records the
 broader pinned API, including deferred and omitted routes.
 
-Audited reads, mutation classes, destructive actions, credential disclosure, and
-confirmation fields are separate policy facts. Executor names alone are not an
-authorization policy. The offline [operation policy export](operation-policy.md)
-provides those facts with the exact schemas for an independently governed host.
-Catalog measurements expressed as JSON bytes are not token or billing estimates.
+Audited reads, mutation classes, destructive actions, and credential disclosure
+are separate policy facts. Executor names alone are not an authorization
+policy. The offline [operation policy export](operation-policy.md) provides
+those facts with the exact schemas for an independently governed host. Catalog
+measurements expressed as JSON bytes are not token or billing estimates.

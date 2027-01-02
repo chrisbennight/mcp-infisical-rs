@@ -4,11 +4,11 @@ Generated from the executable `operation_policy` and `server_capabilities` expor
 Run `python3 scripts/catalog_summary.py --write` to regenerate;
 catalog validation checks this file for drift.
 
-Schema revision: `2026-12-31.4`. Pinned upstream: `0.160.12`.
+Schema revision: `2027-01-01.1`. Pinned upstream: `0.160.12`.
 
-This build serves **252 operations**. The separate capability ledger has
-**179 implemented** and
-**62 unavailable** entries. Ledger entries
+This build serves **258 operations**. The separate capability ledger has
+**182 implemented** and
+**59 unavailable** entries. Ledger entries
 describe capabilities and are not a count of callable operations.
 
 These are build facts. Check the instance's `server_capabilities` and
@@ -21,23 +21,23 @@ permissions and edition entitlement are not probed by these exports. See
 
 | Executor | Operations |
 | --- | ---: |
-| `infisical_read` | 40 |
-| `infisical_readAudited` | 66 |
-| `infisical_write` | 72 |
-| `infisical_destroy` | 74 |
+| `infisical_read` | 41 |
+| `infisical_readAudited` | 68 |
+| `infisical_write` | 73 |
+| `infisical_destroy` | 76 |
 
-Audited reads, mutation classes, destructive effects, credential disclosure,
-and confirmation fields are separate policy facts. A class is not caller
+Audited reads, mutation classes, destructive effects, and credential
+disclosure are separate policy facts. A class is not caller
 authorization and does not prove every action changes durable configuration.
 
 ## Startup profile membership
 
 | Profile | Enabled operations |
 | --- | ---: |
-| `metadata` | 98 |
-| `secrets` | 55 |
-| `pkiSsh` | 101 |
-| `full` | 252 |
+| `metadata` | 100 |
+| `secrets` | 56 |
+| `pkiSsh` | 106 |
+| `full` | 258 |
 
 ## Domain and delivery facts
 
@@ -51,7 +51,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `admin` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `appConnections` | 6 | 0 | 0 | 0 | 3 | 1 |
 | `auditLogs` | 1 | 0 | 0 | 0 | 1 | 0 |
-| `certificateAuthorities` | 15 | 0 | 0 | 0 | 5 | 6 |
+| `certificateAuthorities` | 20 | 0 | 0 | 0 | 6 | 5 |
 | `certificatePolicies` | 5 | 0 | 0 | 0 | 4 | 0 |
 | `certificateProfiles` | 9 | 2 | 2 | 0 | 7 | 0 |
 | `certificateRequests` | 4 | 1 | 1 | 0 | 3 | 0 |
@@ -60,7 +60,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `certificates` | 11 | 4 | 4 | 1 | 7 | 0 |
 | `codeSigners` | 23 | 0 | 0 | 0 | 22 | 2 |
 | `dynamicSecretLeases` | 5 | 1 | 1 | 0 | 4 | 1 |
-| `dynamicSecrets` | 5 | 0 | 0 | 0 | 4 | 2 |
+| `dynamicSecrets` | 5 | 0 | 0 | 0 | 5 | 1 |
 | `environments` | 6 | 0 | 0 | 0 | 5 | 0 |
 | `events` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `externalMigrations` | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -100,7 +100,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `projectTemplates` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `projectUserMemberships` | 5 | 0 | 0 | 0 | 4 | 0 |
 | `projects` | 5 | 0 | 0 | 0 | 4 | 0 |
-| `secretImports` | 5 | 0 | 0 | 0 | 5 | 2 |
+| `secretImports` | 6 | 1 | 1 | 0 | 6 | 1 |
 | `secretMetadata` | 0 | 0 | 0 | 0 | 1 | 0 |
 | `secretRotations` | 10 | 1 | 1 | 0 | 5 | 1 |
 | `secretScanning` | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -132,7 +132,6 @@ establish licensing, caller permission, or deployment readiness.
 | `appConnections.otherProviders.admin` | provider-tagged administration is currently implemented only for the pinned GitHub contract |
 | `certificateAuthorities.deprecatedPkiRoutes` | deprecated /api/v1/pki routes are not exposed; this server uses the current /api/v1/cert-manager contract |
 | `certificateAuthorities.der.read` | the pinned DER-serving route is intentionally public and does not authenticate a Machine Identity |
-| `certificateAuthorities.external.admin` | external provider credentials remain closed while value-free metadata is available through certificateAuthorities.list |
 | `certificateAuthorities.internal.autoRenewal` | CA auto-renewal configuration is not implemented in this build; explicit one-shot renewal is available |
 | `certificateAuthorities.internal.installExternalCertificate` | queued Venafi and Azure AD CS certificate installation is outside the enabled provider set |
 | `certificateAuthorities.internal.signingConfig` | external Venafi and Azure AD CS signing-provider configuration is outside the enabled provider set |
@@ -142,7 +141,6 @@ establish licensing, caller permission, or deployment readiness.
 | `codeSigners.certificate.reissue.external` | external certificate-authority provider families are not implemented in this build |
 | `dynamicSecretLeases.create.providersExceptSqlDatabase` | typed one-time lease credentials are currently implemented only for the sqlDatabase provider variant |
 | `dynamicSecrets.create.providersExceptSqlDatabase` | typed creation is currently implemented only for the sqlDatabase provider variant |
-| `dynamicSecrets.updateProviderInputs` | the pinned API exposes only a name-addressed replacement without an ID or version precondition, so a concurrent delete and recreation cannot be targeted safely |
 | `events.subscriptions` | long-lived event subscriptions are outside the stateless MCP request contract |
 | `externalMigrations.admin` | provider migration workflows are not implemented in this server |
 | `identities.search` | the server exposes bounded identity inventory and exact reads rather than the upstream search and count endpoints |
@@ -169,10 +167,9 @@ establish licensing, caller permission, or deployment readiness.
 | `pkiCollections.admin` | legacy PKI collection administration is not implemented in this server |
 | `pkiDiscovery.admin` | certificate discovery jobs and scans are not implemented in this server |
 | `pkiInstallations.admin` | certificate installation targets are not implemented in this server |
-| `projectMemberships.temporaryRoles.update` | temporary role creation and scheduling are not implemented; confirmed complete replacement may remove omitted temporary assignments |
+| `projectMemberships.temporaryRoles.update` | temporary role creation and scheduling are not implemented; complete replacement may remove omitted temporary assignments |
 | `projectTemplates.admin` | project-template administration is not implemented in this server |
 | `secretImports.replicationResync` | the pinned replication-resync route does not accept Universal Auth identity tokens |
-| `secretImports.values.read` | bulk imported-secret values are intentionally omitted; reveal one exact secret with secrets.reveal |
 | `secretRotations.otherProviders.lifecycle` | provider-tagged lifecycle operations are implemented only for PostgreSQL, MySQL, Microsoft SQL Server, and Oracle Database credential rotations; all other pinned providers, including AWS IAM, remain unavailable |
 | `secretScanning.admin` | secret-scanning configuration, sources, scans, and findings are not implemented in this server |
 | `secretSyncs.github.import` | the pinned GitHub destination declares canImportSecrets false |
@@ -194,13 +191,14 @@ establish licensing, caller permission, or deployment readiness.
 ## Checked identifier handoffs
 
 These declared links are checked against the exported operation names and
-input/output schema fields. They prove field presence and string types, not
+input/output schema fields. They prove field presence and string types where the
+schema declares the field; replies passed on from Infisical do not. They do not prove
 caller authority, complete lifecycle coverage, or permission to change scope.
 
 | Task | Source field | Consumer field | Scope to preserve |
 | --- | --- | --- | --- |
 | Project to environment inventory | `projects.list`: `items.[].id` | `environments.list`: `projectId` | Keep the selected project&#x27;s identifier. |
 | Environment to secret metadata | `environments.list`: `environments.items.[].slug` | `secrets.metadata.list`: `environment` | When environments is present, keep the same project and select an exact folder path. |
-| Secret metadata to exact reveal | `secrets.metadata.list`: `items.[].name` | `secrets.reveal`: `target.name` | Keep the same project, environment, and normalized folder path. |
+| Secret metadata to exact reveal | `secrets.metadata.list`: `items.[].secretKey` | `secrets.reveal`: `target.name` | Keep the same project, environment, and normalized folder path. |
 | KMS inventory to exact key | `kms.keys.list`: `items.[].id` | `kms.keys.get`: `keyId` | Keep the same owning project. |
 | Certificate inventory to exact certificate | `certificates.list`: `items.[].id` | `certificates.get`: `certificateId` | Keep the same Certificate Manager project. |

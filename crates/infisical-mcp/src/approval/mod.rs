@@ -72,7 +72,7 @@ impl HumanApprover {
 }
 
 fn identity(value: &str) -> bool {
-    !value.trim().is_empty() && value.len() <= 512 && !value.chars().any(char::is_control)
+    !value.trim().is_empty() && !value.chars().any(char::is_control)
 }
 
 /// Exact resource scope proven by the typed operation adapter.
@@ -101,7 +101,8 @@ impl ProjectEnvironment {
     }
 }
 
-/// Approval credential. Ordinary formatting never exposes its value.
+/// Approval credential.
+#[derive(Debug)]
 pub struct ApprovalToken(Zeroizing<String>);
 
 impl ApprovalToken {
@@ -136,18 +137,6 @@ impl ApprovalToken {
             .as_ref()
             .try_into()
             .expect("SHA-256 length")
-    }
-}
-
-impl fmt::Debug for ApprovalToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ApprovalToken([redacted])")
-    }
-}
-
-impl fmt::Display for ApprovalToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("[redacted]")
     }
 }
 
@@ -195,7 +184,7 @@ pub enum ApprovalMode {
     ProjectEnvironment,
 }
 
-/// Public metadata; it contains no tokens, credential values, or argument fingerprints.
+/// One approval request; it contains no tokens or argument fingerprints.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalSession {
@@ -209,7 +198,7 @@ pub struct ApprovalSession {
     pub mode: Option<ApprovalMode>,
     /// Exact project/environment restriction available for this operation.
     pub requested_scope: Option<ProjectEnvironment>,
-    /// Bounded identifier and coordinate preview; never a complete argument dump.
+    /// Every submitted argument by its dotted name.
     pub target: std::collections::BTreeMap<String, String>,
     /// Independently authenticated human who decided.
     pub approved_by: Option<String>,
@@ -281,9 +270,9 @@ pub enum ApprovalEventKind {
     Revoked,
 }
 
-/// Failure to accept a required approval event; never carries sink error details.
+/// Failure to accept a required approval event.
 #[derive(Debug)]
-pub struct ApprovalRecordError;
+pub struct ApprovalRecordError(pub &'static str);
 
 /// The host accepts an event before permission takes effect.
 ///
@@ -297,7 +286,7 @@ pub trait ApprovalRecorder: Send + Sync {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ApprovalError {
-    InvalidConfiguration,
+    InvalidConfiguration(&'static str),
     InvalidIdentity,
     UnknownSession,
     Capacity,
@@ -311,13 +300,15 @@ pub enum ApprovalError {
     RequestMismatch,
     AlreadyDecided,
     InvalidDuration,
-    RecordingFailed,
+    RecordingFailed(&'static str),
 }
 
 impl fmt::Display for ApprovalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::InvalidConfiguration => "approval limits must be positive and consistent",
+            Self::InvalidConfiguration(cause) => {
+                return write!(f, "the approval settings are invalid: {cause}");
+            }
             Self::InvalidIdentity => "a bounded authenticated identity is required",
             Self::UnknownSession => "approval session is unavailable for this caller",
             Self::Capacity => "approval capacity is full; close an unused session or try later",
@@ -331,8 +322,11 @@ impl fmt::Display for ApprovalError {
             Self::RequestMismatch => "this approval belongs to different operation arguments",
             Self::AlreadyDecided => "this request is no longer awaiting a human decision",
             Self::InvalidDuration => "choose a positive duration within the configured maximum",
-            Self::RecordingFailed => {
-                "required approval recording failed; inspect current session state"
+            Self::RecordingFailed(cause) => {
+                return write!(
+                    f,
+                    "the approval was not recorded: {cause}; inspect current session state"
+                );
             }
         })
     }
@@ -450,7 +444,9 @@ impl ApprovalStore {
                 .into_iter()
                 .any(|d| d.is_zero() || now.checked_add(d).is_none())
         {
-            return Err(ApprovalError::InvalidConfiguration);
+            return Err(ApprovalError::InvalidConfiguration(
+                "session counts and lifetimes must be above zero, and the pending limit at most the session limit",
+            ));
         }
         let mut key = Zeroizing::new([0; 32]);
         aws_lc_rs::rand::fill(key.as_mut()).expect("platform CSPRNG");
@@ -758,7 +754,7 @@ impl ApprovalStore {
     fn record(&self, event: &ApprovalEvent) -> Result<(), ApprovalError> {
         self.recorder
             .record(event)
-            .map_err(|_| ApprovalError::RecordingFailed)
+            .map_err(|error| ApprovalError::RecordingFailed(error.0))
     }
 }
 

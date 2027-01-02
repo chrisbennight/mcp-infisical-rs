@@ -8,24 +8,19 @@ use crate::{
     EnvironmentSlug, InfisicalClient, ObservableReadOperation, Page, PageRequest, ProjectId,
     ResourceError, SecretName, SecretPath,
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_bounded_text, is_uuid, utc_timestamp_millis},
+    resources::{is_text, is_uuid, utc_timestamp_millis},
 };
-
-const MAX_AUDIT_EVENT_TYPES: usize = 32;
-const MAX_AUDIT_EVENT_TYPE_BYTES: usize = 128;
-const MAX_AUDIT_TEXT_BYTES: usize = 1_024;
-const MAX_AUDIT_TIME_RANGE_MILLIS: i64 = 90 * 24 * 60 * 60 * 1_000;
 
 /// Validation failures for bounded audit-log filters.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum AuditLogInputError {
     /// An event type was outside the canonical subset accepted by Infisical.
     #[error(
-        "audit event types must contain 1 to 128 lowercase letters or numbers separated by single hyphens"
+        "audit event types must contain lowercase letters or numbers separated by single hyphens"
     )]
     InvalidEventType,
     /// The event-type filter was empty, duplicated, or too large.
-    #[error("audit event filters must contain 1 to 32 unique event types")]
+    #[error("audit event filters must contain unique event types")]
     InvalidEventTypeFilter,
     /// A time coordinate was not a canonical UTC timestamp.
     #[error("audit timestamps must use canonical YYYY-MM-DDTHH:MM:SS[.sss]Z UTC form")]
@@ -63,7 +58,6 @@ impl AuditLogEventType {
 
 fn is_event_type(value: &str) -> bool {
     !value.is_empty()
-        && value.len() <= MAX_AUDIT_EVENT_TYPE_BYTES
         && value.split('-').all(|segment| {
             !segment.is_empty()
                 && segment
@@ -235,10 +229,7 @@ impl AuditLogListRequest {
             .iter()
             .map(AuditLogEventType::as_str)
             .collect::<HashSet<_>>();
-        if event_types.is_empty()
-            || event_types.len() > MAX_AUDIT_EVENT_TYPES
-            || unique.len() != event_types.len()
-        {
+        if event_types.is_empty() || unique.len() != event_types.len() {
             return Err(AuditLogInputError::InvalidEventTypeFilter);
         }
         self.event_types = event_types;
@@ -262,7 +253,7 @@ impl AuditLogListRequest {
             return Err(AuditLogInputError::InvalidTimestamp);
         };
         let duration = end_millis.checked_sub(start_millis);
-        if !duration.is_some_and(|duration| (0..=MAX_AUDIT_TIME_RANGE_MILLIS).contains(&duration)) {
+        if duration.is_none_or(|duration| duration < 0) {
             return Err(AuditLogInputError::InvalidTimeRange);
         }
         self.time_range = Some((start, end));
@@ -499,7 +490,7 @@ impl RawAuditLog {
             || self
                 .user_agent
                 .as_deref()
-                .is_some_and(|value| !is_bounded_text(value, MAX_AUDIT_TEXT_BYTES))
+                .is_some_and(|value| !is_text(value))
             || self.org_id.as_deref().is_some_and(|value| !is_uuid(value))
             || self
                 .project_id
@@ -508,7 +499,7 @@ impl RawAuditLog {
             || self
                 .project_name
                 .as_deref()
-                .is_some_and(|value| !is_bounded_text(value, MAX_AUDIT_TEXT_BYTES))
+                .is_some_and(|value| !is_text(value))
         {
             return Err(ResourceError::InvalidAuditLogResponse);
         }
@@ -647,32 +638,15 @@ mod tests {
                 .unwrap_err(),
             AuditLogInputError::InvalidEventTypeFilter
         );
-        let maximum_events = (0..32)
-            .map(|index| AuditLogEventType::new(format!("event-{index}")).unwrap())
-            .collect::<Vec<_>>();
-        assert!(
-            AuditLogListRequest::new(PageRequest::new(0, 20).unwrap())
-                .with_event_types(maximum_events)
-                .is_ok()
-        );
-        let too_many_events = (0..33)
-            .map(|index| AuditLogEventType::new(format!("event-{index}")).unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            AuditLogListRequest::new(PageRequest::new(0, 20).unwrap())
-                .with_event_types(too_many_events)
-                .unwrap_err(),
-            AuditLogInputError::InvalidEventTypeFilter
-        );
         assert_eq!(
             AuditLogTimestamp::new("2026-02-30T00:00:00Z").unwrap_err(),
             AuditLogInputError::InvalidTimestamp
         );
         let start = AuditLogTimestamp::new("2026-01-01T00:00:00.000Z").unwrap();
-        let too_late = AuditLogTimestamp::new("2026-04-02T00:00:00.000Z").unwrap();
+        let earlier = AuditLogTimestamp::new("2025-12-31T00:00:00.000Z").unwrap();
         assert_eq!(
             AuditLogListRequest::new(PageRequest::new(0, 20).unwrap())
-                .with_time_range(start, too_late)
+                .with_time_range(start, earlier)
                 .unwrap_err(),
             AuditLogInputError::InvalidTimeRange
         );
@@ -954,11 +928,6 @@ mod tests {
 
     #[test]
     fn audit_log_text_and_uuid_helpers_enforce_every_boundary() {
-        assert!(super::is_bounded_text("x", 1));
-        assert!(!super::is_bounded_text("", 1));
-        assert!(!super::is_bounded_text("xx", 1));
-        assert!(!super::is_bounded_text("\n", 1));
-
         let valid = "e94e92dc-494f-4c06-bbd3-bf75c5011d62";
         assert!(super::is_uuid(valid));
         assert!(!super::is_uuid(&valid[..35]));

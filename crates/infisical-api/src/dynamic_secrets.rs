@@ -5,17 +5,16 @@ use thiserror::Error;
 
 use crate::{
     EnvironmentSlug, InfisicalClient, MutationOperation, ObservableReadOperation, Page,
-    PageRequest, ProjectSlug, ResourceError, SecretPath,
+    PageRequest, ProjectSlug, ResourceError, SecretPath, SensitiveObject,
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_bounded_text, is_uuid, paginate, utc_timestamp_millis},
+    resources::{is_bounded_text, is_text, is_uuid, paginate, utc_timestamp_millis},
 };
 
+// Infisical's own limits (`dynamic-secret-router.ts`).
 const MAX_DYNAMIC_SECRET_NAME_BYTES: usize = 64;
-const MAX_DYNAMIC_TTL_SECONDS: u32 = 315_360_000;
-const MAX_DYNAMIC_TTL_TEXT_BYTES: usize = 64;
+const MAX_DYNAMIC_TTL_SECONDS: u32 = 315_576_000;
 const MIN_DYNAMIC_TTL_MILLIS: f64 = 60_000.0;
 const MAX_DYNAMIC_TTL_MILLIS: f64 = 315_576_000_000.0;
-const MAX_EXTERNAL_ENTITY_BYTES: usize = 1_024;
 const MAX_USERNAME_TEMPLATE_BYTES: usize = 255;
 
 /// Validation failures for dynamic-secret coordinates and lease lifetimes.
@@ -30,7 +29,7 @@ pub enum DynamicSecretInputError {
     #[error("dynamic-secret lease IDs must be UUIDs")]
     InvalidLeaseId,
     /// A lease lifetime fell outside Infisical's supported range.
-    #[error("dynamic-secret lease TTL must be between 60 and 315360000 seconds")]
+    #[error("dynamic-secret lease TTL must be between 60 and 315576000 seconds (10 years)")]
     InvalidTtl,
     /// A maximum lifetime was shorter than the default lifetime.
     #[error("dynamic-secret maximum TTL must be greater than or equal to the default TTL")]
@@ -100,7 +99,7 @@ impl DynamicSecretLeaseId {
 /// Explicit lease lifetime represented in whole seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(transparent)]
-pub struct DynamicSecretTtlSeconds(#[schemars(range(min = 60, max = 315_360_000))] u32);
+pub struct DynamicSecretTtlSeconds(#[schemars(range(min = 60, max = 315_576_000))] u32);
 
 impl DynamicSecretTtlSeconds {
     /// Validate a lease lifetime inside the pinned route's safe range.
@@ -151,9 +150,17 @@ enum DynamicSecretChangeKind {
         /// Maximum caller-selectable lifetime, or no explicit maximum.
         max_ttl: Option<DynamicSecretTtlSeconds>,
     },
+    /// Change provider inputs; Infisical keeps the stored value of every omitted field.
+    ProviderInputs(SensitiveObject),
 }
 
 impl DynamicSecretChange {
+    /// Construct a provider-input change. Infisical validates the fields.
+    #[must_use]
+    pub fn provider_inputs(inputs: SensitiveObject) -> Self {
+        Self(DynamicSecretChangeKind::ProviderInputs(inputs))
+    }
+
     /// Construct a canonical rename.
     #[must_use]
     pub fn rename(new_name: DynamicSecretName) -> Self {
@@ -448,6 +455,9 @@ enum DynamicSecretChangeWire {
         #[serde(rename = "maxTTL")]
         max_ttl: Option<String>,
     },
+    ProviderInputs {
+        inputs: SensitiveObject,
+    },
 }
 
 impl DynamicSecretChangeWire {
@@ -471,13 +481,14 @@ impl DynamicSecretChangeWire {
                 default_ttl: default_ttl.wire(),
                 max_ttl: max_ttl.map(DynamicSecretTtlSeconds::wire),
             }),
+            DynamicSecretChangeKind::ProviderInputs(inputs) => Ok(Self::ProviderInputs { inputs }),
         }
     }
 
     fn expected_name<'a>(&'a self, current_name: &'a DynamicSecretName) -> &'a str {
         match self {
             Self::Rename { new_name } => new_name,
-            Self::Lifetime { .. } => current_name.as_str(),
+            Self::Lifetime { .. } | Self::ProviderInputs { .. } => current_name.as_str(),
         }
     }
 
@@ -488,6 +499,7 @@ impl DynamicSecretChangeWire {
                 default_ttl,
                 max_ttl,
             } => resource.default_ttl == *default_ttl && resource.max_ttl == *max_ttl,
+            Self::ProviderInputs { .. } => true,
         }
     }
 }
@@ -590,9 +602,6 @@ fn dynamic_secret_ttls_are_valid(default_ttl: &str, max_ttl: Option<&str>) -> bo
 }
 
 fn parse_dynamic_ttl_millis(value: &str) -> Option<f64> {
-    if value.len() > MAX_DYNAMIC_TTL_TEXT_BYTES {
-        return None;
-    }
     let number_end = value
         .find(|character: char| !character.is_ascii_digit() && character != '.')
         .unwrap_or(value.len());
@@ -661,7 +670,7 @@ impl RawDynamicSecretLease {
             || !is_uuid(&self.id)
             || expected_id.is_some_and(|expected| self.id != expected.as_str())
             || !is_uuid(&self.dynamic_secret_id)
-            || !is_bounded_text(&self.external_entity_id, MAX_EXTERNAL_ENTITY_BYTES)
+            || !is_text(&self.external_entity_id)
             || updated < created
             || expires < created
         {
@@ -918,25 +927,21 @@ impl InfisicalClient {
         Ok(resource)
     }
 
-    /// Delete one scoped dynamic-secret configuration after explicit confirmation.
+    /// Delete one scoped dynamic-secret configuration.
     ///
     /// Ordinary deletion revokes existing leases before removal. Forced deletion
     /// removes Infisical tracking without requiring provider cleanup.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, typed client, or response-contract error. The
+    /// Returns a typed client, or response-contract error. The
     /// mutation is sent once and is never automatically replayed.
     pub async fn delete_dynamic_secret(
         &self,
         scope: &DynamicSecretScope,
         name: &DynamicSecretName,
         force: bool,
-        confirm: bool,
     ) -> Result<DynamicSecret, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::DynamicSecretDeletionNotConfirmed);
-        }
         let response = self
             .execute_mutation::<DeleteDynamicSecret>(&DeleteDynamicSecretWire {
                 name: name.clone(),
@@ -1024,22 +1029,18 @@ impl InfisicalClient {
         response.lease.into_validated(Some(lease_id))
     }
 
-    /// Revoke one exact lease after explicit confirmation.
+    /// Revoke one exact lease.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, typed client, or response-contract error. The
+    /// Returns a typed client, or response-contract error. The
     /// mutation is sent once.
     pub async fn revoke_dynamic_secret_lease(
         &self,
         scope: &DynamicSecretScope,
         lease_id: &DynamicSecretLeaseId,
         force: bool,
-        confirm: bool,
     ) -> Result<DynamicSecretLease, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::DynamicSecretLeaseRevocationNotConfirmed);
-        }
         let response = self
             .execute_mutation::<RevokeDynamicSecretLease>(&RevokeDynamicSecretLeaseWire {
                 lease_id: lease_id.clone(),
@@ -1132,15 +1133,15 @@ mod tests {
             DynamicSecretInputError::InvalidTtl
         );
         assert!(DynamicSecretTtlSeconds::new(60).is_ok());
-        assert!(DynamicSecretTtlSeconds::new(315_360_000).is_ok());
+        assert!(DynamicSecretTtlSeconds::new(315_576_000).is_ok());
         assert_eq!(
-            DynamicSecretTtlSeconds::new(315_360_001).unwrap_err(),
+            DynamicSecretTtlSeconds::new(315_576_001).unwrap_err(),
             DynamicSecretInputError::InvalidTtl
         );
         assert_eq!(DynamicSecretTtlSeconds::new(60).unwrap().get(), 60);
         assert_eq!(
-            DynamicSecretTtlSeconds::new(315_360_000).unwrap().get(),
-            315_360_000
+            DynamicSecretTtlSeconds::new(315_576_000).unwrap().get(),
+            315_576_000
         );
         assert_eq!(
             DynamicSecretChange::lifetime(
@@ -1292,7 +1293,7 @@ mod tests {
             .await
             .unwrap();
         let deleted = client
-            .delete_dynamic_secret(&scope(), &renamed_name, true, true)
+            .delete_dynamic_secret(&scope(), &renamed_name, true)
             .await
             .unwrap();
 
@@ -1314,13 +1315,6 @@ mod tests {
                 .await
                 .unwrap_err(),
             ResourceError::DynamicSecretRenameWouldBeNoop
-        );
-        assert_eq!(
-            client
-                .delete_dynamic_secret(&scope(), &name, false, false)
-                .await
-                .unwrap_err(),
-            ResourceError::DynamicSecretDeletionNotConfirmed
         );
         assert!(server.received_requests().await.unwrap().is_empty());
     }
@@ -1437,7 +1431,7 @@ mod tests {
             .await
             .unwrap();
         let revoked = client
-            .revoke_dynamic_secret_lease(&scope(), &lease_id, false, true)
+            .revoke_dynamic_secret_lease(&scope(), &lease_id, false)
             .await
             .unwrap();
 
@@ -1449,25 +1443,6 @@ mod tests {
                 .unwrap()
                 .contains("must-not-escape")
         );
-    }
-
-    #[tokio::test]
-    async fn unconfirmed_revocation_fails_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
-            client
-                .revoke_dynamic_secret_lease(
-                    &scope(),
-                    &DynamicSecretLeaseId::new(LEASE_ID).unwrap(),
-                    false,
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::DynamicSecretLeaseRevocationNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     #[test]
@@ -1566,14 +1541,6 @@ mod tests {
                 "{malformed:?} must be rejected"
             );
         }
-        let at_text_limit = format!("{}1h", "0".repeat(62));
-        let over_text_limit = format!("{}1h", "0".repeat(63));
-        assert_eq!(at_text_limit.len(), super::MAX_DYNAMIC_TTL_TEXT_BYTES);
-        assert_eq!(
-            super::parse_dynamic_ttl_millis(&at_text_limit),
-            Some(3_600_000.0)
-        );
-        assert_eq!(super::parse_dynamic_ttl_millis(&over_text_limit), None);
         assert!(super::dynamic_secret_ttls_are_valid("1h", None));
         assert!(super::dynamic_secret_ttls_are_valid("1h", Some("1h")));
         assert!(super::dynamic_secret_ttls_are_valid("1h", Some("2h")));

@@ -1,5 +1,3 @@
-use std::fmt;
-
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -14,8 +12,6 @@ use crate::{
 
 /// Maximum token or credential lifetime accepted by the pinned Infisical API.
 pub const MAX_AUTH_LIFETIME_SECONDS: u32 = 315_360_000;
-/// Maximum bounded description size accepted through the MCP boundary.
-pub const MAX_CLIENT_SECRET_DESCRIPTION_BYTES: usize = 1_024;
 
 /// Validation failures for Universal Auth configuration.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -36,9 +32,7 @@ pub enum UniversalAuthInputError {
     #[error("lockout counter reset must be between 5 and 3600 seconds")]
     InvalidLockoutCounterReset,
     /// A client-secret description was padded, unbounded, or control-bearing.
-    #[error(
-        "client-secret description must contain at most 1024 bytes without surrounding whitespace or control characters"
-    )]
+    #[error("client-secret description must have no surrounding whitespace or control characters")]
     InvalidClientSecretDescription,
 }
 
@@ -346,10 +340,7 @@ impl UniversalAuthClientSecretCreation {
         ttl: u32,
     ) -> Result<Self, UniversalAuthInputError> {
         let description = description.into();
-        if description.len() > MAX_CLIENT_SECRET_DESCRIPTION_BYTES
-            || description.trim() != description
-            || description.chars().any(char::is_control)
-        {
+        if description.trim() != description || description.chars().any(char::is_control) {
             return Err(UniversalAuthInputError::InvalidClientSecretDescription);
         }
         if ttl > MAX_AUTH_LIFETIME_SECONDS {
@@ -364,21 +355,12 @@ impl UniversalAuthClientSecretCreation {
 }
 
 /// Newly generated credential plus its non-secret metadata.
+#[derive(Debug)]
 pub struct CreatedUniversalAuthClientSecret {
     /// Credential returned once by Infisical.
     pub client_secret: SecretValue,
     /// Non-secret credential metadata.
     pub metadata: UniversalAuthClientSecret,
-}
-
-impl fmt::Debug for CreatedUniversalAuthClientSecret {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("CreatedUniversalAuthClientSecret")
-            .field("client_secret", &self.client_secret)
-            .field("metadata", &self.metadata)
-            .finish()
-    }
 }
 
 /// Result of clearing authentication lockouts for one identity.
@@ -804,19 +786,15 @@ impl InfisicalClient {
         Ok(response.identity_universal_auth)
     }
 
-    /// Remove Universal Auth and revoke its credentials after confirmation.
+    /// Remove Universal Auth and revoke its credentials.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn remove_universal_auth(
         &self,
         identity_id: &IdentityId,
-        confirm: bool,
     ) -> Result<UniversalAuthConfig, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::UniversalAuthRemovalNotConfirmed);
-        }
         let response = self
             .execute_mutation::<RemoveUniversalAuth>(&IdentityPathQuery {
                 identity_id: identity_id.clone(),
@@ -886,20 +864,16 @@ impl InfisicalClient {
         })
     }
 
-    /// Revoke one exact client secret after explicit confirmation.
+    /// Revoke one exact client secret.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn revoke_universal_auth_client_secret(
         &self,
         identity_id: &IdentityId,
         client_secret_id: &UniversalAuthClientSecretId,
-        confirm: bool,
     ) -> Result<UniversalAuthClientSecret, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::UniversalAuthClientSecretRevocationNotConfirmed);
-        }
         let response = self
             .execute_mutation::<RevokeClientSecret>(&ClientSecretQuery {
                 identity_id: identity_id.clone(),
@@ -909,19 +883,15 @@ impl InfisicalClient {
         Ok(response.client_secret_data)
     }
 
-    /// Clear Universal Auth lockouts after explicit confirmation.
+    /// Clear Universal Auth lockouts.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn clear_universal_auth_lockouts(
         &self,
         identity_id: &IdentityId,
-        confirm: bool,
     ) -> Result<UniversalAuthLockoutClear, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::UniversalAuthLockoutClearNotConfirmed);
-        }
         Ok(self
             .execute_mutation::<ClearLockouts>(&IdentityPathQuery {
                 identity_id: identity_id.clone(),
@@ -939,7 +909,7 @@ mod tests {
     };
 
     use crate::{
-        IdentityId, InfisicalClient, PageRequest, ResourceError, UniversalAuthChange,
+        IdentityId, InfisicalClient, PageRequest, UniversalAuthChange,
         UniversalAuthClientSecretCreation, UniversalAuthClientSecretId, UniversalAuthInputError,
         UniversalAuthLockoutPolicy, UniversalAuthSettings,
         test_support::{mount_login, settings},
@@ -1109,38 +1079,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn destructive_configuration_actions_require_confirmation_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let identity_id = IdentityId::new("identity-1").unwrap();
-        let client_secret_id = UniversalAuthClientSecretId::new("client-secret-1").unwrap();
-
-        assert_eq!(
-            client
-                .remove_universal_auth(&identity_id, false)
-                .await
-                .unwrap_err(),
-            ResourceError::UniversalAuthRemovalNotConfirmed
-        );
-        assert_eq!(
-            client
-                .revoke_universal_auth_client_secret(&identity_id, &client_secret_id, false,)
-                .await
-                .unwrap_err(),
-            ResourceError::UniversalAuthClientSecretRevocationNotConfirmed
-        );
-        assert_eq!(
-            client
-                .clear_universal_auth_lockouts(&identity_id, false)
-                .await
-                .unwrap_err(),
-            ResourceError::UniversalAuthLockoutClearNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn credential_lifecycle_bounds_metadata_and_redacts_generated_secret() {
+    async fn credential_lifecycle_bounds_metadata_and_returns_generated_secret() {
         let server = MockServer::start().await;
         mount_login(&server, "credential-admin-token").await;
         let collection = "/api/v1/auth/universal-auth/identities/identity-1/client-secrets";
@@ -1219,14 +1158,10 @@ mod tests {
             created.client_secret.expose_secret(),
             "generated-secret-canary"
         );
-        let debug = format!("{created:?}");
-        assert!(!debug.contains("generated-secret-canary"));
-        assert!(debug.contains("SecretValue([REDACTED])"));
-        assert!(debug.contains("client-secret-3"));
         assert_eq!(created.metadata.id, "client-secret-3");
         assert!(
             client
-                .revoke_universal_auth_client_secret(&identity_id, &client_secret_id, true)
+                .revoke_universal_auth_client_secret(&identity_id, &client_secret_id)
                 .await
                 .unwrap()
                 .is_client_secret_revoked
@@ -1234,7 +1169,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn confirmed_configuration_removal_and_lockout_clear_are_sent_once() {
+    async fn configuration_removal_and_lockout_clear_are_sent_once() {
         let server = MockServer::start().await;
         mount_login(&server, "recovery-admin-token").await;
         let route = "/api/v1/auth/universal-auth/identities/identity-1";
@@ -1259,13 +1194,10 @@ mod tests {
 
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let identity_id = IdentityId::new("identity-1").unwrap();
-        client
-            .remove_universal_auth(&identity_id, true)
-            .await
-            .unwrap();
+        client.remove_universal_auth(&identity_id).await.unwrap();
         assert_eq!(
             client
-                .clear_universal_auth_lockouts(&identity_id, true)
+                .clear_universal_auth_lockouts(&identity_id)
                 .await
                 .unwrap()
                 .deleted,

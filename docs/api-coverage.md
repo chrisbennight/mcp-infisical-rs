@@ -14,7 +14,7 @@ The compact table summarizes the checked-in endpoint matrix. The [CSV matrix](..
 | `audit-logs` | 1 | 0 | 0 | 0 | 0 | 1 |
 | `aws-auth` | 0 | 0 | 5 | 0 | 0 | 5 |
 | `azure-auth` | 0 | 0 | 5 | 0 | 0 | 5 |
-| `certificate-authorities` | 12 | 0 | 27 | 0 | 0 | 39 |
+| `certificate-authorities` | 32 | 0 | 7 | 0 | 0 | 39 |
 | `certificate-policies` | 5 | 0 | 0 | 0 | 0 | 5 |
 | `certificate-profiles` | 8 | 0 | 0 | 0 | 0 | 8 |
 | `certificate-syncs` | 0 | 2 | 0 | 0 | 0 | 2 |
@@ -67,7 +67,7 @@ The compact table summarizes the checked-in endpoint matrix. The [CSV matrix](..
 | `token-auth` | 9 | 0 | 0 | 0 | 0 | 9 |
 | `universal-auth` | 8 | 0 | 2 | 1 | 0 | 11 |
 | `users` | 0 | 0 | 2 | 0 | 0 | 2 |
-| **Total** | **257** | **81** | **633** | **417** | **71** | **1459** |
+| **Total** | **277** | **81** | **613** | **417** | **71** | **1459** |
 
 ## Declared workflow identifier dependencies
 

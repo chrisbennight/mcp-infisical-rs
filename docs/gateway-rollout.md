@@ -134,8 +134,8 @@ mcp-gateway -- infisical_mcp_private --> infisical-mcp
 
 The gateway never joins `infisical_api_private`. The MCP server never joins the
 Infisical backend network containing Postgres and Redis. The stack exposes port
-8000 only to Docker networks and has no host mapping or Traefik labels.
-The sidecar reads the gateway JWKS over `infisical_mcp_private` with
+8000 only to Docker networks and has no host mapping or Traefik labels. The
+sidecar reads the gateway JWKS over `infisical_mcp_private` with
 `INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP=true`; the validating resolver
 requires every `mcp-gateway` DNS answer to remain RFC 1918 or IPv6 unique-local
 and rejects the IPv6 instance-metadata endpoint before the connector can send

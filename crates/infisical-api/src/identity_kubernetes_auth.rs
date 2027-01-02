@@ -15,18 +15,6 @@ use crate::{
 
 /// Maximum access-token lifetime accepted by the pinned Kubernetes Auth route.
 pub const MAX_KUBERNETES_AUTH_LIFETIME_SECONDS: u32 = 315_360_000;
-/// Maximum Kubernetes API URL accepted at the MCP boundary.
-pub const MAX_KUBERNETES_AUTH_HOST_BYTES: usize = 2_048;
-/// Maximum PEM CA bundle accepted at the MCP boundary.
-pub const MAX_KUBERNETES_AUTH_CA_CERT_BYTES: usize = 131_072;
-/// Maximum token-reviewer JWT accepted at the MCP boundary.
-pub const MAX_KUBERNETES_AUTH_REVIEWER_JWT_BYTES: usize = 16_384;
-/// Maximum number of namespace or service-account patterns in one policy.
-pub const MAX_KUBERNETES_AUTH_POLICY_PATTERNS: usize = 100;
-/// Maximum size of one namespace, service-account, or glob pattern.
-pub const MAX_KUBERNETES_AUTH_POLICY_PATTERN_BYTES: usize = 253;
-/// Maximum Kubernetes token audience accepted at the MCP boundary.
-pub const MAX_KUBERNETES_AUTH_AUDIENCE_BYTES: usize = 2_048;
 
 /// Validation failures for Kubernetes Auth configuration.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +32,7 @@ pub enum KubernetesAuthInputError {
     TokenLifetimeOrder,
     /// The Kubernetes API endpoint was not a bounded HTTPS URL supported by Infisical.
     #[error(
-        "Kubernetes host must be a 1 to 2048 byte HTTPS URL containing only letters, numbers, colons, periods, hyphens, and forward slashes"
+        "Kubernetes host must be an HTTPS URL containing only letters, numbers, colons, periods, hyphens, and forward slashes"
     )]
     InvalidKubernetesHost,
     /// The CA bundle was malformed, inconsistent with TLS verification, or too large.
@@ -53,15 +41,13 @@ pub enum KubernetesAuthInputError {
     )]
     InvalidCaCertificate,
     /// The token-reviewer credential was empty, padded, control-bearing, or too large.
-    #[error("token-reviewer JWT must contain 1 to 16384 non-control bytes without padding")]
+    #[error("token-reviewer JWT must be non-empty without padding or control characters")]
     InvalidTokenReviewerJwt,
     /// A namespace or service-account policy was empty, duplicate, unbounded, or ambiguous.
-    #[error(
-        "namespace and service-account policies require 1 to 100 unique, comma-free patterns of at most 253 bytes"
-    )]
+    #[error("namespace and service-account policies require unique, comma-free patterns")]
     InvalidWorkloadPolicy,
     /// The audience did not establish one bounded exact value.
-    #[error("allowed audience must contain 1 to 2048 bytes without padding or control characters")]
+    #[error("allowed audience must be non-empty without padding or control characters")]
     InvalidAudience,
 }
 
@@ -269,7 +255,7 @@ impl KubernetesAuthSettings {
 pub enum KubernetesTokenReviewerJwtChange {
     /// Preserve the existing credential without reading it first.
     Preserve,
-    /// Replace the existing credential with one exact redacting value.
+    /// Replace the existing credential with one exact value.
     Replace(SecretValue),
     /// Clear the stored credential.
     Clear,
@@ -412,7 +398,6 @@ fn validate_lifetime(
 
 fn validate_host(value: String) -> Result<String, KubernetesAuthInputError> {
     if value.is_empty()
-        || value.len() > MAX_KUBERNETES_AUTH_HOST_BYTES
         || value.trim() != value
         || value
             .strip_prefix("https://")
@@ -431,12 +416,6 @@ fn validate_ca_certificate(
     value: Option<String>,
     verify_tls_certificate: bool,
 ) -> Result<Option<String>, KubernetesAuthInputError> {
-    if value
-        .as_ref()
-        .is_some_and(|certificate| certificate.len() > MAX_KUBERNETES_AUTH_CA_CERT_BYTES)
-    {
-        return Err(KubernetesAuthInputError::InvalidCaCertificate);
-    }
     let value = value.map(|certificate| certificate.trim().to_owned());
     match (value, verify_tls_certificate) {
         (None, false) => Ok(None),
@@ -454,10 +433,7 @@ fn validate_ca_certificate(
 fn validate_reviewer_jwt(value: Option<&SecretValue>) -> Result<(), KubernetesAuthInputError> {
     if value.is_some_and(|value| {
         let value = value.expose_secret();
-        value.is_empty()
-            || value.len() > MAX_KUBERNETES_AUTH_REVIEWER_JWT_BYTES
-            || value.trim() != value
-            || value.chars().any(char::is_control)
+        value.is_empty() || value.trim() != value || value.chars().any(char::is_control)
     }) {
         return Err(KubernetesAuthInputError::InvalidTokenReviewerJwt);
     }
@@ -465,13 +441,12 @@ fn validate_reviewer_jwt(value: Option<&SecretValue>) -> Result<(), KubernetesAu
 }
 
 fn validate_patterns(values: &[String]) -> Result<String, KubernetesAuthInputError> {
-    if values.is_empty() || values.len() > MAX_KUBERNETES_AUTH_POLICY_PATTERNS {
+    if values.is_empty() {
         return Err(KubernetesAuthInputError::InvalidWorkloadPolicy);
     }
     let mut unique = HashSet::with_capacity(values.len());
     for value in values {
         if value.is_empty()
-            || value.len() > MAX_KUBERNETES_AUTH_POLICY_PATTERN_BYTES
             || value.trim() != value
             || !value.bytes().all(|byte| {
                 byte.is_ascii_lowercase()
@@ -487,11 +462,7 @@ fn validate_patterns(values: &[String]) -> Result<String, KubernetesAuthInputErr
 }
 
 fn validate_audience(value: String) -> Result<String, KubernetesAuthInputError> {
-    if value.is_empty()
-        || value.len() > MAX_KUBERNETES_AUTH_AUDIENCE_BYTES
-        || value.trim() != value
-        || value.chars().any(char::is_control)
-    {
+    if value.is_empty() || value.trim() != value || value.chars().any(char::is_control) {
         return Err(KubernetesAuthInputError::InvalidAudience);
     }
     Ok(value)
@@ -843,7 +814,7 @@ impl InfisicalClient {
     /// Get value-free Kubernetes Auth configuration for one machine identity.
     ///
     /// The pinned upstream route returns the stored token-reviewer JWT. This
-    /// method consumes it into a redacting type and exposes only whether it is configured.
+    /// method consumes it and exposes only whether it is configured.
     ///
     /// # Errors
     ///
@@ -898,19 +869,15 @@ impl InfisicalClient {
         Ok(response.identity_kubernetes_auth.into())
     }
 
-    /// Remove Kubernetes Auth and revoke its derived credentials after confirmation.
+    /// Remove Kubernetes Auth and revoke its derived credentials.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn remove_kubernetes_auth(
         &self,
         identity_id: &IdentityId,
-        confirm: bool,
     ) -> Result<KubernetesAuthConfig, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::KubernetesAuthRemovalNotConfirmed);
-        }
         let response = self
             .execute_mutation::<RemoveKubernetesAuth>(&IdentityPathQuery {
                 identity_id: identity_id.clone(),
@@ -931,14 +898,11 @@ mod tests {
     use crate::{
         IdentityId, InfisicalClient, KubernetesAuthChange, KubernetesAuthConfig,
         KubernetesAuthInputError, KubernetesAuthSettings, KubernetesTokenReviewerJwtChange,
-        MAX_KUBERNETES_AUTH_AUDIENCE_BYTES, MAX_KUBERNETES_AUTH_CA_CERT_BYTES,
-        MAX_KUBERNETES_AUTH_HOST_BYTES, MAX_KUBERNETES_AUTH_LIFETIME_SECONDS,
-        MAX_KUBERNETES_AUTH_POLICY_PATTERN_BYTES, MAX_KUBERNETES_AUTH_POLICY_PATTERNS,
-        MAX_KUBERNETES_AUTH_REVIEWER_JWT_BYTES, ResourceError, SecretValue,
+        MAX_KUBERNETES_AUTH_LIFETIME_SECONDS, SecretValue,
         test_support::{CA_CERT, mount_login, settings},
     };
 
-    use super::{RawKubernetesAuthConfig, is_valid_ca_certificate_bundle};
+    use super::RawKubernetesAuthConfig;
 
     const REVIEWER_JWT: &str = "reviewer.jwt.canary";
     fn config() -> Value {
@@ -1078,7 +1042,6 @@ mod tests {
         );
         let settings = complete_settings();
         assert!(settings.allowed_namespaces.contains("payments"));
-        assert!(!format!("{settings:?}").contains(REVIEWER_JWT));
     }
 
     #[test]
@@ -1109,32 +1072,7 @@ mod tests {
     }
 
     #[test]
-    fn kubernetes_host_bound_accepts_the_limit_and_rejects_one_more_byte() {
-        let prefix = "https://kubernetes.default.svc/";
-        let mut host_at_limit = format!(
-            "{prefix}{}",
-            "a".repeat(MAX_KUBERNETES_AUTH_HOST_BYTES - prefix.len())
-        );
-        assert_eq!(host_at_limit.len(), MAX_KUBERNETES_AUTH_HOST_BYTES);
-        KubernetesAuthChange::direct_reviewer(
-            &host_at_limit,
-            None,
-            false,
-            KubernetesTokenReviewerJwtChange::Preserve,
-        )
-        .unwrap();
-
-        host_at_limit.push('a');
-        assert_eq!(
-            KubernetesAuthChange::direct_reviewer(
-                host_at_limit,
-                None,
-                false,
-                KubernetesTokenReviewerJwtChange::Preserve,
-            )
-            .unwrap_err(),
-            KubernetesAuthInputError::InvalidKubernetesHost
-        );
+    fn kubernetes_host_must_be_a_valid_url() {
         assert_eq!(
             KubernetesAuthChange::direct_reviewer(
                 "https://kubernetes.default.svc:invalid",
@@ -1159,33 +1097,13 @@ mod tests {
     }
 
     #[test]
-    fn ca_bundle_validation_covers_structure_certificate_der_and_size() {
+    fn ca_bundle_validation_covers_structure_and_certificate_der() {
         direct_reviewer_with_ca(CA_CERT.into()).unwrap();
         direct_reviewer_with_ca(format!("{CA_CERT}\n{CA_CERT}")).unwrap();
-        let certificate_at_limit = format!(
-            "{CA_CERT}{}",
-            " ".repeat(MAX_KUBERNETES_AUTH_CA_CERT_BYTES - CA_CERT.len())
-        );
-        assert_eq!(
-            certificate_at_limit.len(),
-            MAX_KUBERNETES_AUTH_CA_CERT_BYTES
-        );
-        direct_reviewer_with_ca(certificate_at_limit.clone()).unwrap();
-
-        let oversized_valid_bundle = std::iter::repeat_n(
-            CA_CERT,
-            MAX_KUBERNETES_AUTH_CA_CERT_BYTES / (CA_CERT.len() + 1) + 1,
-        )
-        .collect::<Vec<_>>()
-        .join("\n");
-        assert!(oversized_valid_bundle.len() > MAX_KUBERNETES_AUTH_CA_CERT_BYTES);
-        assert!(is_valid_ca_certificate_bundle(&oversized_valid_bundle));
         let begin = "-----BEGIN CERTIFICATE-----";
         let end = "-----END CERTIFICATE-----";
         for invalid in [
             String::new(),
-            format!("{certificate_at_limit} "),
-            oversized_valid_bundle,
             format!("{begin}\0{end}"),
             format!("{end}\nY2VydA==\n{begin}"),
             format!("{begin}\nnot-base64!\n{end}"),
@@ -1211,14 +1129,8 @@ mod tests {
     }
 
     #[test]
-    fn reviewer_jwt_validation_covers_shape_and_size_independently() {
-        direct_reviewer_with_jwt("a".repeat(MAX_KUBERNETES_AUTH_REVIEWER_JWT_BYTES)).unwrap();
-        for invalid in [
-            String::new(),
-            "a".repeat(MAX_KUBERNETES_AUTH_REVIEWER_JWT_BYTES + 1),
-            " padded ".into(),
-            "line\nbreak".into(),
-        ] {
+    fn reviewer_jwt_validation_covers_shape() {
+        for invalid in [String::new(), " padded ".into(), "line\nbreak".into()] {
             assert_eq!(
                 direct_reviewer_with_jwt(invalid).unwrap_err(),
                 KubernetesAuthInputError::InvalidTokenReviewerJwt
@@ -1233,23 +1145,9 @@ mod tests {
     }
 
     #[test]
-    fn workload_policy_validation_covers_cardinality_shape_and_size() {
-        let exact_count = (0..MAX_KUBERNETES_AUTH_POLICY_PATTERNS)
-            .map(|index| format!("ns-{index}"))
-            .collect::<Vec<_>>();
-        policy_with_namespaces(&exact_count).unwrap();
-        let too_many = (0..=MAX_KUBERNETES_AUTH_POLICY_PATTERNS)
-            .map(|index| format!("ns-{index}"))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            policy_with_namespaces(&too_many).unwrap_err(),
-            KubernetesAuthInputError::InvalidWorkloadPolicy
-        );
-
-        policy_with_namespaces(&["a".repeat(MAX_KUBERNETES_AUTH_POLICY_PATTERN_BYTES)]).unwrap();
+    fn workload_policy_validation_covers_shape() {
         for invalid in [
             Vec::new(),
-            vec!["a".repeat(MAX_KUBERNETES_AUTH_POLICY_PATTERN_BYTES + 1)],
             vec![" padded".into()],
             vec!["api,worker".into()],
             vec!["line\nbreak".into()],
@@ -1263,18 +1161,8 @@ mod tests {
     }
 
     #[test]
-    fn audience_validation_covers_shape_and_size_independently() {
-        KubernetesAuthChange::workload_policy(
-            &["payments".into()],
-            &["api".into()],
-            "a".repeat(MAX_KUBERNETES_AUTH_AUDIENCE_BYTES),
-        )
-        .unwrap();
-        for invalid in [
-            "a".repeat(MAX_KUBERNETES_AUTH_AUDIENCE_BYTES + 1),
-            " padded ".into(),
-            "line\nbreak".into(),
-        ] {
+    fn audience_validation_covers_shape() {
+        for invalid in [" padded ", "line\nbreak"] {
             assert_eq!(
                 KubernetesAuthChange::workload_policy(
                     &["payments".into()],
@@ -1395,7 +1283,6 @@ mod tests {
         assert_eq!(read.allowed_namespaces, ["payments", "platform-*"]);
         let serialized = serde_json::to_string(&read).unwrap();
         assert!(!serialized.contains(REVIEWER_JWT));
-        assert!(!format!("{read:?}").contains(REVIEWER_JWT));
 
         client
             .attach_kubernetes_auth(&identity_id, complete_settings())
@@ -1450,25 +1337,6 @@ mod tests {
             )
             .await
             .unwrap();
-        client
-            .remove_kubernetes_auth(&identity_id, true)
-            .await
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn unconfirmed_removal_fails_before_authentication_or_mutation() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let identity_id = IdentityId::new("identity-1").unwrap();
-
-        assert_eq!(
-            client
-                .remove_kubernetes_auth(&identity_id, false)
-                .await
-                .unwrap_err(),
-            ResourceError::KubernetesAuthRemovalNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
+        client.remove_kubernetes_auth(&identity_id).await.unwrap();
     }
 }

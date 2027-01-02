@@ -80,7 +80,7 @@ async fn uploads_survive_approval_waits_without_extending_result_lifetimes() {
             &authorization.upload.headers[TRANSFER_CREDENTIAL_HEADER],
         )
         .unwrap()
-        .complete(Zeroizing::new(b"canary".to_vec()))
+        .complete(b"canary")
         .unwrap();
     {
         let id = authorization

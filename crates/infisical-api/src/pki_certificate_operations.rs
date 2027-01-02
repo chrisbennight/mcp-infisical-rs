@@ -19,16 +19,8 @@ use crate::{
     MutationOperation, ObservableReadOperation, ResourceError,
     certificate::{is_valid_ca_signing_certificate_bundle, normalize_pem},
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_bounded_text, is_uuid, utc_timestamp_millis},
+    resources::{is_text, is_uuid, utc_timestamp_millis},
 };
-
-const MAX_CERTIFICATE_PEM_BYTES: usize = 64 * 1024;
-const MAX_CERTIFICATE_CHAIN_PEM_BYTES: usize = 512 * 1024;
-const MAX_CSR_PEM_BYTES: usize = 16 * 1024;
-const MAX_CRL_PEM_BYTES: usize = 512 * 1024;
-const MAX_CA_CERTIFICATES: usize = 500;
-const MAX_CA_CRLS: usize = 500;
-const MAX_SERIAL_NUMBER_BYTES: usize = 128;
 
 /// Input validation failures for internal-CA certificate operations.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -39,7 +31,7 @@ pub enum CertificateAuthorityCertificateInputError {
     InvalidValidityOrder,
     #[error("certificate not-after must be in the future")]
     NotAfterNotFuture,
-    #[error("certificate maximum path length must be between -1 and 100")]
+    #[error("certificate maximum path length must be -1 or more")]
     InvalidMaxPathLength,
     #[error("the parent certificate authority must differ from the target authority")]
     ParentMatchesTarget,
@@ -274,25 +266,21 @@ fn validate_validity(
 }
 
 fn validate_path_length(value: i16) -> Result<(), CertificateAuthorityCertificateInputError> {
-    if !(-1..=100).contains(&value) {
+    if value < -1 {
         return Err(CertificateAuthorityCertificateInputError::InvalidMaxPathLength);
     }
     Ok(())
 }
 
 fn is_valid_single_certificate(value: &str) -> bool {
-    is_bounded_pem(value, MAX_CERTIFICATE_PEM_BYTES)
+    is_unpadded(value)
         && value.matches("-----BEGIN CERTIFICATE-----").count() == 1
         && value.matches("-----END CERTIFICATE-----").count() == 1
         && is_valid_ca_signing_certificate_bundle(value)
 }
 
-fn is_bounded_pem(value: &str, max_bytes: usize) -> bool {
-    !value.is_empty() && value.len() <= max_bytes && value.trim() == value
-}
-
-fn is_within_collection_limit(length: usize, maximum: usize) -> bool {
-    length <= maximum
+fn is_unpadded(value: &str) -> bool {
+    !value.is_empty() && value.trim() == value
 }
 
 fn has_active_certificate(
@@ -308,12 +296,11 @@ fn awaits_initial_certificate(authority: &InternalCertificateAuthority) -> bool 
 }
 
 fn is_valid_certificate_chain(value: &str) -> bool {
-    is_bounded_pem(value, MAX_CERTIFICATE_CHAIN_PEM_BYTES)
-        && is_valid_ca_signing_certificate_bundle(value)
+    is_unpadded(value) && is_valid_ca_signing_certificate_bundle(value)
 }
 
 pub(crate) fn is_valid_csr(value: &str) -> bool {
-    if !is_bounded_pem(value, MAX_CSR_PEM_BYTES) {
+    if !is_unpadded(value) {
         return false;
     }
     pem_rfc7468::decode_vec(value.as_bytes()).is_ok_and(|(label, der)| {
@@ -368,7 +355,7 @@ fn verify_csr_with_algorithm(
 }
 
 fn is_valid_crl(value: &str) -> bool {
-    is_bounded_pem(value, MAX_CRL_PEM_BYTES)
+    is_unpadded(value)
         && pem_rfc7468::decode_vec(value.as_bytes()).is_ok_and(|(label, der)| {
             label == "X509 CRL"
                 && parse_x509_crl(&der).is_ok_and(|(remainder, _)| remainder.is_empty())
@@ -598,7 +585,7 @@ fn certificate_from_wire(
     };
     if !is_valid_single_certificate(&certificate)
         || (!certificate_chain.is_empty() && !is_valid_certificate_chain(&certificate_chain))
-        || !is_bounded_text(&wire.serial_number, MAX_SERIAL_NUMBER_BYTES)
+        || !is_text(&wire.serial_number)
         || !wire
             .serial_number
             .bytes()
@@ -622,9 +609,7 @@ fn certificate_from_wire(
             .is_some_and(|(before, after)| {
                 utc_timestamp_millis(before) >= utc_timestamp_millis(after)
             })
-        || wire
-            .max_path_length
-            .is_some_and(|value| !(-1..=100).contains(&value))
+        || wire.max_path_length.is_some_and(|value| value < -1)
         || wire.version == Some(0)
     {
         return Err(ResourceError::InvalidCertificateAuthorityResponse);
@@ -660,7 +645,7 @@ fn signed_intermediate_from_wire(
     if !is_valid_single_certificate(&certificate)
         || !is_valid_certificate_chain(&certificate_chain)
         || !is_valid_single_certificate(&issuing_ca_certificate)
-        || !is_bounded_text(&wire.serial_number, MAX_SERIAL_NUMBER_BYTES)
+        || !is_text(&wire.serial_number)
         || !wire
             .serial_number
             .bytes()
@@ -752,9 +737,6 @@ impl InfisicalClient {
                 ca_id: ca_id.clone(),
             })
             .await?;
-        if !is_within_collection_limit(response.len(), MAX_CA_CERTIFICATES) {
-            return Err(ResourceError::InvalidCertificateAuthorityResponse);
-        }
         let certificates = response
             .into_iter()
             .map(certificate_from_wire)
@@ -846,9 +828,6 @@ impl InfisicalClient {
                 ca_id: ca_id.clone(),
             })
             .await?;
-        if !is_within_collection_limit(response.len(), MAX_CA_CRLS) {
-            return Err(ResourceError::InvalidCertificateAuthorityResponse);
-        }
         let crls = response
             .iter()
             .map(crl_from_wire)
@@ -869,17 +848,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or bounded-response error.
+    /// Returns a scope, typed client, or bounded-response error.
     pub async fn generate_internal_ca_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
         generation: CertificateAuthorityCertificateGeneration,
-        confirm: bool,
     ) -> Result<CertificateAuthorityCertificate, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateAuthorityCertificateMutationNotConfirmed);
-        }
         let target = self.ensure_internal_ca_scope(project_id, ca_id).await?;
         if !awaits_initial_certificate(&target) {
             return Err(ResourceError::InvalidCertificateAuthorityCertificateState);
@@ -918,17 +893,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or bounded-response error.
+    /// Returns a scope, typed client, or bounded-response error.
     pub async fn renew_internal_ca_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
         renewal: CertificateAuthorityCertificateRenewal,
-        confirm: bool,
     ) -> Result<CertificateAuthorityCertificate, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateAuthorityCertificateMutationNotConfirmed);
-        }
         let authority = self.ensure_internal_ca_scope(project_id, ca_id).await?;
         if !has_active_certificate(
             authority.status,
@@ -950,17 +921,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or bounded-response error.
+    /// Returns a scope, typed client, or bounded-response error.
     pub async fn sign_internal_ca_intermediate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
         request: CertificateAuthoritySigningRequest,
-        confirm: bool,
     ) -> Result<CertificateAuthoritySignedIntermediate, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateAuthorityCertificateMutationNotConfirmed);
-        }
         let authority = self.ensure_internal_ca_scope(project_id, ca_id).await?;
         if !has_active_certificate(
             authority.status,
@@ -984,17 +951,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-identity error.
+    /// Returns a scope, typed client, or response-identity error.
     pub async fn import_internal_ca_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
         import: CertificateAuthorityCertificateImport,
-        confirm: bool,
     ) -> Result<CertificateAuthorityImportReceipt, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateAuthorityCertificateMutationNotConfirmed);
-        }
         let authority = self.ensure_internal_ca_scope(project_id, ca_id).await?;
         if !awaits_initial_certificate(&authority) {
             return Err(ResourceError::InvalidCertificateAuthorityCertificateState);
@@ -1262,7 +1225,7 @@ mod tests {
                 &ca_id,
                 "2036-01-01T00:00:00Z",
                 "2037-01-01T00:00:00Z",
-                101,
+                -2,
                 None,
             )
             .unwrap_err(),
@@ -1318,21 +1281,6 @@ mod tests {
 
     #[test]
     fn pki_pem_values_require_semantic_der_and_exact_framing() {
-        assert!(is_bounded_pem(&"x".repeat(16 * 1024), MAX_CSR_PEM_BYTES));
-        assert!(!is_bounded_pem(
-            &"x".repeat(16 * 1024 + 1),
-            MAX_CSR_PEM_BYTES
-        ));
-        for (maximum, expected) in [
-            (MAX_CERTIFICATE_PEM_BYTES, 64 * 1024),
-            (MAX_CERTIFICATE_CHAIN_PEM_BYTES, 512 * 1024),
-            (MAX_CRL_PEM_BYTES, 512 * 1024),
-        ] {
-            assert!(is_bounded_pem(&"x".repeat(expected), maximum));
-            assert!(!is_bounded_pem(&"x".repeat(expected + 1), maximum));
-        }
-        assert!(!is_bounded_pem("", MAX_CSR_PEM_BYTES));
-        assert!(!is_bounded_pem(" padded", MAX_CSR_PEM_BYTES));
         assert_eq!(normalize_pem("document\n").as_deref(), Some("document"));
         assert_eq!(normalize_pem("document\r\n").as_deref(), Some("document"));
         assert_eq!(normalize_pem(""), None);
@@ -1378,10 +1326,6 @@ mod tests {
 
     #[test]
     fn pki_collection_and_active_certificate_boundaries_are_exact() {
-        assert!(is_within_collection_limit(500, MAX_CA_CERTIFICATES));
-        assert!(!is_within_collection_limit(501, MAX_CA_CERTIFICATES));
-        assert!(is_within_collection_limit(500, MAX_CA_CRLS));
-        assert!(!is_within_collection_limit(501, MAX_CA_CRLS));
         assert!(has_active_certificate(
             CertificateAuthorityStatus::Active,
             Some(CERTIFICATE_ID)
@@ -1423,7 +1367,7 @@ mod tests {
         wire.not_after = Some("2036-01-01T00:00:00Z".into());
         invalid.push(wire);
         let mut wire = certificate_wire();
-        wire.max_path_length = Some(101);
+        wire.max_path_length = Some(-2);
         invalid.push(wire);
         let mut wire = certificate_wire();
         wire.version = Some(0);
@@ -1441,16 +1385,6 @@ mod tests {
                 ResourceError::InvalidCertificateAuthorityResponse
             );
         }
-
-        let mut maximum_serial = certificate_wire();
-        maximum_serial.serial_number = "a".repeat(MAX_SERIAL_NUMBER_BYTES);
-        assert!(certificate_from_wire(maximum_serial).is_ok());
-        let mut oversized_serial = certificate_wire();
-        oversized_serial.serial_number = "a".repeat(MAX_SERIAL_NUMBER_BYTES + 1);
-        assert_eq!(
-            certificate_from_wire(oversized_serial).unwrap_err(),
-            ResourceError::InvalidCertificateAuthorityResponse
-        );
     }
 
     #[test]
@@ -1715,72 +1649,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn certificate_mutations_require_confirmation_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let ca_id = CertificateAuthorityId::new(CA_ID).unwrap();
-
-        let generation = CertificateAuthorityCertificateGeneration::new(
-            &ca_id,
-            "2036-01-01T00:00:00Z",
-            "2037-01-01T00:00:00Z",
-            0,
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            client
-                .generate_internal_ca_certificate(&project_id, &ca_id, generation, false)
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateAuthorityCertificateMutationNotConfirmed
-        );
-        assert_eq!(
-            client
-                .renew_internal_ca_certificate(
-                    &project_id,
-                    &ca_id,
-                    CertificateAuthorityCertificateRenewal::new("2037-01-01T00:00:00Z").unwrap(),
-                    false
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateAuthorityCertificateMutationNotConfirmed
-        );
-        assert_eq!(
-            client
-                .sign_internal_ca_intermediate(
-                    &project_id,
-                    &ca_id,
-                    CertificateAuthoritySigningRequest::new(
-                        csr_fixture(),
-                        None,
-                        "2037-01-01T00:00:00Z",
-                        0,
-                    )
-                    .unwrap(),
-                    false
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateAuthorityCertificateMutationNotConfirmed
-        );
-        assert_eq!(
-            client
-                .import_internal_ca_certificate(
-                    &project_id,
-                    &ca_id,
-                    CertificateAuthorityCertificateImport::new(CA_CERT, CA_CERT).unwrap(),
-                    false
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateAuthorityCertificateMutationNotConfirmed
-        );
-    }
-
-    #[tokio::test]
     async fn certificate_state_preflights_block_unsupported_mutations() {
         let root_server = MockServer::start().await;
         mount_login(&root_server, "ca-root-state-token").await;
@@ -1800,7 +1668,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             root_client
-                .generate_internal_ca_certificate(&project_id, &ca_id, generation, true)
+                .generate_internal_ca_certificate(&project_id, &ca_id, generation)
                 .await
                 .unwrap_err(),
             ResourceError::InvalidCertificateAuthorityCertificateState
@@ -1816,7 +1684,6 @@ mod tests {
                     &project_id,
                     &ca_id,
                     CertificateAuthorityCertificateImport::new(CA_CERT, CA_CERT).unwrap(),
-                    true,
                 )
                 .await
                 .unwrap_err(),
@@ -1835,7 +1702,6 @@ mod tests {
                     &project_id,
                     &ca_id,
                     CertificateAuthorityCertificateImport::new(CA_CERT, CA_CERT).unwrap(),
-                    true,
                 )
                 .await
                 .unwrap_err(),
@@ -1854,7 +1720,6 @@ mod tests {
                     &project_id,
                     &ca_id,
                     CertificateAuthorityCertificateRenewal::new("2038-01-01T00:00:00Z").unwrap(),
-                    true,
                 )
                 .await
                 .unwrap_err(),
@@ -1899,7 +1764,6 @@ mod tests {
                     None,
                 )
                 .unwrap(),
-                true,
             )
             .await
             .unwrap();
@@ -1934,7 +1798,6 @@ mod tests {
                     Some(CertificateAuthorityId::new(PARENT_CA_ID).unwrap()),
                 )
                 .unwrap(),
-                true,
             )
             .await
             .unwrap();
@@ -1944,8 +1807,7 @@ mod tests {
                 .import_internal_ca_certificate(
                     &project_id,
                     &ca_id,
-                    CertificateAuthorityCertificateImport::new(CA_CERT, CA_CERT).unwrap(),
-                    true
+                    CertificateAuthorityCertificateImport::new(CA_CERT, CA_CERT).unwrap()
                 )
                 .await
                 .unwrap()
@@ -1963,8 +1825,7 @@ mod tests {
                 .renew_internal_ca_certificate(
                     &project_id,
                     &ca_id,
-                    CertificateAuthorityCertificateRenewal::new("2038-01-01T00:00:00Z").unwrap(),
-                    true
+                    CertificateAuthorityCertificateRenewal::new("2038-01-01T00:00:00Z").unwrap()
                 )
                 .await
                 .unwrap()
@@ -1982,8 +1843,7 @@ mod tests {
                         "2039-01-01T00:00:00Z",
                         -1,
                     )
-                    .unwrap(),
-                    true
+                    .unwrap()
                 )
                 .await
                 .unwrap()

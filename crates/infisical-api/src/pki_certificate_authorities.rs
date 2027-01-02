@@ -12,14 +12,11 @@ use url::Url;
 use crate::{
     InfisicalClient, MutationOperation, ObservableReadOperation, ProjectId, ResourceError,
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_bounded_text, is_uuid, utc_timestamp_millis},
+    resources::{is_text, is_uuid, utc_timestamp_millis},
 };
 
+// Infisical's own limits (`certificate-authority-validators.ts`).
 const MAX_CA_NAME_BYTES: usize = 64;
-const MAX_CA_SUBJECT_FIELD_BYTES: usize = 256;
-const MAX_CA_DN_BYTES: usize = 2_048;
-const MAX_CA_SERIAL_BYTES: usize = 128;
-const MAX_CA_LIST_ENTRIES: usize = 500;
 const MAX_CRL_DISTRIBUTION_POINT_URLS: usize = 4;
 const MAX_CRL_DISTRIBUTION_POINT_URL_BYTES: usize = 2_048;
 const CERTIFICATE_MANAGER_PROJECT_TYPE: &str = "cert-manager";
@@ -35,9 +32,7 @@ pub enum CertificateAuthorityInputError {
         "certificate-authority name must contain 1 to 64 lowercase letters or numbers separated by single hyphens"
     )]
     InvalidName,
-    #[error(
-        "certificate-authority subject fields must be trimmed, control-free, and at most 256 bytes each"
-    )]
+    #[error("certificate-authority subject fields must be trimmed, and control-free")]
     InvalidSubject,
     #[error("certificate-authority subject must contain at least one non-empty field")]
     EmptySubject,
@@ -53,7 +48,7 @@ pub enum CertificateAuthorityInputError {
     NotAfterNotFuture,
     #[error("intermediate certificate-authority creation cannot include root validity fields")]
     InvalidIntermediateConfiguration,
-    #[error("certificate-authority maximum path length must be between -1 and 100")]
+    #[error("certificate-authority maximum path length must be -1 or more")]
     InvalidMaxPathLength,
     #[error("SLH-DSA is not supported for internal certificate-authority creation")]
     UnsupportedKeyAlgorithm,
@@ -333,11 +328,10 @@ impl CertificateAuthoritySubject {
             subject.province.as_str(),
             subject.locality.as_str(),
         ];
-        if fields.iter().any(|field| {
-            field.len() > MAX_CA_SUBJECT_FIELD_BYTES
-                || field.trim() != *field
-                || field.chars().any(char::is_control)
-        }) {
+        if fields
+            .iter()
+            .any(|field| field.trim() != *field || field.chars().any(char::is_control))
+        {
             return Err(CertificateAuthorityInputError::InvalidSubject);
         }
         if fields.iter().all(|field| field.is_empty()) {
@@ -555,7 +549,7 @@ fn normalized_timestamp_millis(value: Option<&str>) -> Option<i64> {
 fn validate_max_path_length(
     max_path_length: Option<i16>,
 ) -> Result<(), CertificateAuthorityInputError> {
-    if max_path_length.is_some_and(|value| !(-1..=100).contains(&value)) {
+    if max_path_length.is_some_and(|value| value < -1) {
         return Err(CertificateAuthorityInputError::InvalidMaxPathLength);
     }
     Ok(())
@@ -872,14 +866,13 @@ fn internal_ca_from_wire(
         .configuration
         .distinguished_name
         .as_deref()
-        .is_some_and(|value| !is_bounded_text(value, MAX_CA_DN_BYTES))
+        .is_some_and(|value| !is_text(value))
         || wire
             .configuration
             .serial_number
             .as_deref()
             .is_some_and(|value| {
-                !is_bounded_text(value, MAX_CA_SERIAL_BYTES)
-                    || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
+                !is_text(value) || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
             })
         || wire
             .configuration
@@ -1022,9 +1015,6 @@ impl InfisicalClient {
                 project_id: project_id.as_str().to_owned(),
             })
             .await?;
-        if response.certificate_authorities.len() > MAX_CA_LIST_ENTRIES {
-            return Err(ResourceError::InvalidCertificateAuthorityResponse);
-        }
         let authorities = response
             .certificate_authorities
             .into_iter()
@@ -1056,9 +1046,6 @@ impl InfisicalClient {
                 project_id: project_id.as_str().to_owned(),
             })
             .await?;
-        if response.len() > MAX_CA_LIST_ENTRIES {
-            return Err(ResourceError::InvalidCertificateAuthorityResponse);
-        }
         let authorities = response
             .into_iter()
             .map(|authority| internal_ca_from_wire(authority, project_id, None))
@@ -1097,17 +1084,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     /// The mutation is sent exactly once.
     pub async fn create_internal_certificate_authority(
         &self,
         project_id: &CertificateAuthorityProjectId,
         creation: InternalCertificateAuthorityCreation,
-        confirm: bool,
     ) -> Result<InternalCertificateAuthority, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateAuthorityCreateNotConfirmed);
-        }
         self.ensure_certificate_manager_project(project_id).await?;
         let expected_status = creation.expected_status();
         let request = CreateInternalCertificateAuthorityRequest {
@@ -1137,21 +1120,17 @@ impl InfisicalClient {
         created_internal_ca_from_wire(response, project_id, &creation)
     }
 
-    /// Update one exact internal CA after confirmation and scope preflight.
+    /// Update one exact internal CA after scope preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     pub async fn update_internal_certificate_authority(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
         change: InternalCertificateAuthorityChange,
-        confirm: bool,
     ) -> Result<InternalCertificateAuthority, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateAuthorityUpdateNotConfirmed);
-        }
         let before = self
             .get_internal_certificate_authority(project_id, ca_id)
             .await?;
@@ -1173,20 +1152,16 @@ impl InfisicalClient {
         updated_internal_ca_from_wire(response, project_id, ca_id, &before, &change)
     }
 
-    /// Delete one exact internal CA after confirmation and scope preflight.
+    /// Delete one exact internal CA after scope preflight.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, scope, typed client, or response-contract error.
+    /// Returns a scope, typed client, or response-contract error.
     pub async fn delete_internal_certificate_authority(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
-        confirm: bool,
     ) -> Result<InternalCertificateAuthority, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateAuthorityDeleteNotConfirmed);
-        }
         let before = self
             .get_internal_certificate_authority(project_id, ca_id)
             .await?;
@@ -1261,10 +1236,6 @@ mod tests {
                 "encryptedPrivateKey": "must-never-cross"
             }
         })
-    }
-
-    fn bounded_ca_id(index: usize) -> String {
-        format!("00000000-0000-4000-8000-{index:012x}")
     }
 
     #[test]
@@ -1371,13 +1342,10 @@ mod tests {
         );
 
         assert!(validate_max_path_length(Some(-1)).is_ok());
-        for value in [-2, 101] {
-            assert_eq!(
-                validate_max_path_length(Some(value)),
-                Err(CertificateAuthorityInputError::InvalidMaxPathLength),
-                "accepted path length {value}"
-            );
-        }
+        assert_eq!(
+            validate_max_path_length(Some(-2)),
+            Err(CertificateAuthorityInputError::InvalidMaxPathLength)
+        );
 
         let maximum_urls = (0..MAX_CRL_DISTRIBUTION_POINT_URLS)
             .map(|index| format!("https://pki.example.test/{index}.crl"))
@@ -1444,12 +1412,9 @@ mod tests {
             ResourceError::InvalidCertificateAuthorityScope
         );
 
-        let metadata_cases: [ResponseMutation; 4] = [
+        let metadata_cases: [ResponseMutation; 3] = [
             ("non-hex serial", |value| {
                 value["configuration"]["serialNumber"] = json!("not-hex");
-            }),
-            ("overlong serial", |value| {
-                value["configuration"]["serialNumber"] = json!("a".repeat(MAX_CA_SERIAL_BYTES + 1));
             }),
             ("invalid parent CA ID", |value| {
                 value["configuration"]["parentCaId"] = json!("not-a-uuid");
@@ -1673,68 +1638,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ca_collections_accept_the_exact_response_limit() {
-        let server = MockServer::start().await;
-        mount_login(&server, "ca-bounds-token").await;
-        let general = (0..MAX_CA_LIST_ENTRIES)
-            .map(|index| {
-                json!({
-                    "id": bounded_ca_id(index),
-                    "projectId": PROJECT_ID,
-                    "name": format!("ca-{index}"),
-                    "type": "internal",
-                    "status": "active",
-                    "enableDirectIssuance": false
-                })
-            })
-            .collect::<Vec<_>>();
-        Mock::given(method("GET"))
-            .and(path("/api/v1/cert-manager/ca"))
-            .and(query_param("projectId", PROJECT_ID))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificateAuthorities": general
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let internal = (0..MAX_CA_LIST_ENTRIES)
-            .map(|index| {
-                let mut authority =
-                    internal_ca_value(&format!("internal-ca-{index}"), "active", &[], false);
-                authority["id"] = json!(bounded_ca_id(index));
-                authority
-            })
-            .collect::<Vec<_>>();
-        Mock::given(method("GET"))
-            .and(path("/api/v1/cert-manager/ca/internal"))
-            .and(query_param("projectId", PROJECT_ID))
-            .respond_with(ResponseTemplate::new(200).set_body_json(internal))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        assert_eq!(
-            client
-                .list_certificate_authorities(&project_id)
-                .await
-                .unwrap()
-                .len(),
-            MAX_CA_LIST_ENTRIES
-        );
-        assert_eq!(
-            client
-                .list_internal_certificate_authorities(&project_id)
-                .await
-                .unwrap()
-                .len(),
-            MAX_CA_LIST_ENTRIES
-        );
-    }
-
-    #[tokio::test]
     async fn create_validates_project_then_sends_one_typed_mutation() {
         let server = MockServer::start().await;
         mount_login(&server, "ca-create-token").await;
@@ -1803,7 +1706,6 @@ mod tests {
             .create_internal_certificate_authority(
                 &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
                 creation,
-                true,
             )
             .await
             .unwrap();
@@ -1849,7 +1751,6 @@ mod tests {
             .create_internal_certificate_authority(
                 &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
                 creation,
-                true,
             )
             .await
             .unwrap_err();
@@ -1908,7 +1809,7 @@ mod tests {
         .unwrap();
         let updated = InfisicalClient::new(settings(&server))
             .unwrap()
-            .update_internal_certificate_authority(&project_id, &ca_id, change.clone(), true)
+            .update_internal_certificate_authority(&project_id, &ca_id, change.clone())
             .await
             .unwrap();
         assert_eq!(updated.name, "renamed-ca");
@@ -1976,7 +1877,6 @@ mod tests {
                     None,
                 )
                 .unwrap(),
-                true,
             )
             .await
             .unwrap();
@@ -2011,38 +1911,9 @@ mod tests {
             .delete_internal_certificate_authority(
                 &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
                 &CertificateAuthorityId::new(CA_ID).unwrap(),
-                true,
             )
             .await
             .unwrap();
         assert_eq!(deleted.id, CA_ID);
-    }
-
-    #[tokio::test]
-    async fn confirmation_failure_makes_no_upstream_request() {
-        let server = MockServer::start().await;
-        let creation = InternalCertificateAuthorityCreation::new(
-            CertificateAuthorityName::new("root-ca").unwrap(),
-            InternalCertificateAuthorityType::Root,
-            subject(),
-            None,
-            None,
-            None,
-            CertificateKeyAlgorithm::Rsa2048,
-            vec![],
-            false,
-        )
-        .unwrap();
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .create_internal_certificate_authority(
-                &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
-                creation,
-                false,
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(error, ResourceError::CertificateAuthorityCreateNotConfirmed);
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 }

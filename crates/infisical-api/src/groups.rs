@@ -741,7 +741,10 @@ impl InfisicalClient {
                 .as_ref()
                 .is_some_and(|slug| *slug != result.slug)
         {
-            return Err(ClientError::InvalidMutationResponse.into());
+            return Err(ClientError::InvalidMutationResponse(
+                "the returned group or membership differs from the requested one".into(),
+            )
+            .into());
         }
         Ok(result)
     }
@@ -767,7 +770,10 @@ impl InfisicalClient {
             || request.changes.name.is_some_and(|name| name != result.name)
             || request.changes.slug.is_some_and(|slug| slug != result.slug)
         {
-            return Err(ClientError::InvalidMutationResponse.into());
+            return Err(ClientError::InvalidMutationResponse(
+                "the returned group or membership differs from the requested one".into(),
+            )
+            .into());
         }
         Ok(result)
     }
@@ -783,7 +789,10 @@ impl InfisicalClient {
             })
             .await?;
         if result.id != group.as_str() {
-            return Err(ClientError::InvalidMutationResponse.into());
+            return Err(ClientError::InvalidMutationResponse(
+                "the returned group or membership differs from the requested one".into(),
+            )
+            .into());
         }
         Ok(result)
     }
@@ -799,14 +808,13 @@ impl InfisicalClient {
         change: GroupMemberChange,
     ) -> Result<GroupUser, ResourceError> {
         if username.is_empty()
-            || username.chars().count() > 255
             || username.trim() != username
             || matches!(username.as_str(), "." | "..")
             || username.contains(['/', '\\'])
             || username.chars().any(char::is_control)
         {
             return Err(ResourceError::InvalidGroupInput(
-                "provide a username of 1 to 255 characters without surrounding whitespace, controls or path segments",
+                "provide a username without surrounding whitespace, controls or path segments",
             ));
         }
         let request = MemberRequest {
@@ -818,7 +826,10 @@ impl InfisicalClient {
             GroupMemberChange::Remove => self.execute_mutation::<RemoveUser>(&request).await?,
         };
         if user.username != request.member {
-            return Err(ClientError::InvalidMutationResponse.into());
+            return Err(ClientError::InvalidMutationResponse(
+                "the returned group or membership differs from the requested one".into(),
+            )
+            .into());
         }
         Ok(user)
     }
@@ -842,7 +853,10 @@ impl InfisicalClient {
             GroupMemberChange::Remove => self.execute_mutation::<RemoveIdentity>(&request).await?,
         };
         if result.id != identity.as_str() {
-            return Err(ClientError::InvalidMutationResponse.into());
+            return Err(ClientError::InvalidMutationResponse(
+                "the returned group or membership differs from the requested one".into(),
+            )
+            .into());
         }
         Ok(result)
     }
@@ -866,24 +880,20 @@ impl InfisicalClient {
             .await?
             .group_membership;
         validate_membership_scope(&result, project, Some(group))
-            .map_err(|_| ClientError::InvalidMutationResponse)?;
+            .map_err(|error| ClientError::InvalidMutationResponse(error.to_string()))?;
         Ok(result)
     }
 
     /// Replace the project's complete group role assignment.
     ///
     /// # Errors
-    /// Returns a client or confirmation error.
+    /// Returns a client error.
     pub async fn update_project_group_membership(
         &self,
         project: &ProjectId,
         group: &GroupId,
         roles: ProjectMembershipRoles,
-        confirm_replace_all_roles: bool,
     ) -> Result<ProjectMembershipRoleSet, ResourceError> {
-        if !confirm_replace_all_roles {
-            return Err(ResourceError::ProjectMembershipRoleReplacementNotConfirmed);
-        }
         let request = ProjectAssignment {
             project_id: project.clone(),
             group_id: group.clone(),
@@ -897,7 +907,10 @@ impl InfisicalClient {
                     || r.project_membership_id != result.roles[0].project_membership_id
             })
         {
-            return Err(ClientError::InvalidMutationResponse.into());
+            return Err(ClientError::InvalidMutationResponse(
+                "the returned group or membership differs from the requested one".into(),
+            )
+            .into());
         }
         Ok(result)
     }
@@ -905,16 +918,12 @@ impl InfisicalClient {
     /// Revoke the group's project membership.
     ///
     /// # Errors
-    /// Returns a client, scope or confirmation error.
+    /// Returns a client or scope error.
     pub async fn delete_project_group_membership(
         &self,
         project: &ProjectId,
         group: &GroupId,
-        confirm: bool,
     ) -> Result<ProjectGroupRemoval, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::ProjectMembershipDeletionNotConfirmed);
-        }
         let result = self
             .execute_mutation::<RemoveMembership>(&ProjectGroupMembershipQuery {
                 project_id: project.as_str().to_owned(),
@@ -923,7 +932,10 @@ impl InfisicalClient {
             .await?
             .group_membership;
         if result.project_id != project.as_str() || result.group_id != group.as_str() {
-            return Err(ClientError::InvalidMutationResponse.into());
+            return Err(ClientError::InvalidMutationResponse(
+                "the returned group or membership differs from the requested one".into(),
+            )
+            .into());
         }
         Ok(result)
     }

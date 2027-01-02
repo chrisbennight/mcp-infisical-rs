@@ -12,7 +12,7 @@ use x509_parser::{
 
 use crate::{
     ApiErrorKind, CertificateAuthorityId, CertificateAuthorityProjectId, CertificateKeyAlgorithm,
-    CertificateRequestId, ClientError, InfisicalClient, MAX_PAGE_SIZE, MutationOperation,
+    CertificateRequestId, ClientError, InfisicalClient, MutationOperation,
     ObservableReadBodyOperation, ObservableReadOperation, Page, PageRequest, ResourceError,
     SecretValue,
     certificate::{
@@ -25,33 +25,26 @@ use crate::{
         certificate_signature_is_valid, private_key_matches_certificate,
     },
     pki_certificate_requests::certificate_subject_values_match,
-    resources::{is_bounded_text, is_uuid, utc_timestamp_millis},
+    resources::{is_text, is_uuid, utc_timestamp_millis},
 };
 
-const MAX_CERTIFICATE_SEARCH_BYTES: usize = 255;
-const MAX_CERTIFICATE_FRIENDLY_NAME_BYTES: usize = 255;
-const MAX_CERTIFICATE_TEXT_BYTES: usize = 2_048;
-const MAX_SERIAL_NUMBER_BYTES: usize = 128;
-const MAX_ALTERNATIVE_NAMES_BYTES: usize = 16 * 1_024;
-const MAX_FILTER_VALUES: usize = 100;
-const MAX_CERTIFICATE_PEM_BYTES: usize = 64 * 1_024;
-const MAX_CERTIFICATE_CHAIN_PEM_BYTES: usize = 512 * 1_024;
-const MAX_CERTIFICATE_LIFECYCLE_MATERIAL_BYTES: usize = 96 * 1_024;
+/// Largest page Infisical's certificate search accepts (`certificate-router.ts`).
+const CERTIFICATE_SEARCH_PAGE_SIZE: usize = 100;
 
 /// Input validation failures for project certificate inventory.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum CertificateInputError {
     #[error("certificate ID must be a UUID")]
     InvalidId,
-    #[error("certificate search must be trimmed, control-free, and at most 255 bytes")]
+    #[error("certificate search must be trimmed and control-free")]
     InvalidSearch,
-    #[error("certificate inventory filters must contain bounded unique values")]
+    #[error("certificate inventory filters must contain unique values")]
     InvalidFilter,
     #[error("certificate sort order requires a sort field")]
     InvalidSort,
     #[error("certificate renewal lead time must be between 1 and 30 days")]
     InvalidRenewBeforeDays,
-    #[error("certificate import material must be bounded, well-formed, and internally consistent")]
+    #[error("certificate import material must be well-formed and internally consistent")]
     InvalidImportMaterial,
     #[error("certificate import metadata must be bounded and use canonical identifiers")]
     InvalidImportMetadata,
@@ -180,7 +173,7 @@ pub struct CertificatePublicMaterial {
     pub certificate_chain: String,
 }
 
-/// Confirmed certificate bundle whose optional private key remains redacted.
+/// Certificate bundle with an optional private key.
 #[derive(Debug)]
 pub struct CertificateBundle {
     pub project_id: String,
@@ -191,7 +184,7 @@ pub struct CertificateBundle {
     pub private_key: Option<SecretValue>,
 }
 
-/// Confirmed private key bound to one project-owned certificate.
+/// Private key bound to one project-owned certificate.
 #[derive(Debug)]
 pub struct CertificatePrivateKey {
     pub project_id: String,
@@ -251,23 +244,15 @@ impl CertificateImport {
             .transpose()?;
         let private_key = private_key
             .map(|value| {
-                let key = normalize_lifecycle_pem(value.expose_secret(), MAX_CERTIFICATE_PEM_BYTES)
+                let key = normalize_lifecycle_pem(value.expose_secret())
                     .filter(|key| private_key_matches_certificate(&parsed, key))
                     .ok_or(CertificateInputError::InvalidImportMaterial)?;
                 Ok(SecretValue::new(key))
             })
             .transpose()?;
-        let aggregate = normalized_certificate.len()
-            + certificate_chain
-                .as_ref()
-                .map_or(0, |value| value.expose_secret().len())
-            + private_key
-                .as_ref()
-                .map_or(0, |value| value.expose_secret().len());
-        if aggregate > MAX_CERTIFICATE_LIFECYCLE_MATERIAL_BYTES
-            || friendly_name.as_deref().is_some_and(|value| {
-                value.is_empty() || !valid_text(value, MAX_CERTIFICATE_FRIENDLY_NAME_BYTES)
-            })
+        if friendly_name
+            .as_deref()
+            .is_some_and(|value| value.is_empty() || !valid_text(value))
             || pki_collection_id
                 .as_deref()
                 .is_some_and(|value| !is_uuid(value))
@@ -364,9 +349,10 @@ impl CertificateListRequest {
         sort_by: Option<CertificateInventorySort>,
         sort_order: Option<CertificateInventorySortOrder>,
     ) -> Result<Self, CertificateInputError> {
-        if search.as_deref().is_some_and(|value| {
-            !is_bounded_text(value, MAX_CERTIFICATE_SEARCH_BYTES) || value != value.trim()
-        }) {
+        if search
+            .as_deref()
+            .is_some_and(|value| !is_text(value) || value != value.trim())
+        {
             return Err(CertificateInputError::InvalidSearch);
         }
         let profile_ids = normalize_uuid_filters(profile_ids)?;
@@ -455,10 +441,7 @@ fn normalize_uuid_filters(
     let Some(values) = values else {
         return Ok(None);
     };
-    if values.is_empty()
-        || values.len() > MAX_FILTER_VALUES
-        || values.iter().any(|value| !is_uuid(value))
-    {
+    if values.is_empty() || values.iter().any(|value| !is_uuid(value)) {
         return Err(CertificateInputError::InvalidFilter);
     }
     let values = values
@@ -476,9 +459,7 @@ where
     T: Eq + std::hash::Hash,
 {
     if values.is_some_and(|values| {
-        values.is_empty()
-            || values.len() > MAX_FILTER_VALUES
-            || values.iter().collect::<HashSet<_>>().len() != values.len()
+        values.is_empty() || values.iter().collect::<HashSet<_>>().len() != values.len()
     }) {
         return Err(CertificateInputError::InvalidFilter);
     }
@@ -905,14 +886,13 @@ fn certificate_from_wire(
             .as_deref()
             .is_some_and(|value| !is_uuid(value))
         || wire.serial_number.is_empty()
-        || wire.serial_number.len() > MAX_SERIAL_NUMBER_BYTES
-        || !valid_text(&wire.serial_number, MAX_SERIAL_NUMBER_BYTES)
-        || !valid_text(&wire.friendly_name, MAX_CERTIFICATE_TEXT_BYTES)
-        || !valid_text(&wire.common_name, MAX_CERTIFICATE_TEXT_BYTES)
+        || !valid_text(&wire.serial_number)
+        || !valid_text(&wire.friendly_name)
+        || !valid_text(&wire.common_name)
         || wire
             .alt_names
             .as_deref()
-            .is_some_and(|value| !valid_text(value, MAX_ALTERNATIVE_NAMES_BYTES))
+            .is_some_and(|value| !valid_text(value))
         || utc_timestamp_millis(&wire.not_before).is_none()
         || utc_timestamp_millis(&wire.not_after).is_none()
         || utc_timestamp_millis(&wire.not_after) <= utc_timestamp_millis(&wire.not_before)
@@ -967,20 +947,19 @@ fn certificate_from_wire(
     })
 }
 
-fn valid_text(value: &str, maximum: usize) -> bool {
-    value.len() <= maximum && value.trim() == value && !value.chars().any(char::is_control)
+fn valid_text(value: &str) -> bool {
+    value.trim() == value && !value.chars().any(char::is_control)
 }
 
 fn valid_optional_text(value: Option<&str>) -> bool {
-    value.is_none_or(|value| !value.is_empty() && valid_text(value, MAX_CERTIFICATE_TEXT_BYTES))
+    value.is_none_or(|value| !value.is_empty() && valid_text(value))
 }
 
 fn valid_usage_values(values: Option<&[String]>) -> bool {
     values.is_none_or(|values| {
-        values.len() <= MAX_FILTER_VALUES
-            && values
-                .iter()
-                .all(|value| !value.is_empty() && valid_text(value, MAX_CERTIFICATE_TEXT_BYTES))
+        values
+            .iter()
+            .all(|value| !value.is_empty() && valid_text(value))
             && values.iter().collect::<HashSet<_>>().len() == values.len()
     })
 }
@@ -1072,14 +1051,12 @@ fn certificate_supports_renewal_configuration(certificate: &Certificate) -> bool
         && certificate.enrollment_type.as_deref() == Some("api")
 }
 
-fn normalize_lifecycle_pem(value: &str, maximum: usize) -> Option<String> {
-    (!value.is_empty() && value.len() <= maximum)
-        .then(|| normalize_pem(value))
-        .flatten()
+fn normalize_lifecycle_pem(value: &str) -> Option<String> {
+    (!value.is_empty()).then(|| normalize_pem(value)).flatten()
 }
 
 fn normalize_lifecycle_certificate(value: &str) -> Option<String> {
-    let value = normalize_lifecycle_pem(value, MAX_CERTIFICATE_PEM_BYTES)?;
+    let value = normalize_lifecycle_pem(value)?;
     let values = certificate_bundle_der(&value)?;
     (values.len() == 1
         && X509Certificate::from_der(&values[0]).is_ok_and(|(remainder, _)| remainder.is_empty()))
@@ -1090,7 +1067,7 @@ fn normalize_lifecycle_chain(value: &str) -> Option<String> {
     if value.is_empty() {
         return Some(String::new());
     }
-    let value = normalize_lifecycle_pem(value, MAX_CERTIFICATE_CHAIN_PEM_BYTES)?;
+    let value = normalize_lifecycle_pem(value)?;
     let values = certificate_bundle_der(&value)?;
     (!values.is_empty()
         && values.iter().all(|der| {
@@ -1304,7 +1281,6 @@ fn renewed_certificate_from_wire(
     if certificate_id.as_str() == before.id
         || certificate_serial_values_match(&wire.serial_number, &before.serial_number)
         || wire.serial_number.is_empty()
-        || wire.serial_number.len() > MAX_SERIAL_NUMBER_BYTES
         || !wire
             .serial_number
             .bytes()
@@ -1322,18 +1298,9 @@ fn renewed_certificate_from_wire(
     };
     let certificate_chain = normalize_lifecycle_chain(&wire.certificate_chain)
         .ok_or(ResourceError::InvalidCertificateLifecycleResponse)?;
-    let private_key =
-        normalize_lifecycle_pem(wire.private_key.expose_secret(), MAX_CERTIFICATE_PEM_BYTES)
-            .map(SecretValue::new)
-            .ok_or(ResourceError::InvalidCertificateLifecycleResponse)?;
-    let total = [
-        certificate.len(),
-        issuing_ca_certificate.len(),
-        certificate_chain.len(),
-        private_key.expose_secret().len(),
-    ]
-    .into_iter()
-    .try_fold(0_usize, usize::checked_add);
+    let private_key = normalize_lifecycle_pem(wire.private_key.expose_secret())
+        .map(SecretValue::new)
+        .ok_or(ResourceError::InvalidCertificateLifecycleResponse)?;
     let certificate_der = certificate_bundle_der(&certificate)
         .and_then(|mut values| (values.len() == 1).then(|| values.pop()).flatten())
         .ok_or(ResourceError::InvalidCertificateLifecycleResponse)?;
@@ -1341,7 +1308,6 @@ fn renewed_certificate_from_wire(
         .map_err(|_| ResourceError::InvalidCertificateLifecycleResponse)?;
     let validation_time = ASN1Time::now();
     if !remainder.is_empty()
-        || total.is_none_or(|total| total > MAX_CERTIFICATE_LIFECYCLE_MATERIAL_BYTES)
         || !parsed.validity().is_valid_at(validation_time)
         || !certificate_serial_matches(&parsed, &wire.serial_number)
         || !lifecycle_certificate_is_end_entity(&parsed)
@@ -1422,7 +1388,6 @@ fn public_material_from_wire(
         .is_some_and(|constraints| constraints.value.ca);
     if !remainder.is_empty()
         || wire.serial_number.is_empty()
-        || wire.serial_number.len() > MAX_SERIAL_NUMBER_BYTES
         || !certificate_serial_matches(&parsed, &wire.serial_number)
         || !certificate_serial_values_match(&wire.serial_number, &before.serial_number)
         || !certificate_subject_values_match(
@@ -1464,9 +1429,8 @@ fn bundle_from_wire(
     let private_key = wire
         .private_key
         .map(|value| {
-            let normalized =
-                normalize_lifecycle_pem(value.expose_secret(), MAX_CERTIFICATE_PEM_BYTES)
-                    .ok_or(ResourceError::InvalidCertificateMaterialResponse)?;
+            let normalized = normalize_lifecycle_pem(value.expose_secret())
+                .ok_or(ResourceError::InvalidCertificateMaterialResponse)?;
             let certificate_der = certificate_bundle_der(&public.certificate)
                 .and_then(|mut values| (values.len() == 1).then(|| values.pop()).flatten())
                 .ok_or(ResourceError::InvalidCertificateMaterialResponse)?;
@@ -1509,9 +1473,7 @@ fn import_response_matches_request(
     };
     let private_key = match wire.private_key.as_ref() {
         Some(value) if !value.expose_secret().is_empty() => {
-            let Some(normalized) =
-                normalize_lifecycle_pem(value.expose_secret(), MAX_CERTIFICATE_PEM_BYTES)
-            else {
+            let Some(normalized) = normalize_lifecycle_pem(value.expose_secret()) else {
                 return false;
             };
             Some(normalized)
@@ -1584,13 +1546,28 @@ fn imported_certificate_serial(request: &ImportCertificateRequest) -> Option<Str
     })
 }
 
+/// Say that a change may have been applied, keeping the error that left it open.
+pub(crate) fn outcome_unknown(
+    outcome: ResourceError,
+) -> impl FnOnce(ResourceError) -> ResourceError {
+    |cause| ResourceError::OutcomeUnknown {
+        outcome: Box::new(outcome),
+        cause: Box::new(cause),
+    }
+}
+
 fn lifecycle_unknown(error: ClientError, unknown: ResourceError) -> ResourceError {
-    match error {
-        ClientError::Transport(_)
+    let uncertain = match error {
+        ClientError::Transport(..)
         | ClientError::ResponseTooLarge { .. }
-        | ClientError::InvalidMutationResponse => unknown,
-        ClientError::Api(ref failure) if failure.kind() == ApiErrorKind::Server => unknown,
-        other => ResourceError::Client(other),
+        | ClientError::InvalidMutationResponse(_) => true,
+        ClientError::Api(ref failure) => failure.kind() == ApiErrorKind::Server,
+        _ => false,
+    };
+    if uncertain {
+        outcome_unknown(unknown)(error.into())
+    } else {
+        error.into()
     }
 }
 
@@ -1604,7 +1581,7 @@ impl InfisicalClient {
         &self,
         mut request: CertificateListRequest,
     ) -> Result<Page<Certificate>, ResourceError> {
-        request.page = request.page.clamped_to(100);
+        request.page = request.page.clamped_to(CERTIFICATE_SEARCH_PAGE_SIZE);
         let response = self
             .execute_observable_read_body::<SearchCertificates>(&SearchCertificatesRequest {
                 project_id: request.project_id.clone(),
@@ -1705,7 +1682,7 @@ impl InfisicalClient {
     ) -> Result<Vec<Certificate>, ResourceError> {
         let request = CertificateListRequest::new(
             project_id.clone(),
-            PageRequest::new(0, MAX_PAGE_SIZE)?,
+            PageRequest::new(0, CERTIFICATE_SEARCH_PAGE_SIZE)?,
             Some(serial_number.to_owned()),
             None,
             None,
@@ -1733,16 +1710,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a typed confirmation, project scope, upstream, or unknown-outcome error.
+    /// Returns a typed project scope, upstream, or unknown-outcome error.
     pub async fn import_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         certificate_import: CertificateImport,
-        confirm: bool,
     ) -> Result<Certificate, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateImportNotConfirmed);
-        }
         let request = ImportCertificateRequest {
             project_id: project_id.clone(),
             certificate_pem: certificate_import.certificate,
@@ -1772,7 +1745,9 @@ impl InfisicalClient {
         let mut imported = self
             .certificates_by_serial(project_id, &requested_serial)
             .await
-            .map_err(|_| ResourceError::CertificateImportOutcomeUnknown)?
+            .map_err(outcome_unknown(
+                ResourceError::CertificateImportOutcomeUnknown,
+            ))?
             .into_iter()
             .filter(|certificate| {
                 !existing_ids.contains(&certificate.id)
@@ -1810,20 +1785,16 @@ impl InfisicalClient {
         public_material_from_wire(response, project_id, &before)
     }
 
-    /// Reveal one complete certificate bundle after explicit confirmation.
+    /// Reveal one complete certificate bundle.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, typed client, scope, or response-contract error.
+    /// Returns a typed client, scope, or response-contract error.
     pub async fn reveal_certificate_bundle(
         &self,
         project_id: &CertificateAuthorityProjectId,
         certificate_id: &CertificateId,
-        confirm: bool,
     ) -> Result<CertificateBundle, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateMaterialRevealNotConfirmed);
-        }
         let before = self.get_certificate(project_id, certificate_id).await?;
         let response = self
             .execute_observable_read::<GetCertificateBundle>(&CertificateMaterialQuery {
@@ -1833,20 +1804,16 @@ impl InfisicalClient {
         bundle_from_wire(response, project_id, &before)
     }
 
-    /// Reveal one certificate private key after explicit confirmation.
+    /// Reveal one certificate private key.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation, typed client, scope, custody, or response-contract error.
+    /// Returns a typed client, scope, custody, or response-contract error.
     pub async fn reveal_certificate_private_key(
         &self,
         project_id: &CertificateAuthorityProjectId,
         certificate_id: &CertificateId,
-        confirm: bool,
     ) -> Result<CertificatePrivateKey, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateMaterialRevealNotConfirmed);
-        }
         let before = self.get_certificate(project_id, certificate_id).await?;
         if !before.has_private_key {
             return Err(ResourceError::CertificatePrivateKeyUnavailable);
@@ -1862,9 +1829,8 @@ impl InfisicalClient {
                 certificate_id: certificate_id.clone(),
             })
             .await?;
-        let private_key =
-            normalize_lifecycle_pem(response.0.expose_secret(), MAX_CERTIFICATE_PEM_BYTES)
-                .ok_or(ResourceError::InvalidCertificateMaterialResponse)?;
+        let private_key = normalize_lifecycle_pem(response.0.expose_secret())
+            .ok_or(ResourceError::InvalidCertificateMaterialResponse)?;
         let certificate_der = certificate_bundle_der(&public.certificate)
             .and_then(|mut values| (values.len() == 1).then(|| values.pop()).flatten())
             .ok_or(ResourceError::InvalidCertificateMaterialResponse)?;
@@ -1885,17 +1851,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a typed confirmation, scope, state, upstream, or unknown-outcome error.
+    /// Returns a typed scope, state, upstream, or unknown-outcome error.
     pub async fn renew_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         certificate_id: &CertificateId,
         remove_roots_from_chain: bool,
-        confirm: bool,
     ) -> Result<RenewedCertificate, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateRenewalNotConfirmed);
-        }
         let before = self.get_certificate(project_id, certificate_id).await?;
         if !certificate_supports_managed_renewal(&before) {
             return Err(ResourceError::InvalidCertificateLifecycleState);
@@ -1911,13 +1873,17 @@ impl InfisicalClient {
             })?;
         let renewed =
             renewed_certificate_from_wire(response, project_id, &before, remove_roots_from_chain)
-                .map_err(|_| ResourceError::CertificateRenewalOutcomeUnknown)?;
+                .map_err(outcome_unknown(
+                ResourceError::CertificateRenewalOutcomeUnknown,
+            ))?;
         let renewed_id = CertificateId::new(renewed.certificate_id.clone())
             .map_err(|_| ResourceError::CertificateRenewalOutcomeUnknown)?;
         let after = self
             .get_certificate(project_id, &renewed_id)
             .await
-            .map_err(|_| ResourceError::CertificateRenewalOutcomeUnknown)?;
+            .map_err(outcome_unknown(
+                ResourceError::CertificateRenewalOutcomeUnknown,
+            ))?;
         if !renewed_inventory_matches_source(&before, &after, &renewed) {
             return Err(ResourceError::CertificateRenewalOutcomeUnknown);
         }
@@ -1928,17 +1894,13 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a typed confirmation, scope, state, upstream, or unknown-outcome error.
+    /// Returns a typed scope, state, upstream, or unknown-outcome error.
     pub async fn revoke_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         certificate_id: &CertificateId,
         reason: CertificateRevocationReason,
-        confirm: bool,
     ) -> Result<CertificateRevocation, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateRevocationNotConfirmed);
-        }
         let before = self.get_certificate(project_id, certificate_id).await?;
         if before.status != CertificateStatus::Active || !certificate_is_end_entity(&before) {
             return Err(ResourceError::InvalidCertificateLifecycleState);
@@ -1952,7 +1914,7 @@ impl InfisicalClient {
             .map_err(|error| {
                 lifecycle_unknown(error, ResourceError::CertificateRevocationOutcomeUnknown)
             })?;
-        if !valid_text(&response.message, MAX_CERTIFICATE_TEXT_BYTES)
+        if !valid_text(&response.message)
             || response.message.is_empty()
             || response.serial_number != before.serial_number
             || utc_timestamp_millis(&response.revoked_at).is_none()
@@ -2003,7 +1965,7 @@ impl InfisicalClient {
                 )
             })?;
         if response.message.is_empty()
-            || !valid_text(&response.message, MAX_CERTIFICATE_TEXT_BYTES)
+            || !valid_text(&response.message)
             || response.renew_before_days != renew_before_days
         {
             return Err(ResourceError::CertificateRenewalConfigurationOutcomeUnknown);
@@ -2020,16 +1982,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     ///
-    /// Returns a typed confirmation, scope, upstream, or unknown-outcome error.
+    /// Returns a typed scope, upstream, or unknown-outcome error.
     pub async fn delete_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         certificate_id: &CertificateId,
-        confirm: bool,
     ) -> Result<Certificate, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::CertificateDeletionNotConfirmed);
-        }
         let before = self.get_certificate(project_id, certificate_id).await?;
         if !certificate_is_end_entity(&before) {
             return Err(ResourceError::InvalidCertificateLifecycleState);
@@ -2042,8 +2000,9 @@ impl InfisicalClient {
             .map_err(|error| {
                 lifecycle_unknown(error, ResourceError::CertificateDeletionOutcomeUnknown)
             })?;
-        let deleted = certificate_from_wire(response.certificate, project_id)
-            .map_err(|_| ResourceError::CertificateDeletionOutcomeUnknown)?;
+        let deleted = certificate_from_wire(response.certificate, project_id).map_err(
+            outcome_unknown(ResourceError::CertificateDeletionOutcomeUnknown),
+        )?;
         if deleted.id != before.id
             || deleted.serial_number != before.serial_number
             || deleted.status != before.status
@@ -2559,7 +2518,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn import_is_confirmed_scoped_once_and_reconciled_by_serial() {
+    async fn import_is_scoped_once_and_reconciled_by_serial() {
         let server = MockServer::start().await;
         mount_login(&server, "certificate-import-token").await;
         mount_import_inventory_sequence(
@@ -2588,7 +2547,7 @@ mod tests {
             .await;
         let imported = InfisicalClient::new(settings(&server))
             .unwrap()
-            .import_certificate(&project_id(), certificate_import(true), true)
+            .import_certificate(&project_id(), certificate_import(true))
             .await
             .unwrap();
         assert_eq!(imported.id, CERTIFICATE_ID);
@@ -2619,7 +2578,7 @@ mod tests {
 
         let imported = InfisicalClient::new(settings(&server))
             .unwrap()
-            .import_certificate(&project_id(), certificate_import(true), true)
+            .import_certificate(&project_id(), certificate_import(true))
             .await
             .unwrap();
 
@@ -2646,7 +2605,7 @@ mod tests {
 
         let error = InfisicalClient::new(settings(&server))
             .unwrap()
-            .import_certificate(&project_id(), certificate_import(true), true)
+            .import_certificate(&project_id(), certificate_import(true))
             .await
             .unwrap_err();
 
@@ -2686,27 +2645,13 @@ mod tests {
 
         let error = InfisicalClient::new(settings(&server))
             .unwrap()
-            .import_certificate(&project_id(), certificate_import(true), true)
+            .import_certificate(&project_id(), certificate_import(true))
             .await
             .unwrap_err();
 
         assert!(matches!(
             error,
             ResourceError::InvalidCertificateInventoryScope
-        ));
-    }
-
-    #[tokio::test]
-    async fn import_confirmation_precedes_authentication_and_upload() {
-        let server = MockServer::start().await;
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .import_certificate(&project_id(), certificate_import(true), false)
-            .await
-            .unwrap_err();
-        assert!(matches!(
-            error,
-            ResourceError::CertificateImportNotConfirmed
         ));
     }
 
@@ -2742,7 +2687,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn confirmed_bundle_and_private_key_are_correlated_to_the_leaf() {
+    async fn bundle_and_private_key_are_correlated_to_the_leaf() {
         let bundle_server = MockServer::start().await;
         mount_login(&bundle_server, "certificate-bundle-token").await;
         mount_certificate_preflight(&bundle_server, imported_certificate_value(true)).await;
@@ -2761,11 +2706,7 @@ mod tests {
             .await;
         let bundle = InfisicalClient::new(settings(&bundle_server))
             .unwrap()
-            .reveal_certificate_bundle(
-                &project_id(),
-                &CertificateId::new(CERTIFICATE_ID).unwrap(),
-                true,
-            )
+            .reveal_certificate_bundle(&project_id(), &CertificateId::new(CERTIFICATE_ID).unwrap())
             .await
             .unwrap();
         assert_eq!(bundle.serial_number, "A1B2");
@@ -2802,7 +2743,6 @@ mod tests {
             .reveal_certificate_private_key(
                 &project_id(),
                 &CertificateId::new(CERTIFICATE_ID).unwrap(),
-                true,
             )
             .await
             .unwrap();
@@ -2935,14 +2875,12 @@ mod tests {
                 &project_id(),
                 &CertificateId::new(CERTIFICATE_ID).unwrap(),
                 false,
-                true,
             )
             .await
             .unwrap();
         assert_eq!(renewed.previous_certificate_id, CERTIFICATE_ID);
         assert_eq!(renewed.certificate_id, renewed_id);
         assert_eq!(renewed.request_id, request_id);
-        assert!(!format!("{renewed:?}").contains(private_key_fixture()));
     }
 
     #[tokio::test]
@@ -2980,10 +2918,10 @@ mod tests {
                     &project_id(),
                     &CertificateId::new(CERTIFICATE_ID).unwrap(),
                     false,
-                    true,
                 )
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateRenewalOutcomeUnknown
         );
     }
@@ -3022,10 +2960,10 @@ mod tests {
                     &project_id(),
                     &CertificateId::new(CERTIFICATE_ID).unwrap(),
                     false,
-                    true,
                 )
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateRenewalOutcomeUnknown
         );
     }
@@ -3110,10 +3048,10 @@ mod tests {
                         &project_id(),
                         &CertificateId::new(CERTIFICATE_ID).unwrap(),
                         false,
-                        true,
                     )
                     .await
-                    .unwrap_err(),
+                    .unwrap_err()
+                    .outcome(),
                 ResourceError::CertificateRenewalOutcomeUnknown,
                 "field {field} drift was accepted"
             );
@@ -3157,10 +3095,10 @@ mod tests {
                     &project_id(),
                     &CertificateId::new(CERTIFICATE_ID).unwrap(),
                     true,
-                    true,
                 )
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateRenewalOutcomeUnknown
         );
     }
@@ -3196,10 +3134,10 @@ mod tests {
                     &project_id(),
                     &CertificateId::new(CERTIFICATE_ID).unwrap(),
                     false,
-                    true,
                 )
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateRenewalOutcomeUnknown
         );
     }
@@ -3234,10 +3172,10 @@ mod tests {
                     &project_id(),
                     &CertificateId::new(CERTIFICATE_ID).unwrap(),
                     false,
-                    true,
                 )
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateRenewalOutcomeUnknown
         );
     }
@@ -3270,10 +3208,10 @@ mod tests {
                     &project_id(),
                     &CertificateId::new(CERTIFICATE_ID).unwrap(),
                     false,
-                    true,
                 )
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateRenewalOutcomeUnknown
         );
     }
@@ -3302,7 +3240,6 @@ mod tests {
                 &project_id(),
                 &CertificateId::new(CERTIFICATE_ID).unwrap(),
                 CertificateRevocationReason::KeyCompromise,
-                true,
             )
             .await
             .unwrap();
@@ -3374,11 +3311,7 @@ mod tests {
             .await;
         let deleted = InfisicalClient::new(settings(&server))
             .unwrap()
-            .delete_certificate(
-                &project_id(),
-                &CertificateId::new(CERTIFICATE_ID).unwrap(),
-                true,
-            )
+            .delete_certificate(&project_id(), &CertificateId::new(CERTIFICATE_ID).unwrap())
             .await
             .unwrap();
         assert_eq!(deleted.id, CERTIFICATE_ID);
@@ -3424,11 +3357,13 @@ mod tests {
 
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let certificate_id = CertificateId::new(CERTIFICATE_ID).unwrap();
+        let error = client
+            .renew_certificate(&project_id(), &certificate_id, false)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("HTTP 500"), "{error}");
         assert_eq!(
-            client
-                .renew_certificate(&project_id(), &certificate_id, false, true)
-                .await
-                .unwrap_err(),
+            error.outcome(),
             ResourceError::CertificateRenewalOutcomeUnknown
         );
         assert_eq!(
@@ -3437,10 +3372,10 @@ mod tests {
                     &project_id(),
                     &certificate_id,
                     CertificateRevocationReason::KeyCompromise,
-                    true,
                 )
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateRevocationOutcomeUnknown
         );
         assert_eq!(
@@ -3451,14 +3386,16 @@ mod tests {
                     CertificateRenewalConfigurationChange::renew_before_days(14).unwrap(),
                 )
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateRenewalConfigurationOutcomeUnknown
         );
         assert_eq!(
             client
-                .delete_certificate(&project_id(), &certificate_id, true)
+                .delete_certificate(&project_id(), &certificate_id)
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateDeletionOutcomeUnknown
         );
     }
@@ -3491,10 +3428,10 @@ mod tests {
                     &project_id(),
                     &CertificateId::new(CERTIFICATE_ID).unwrap(),
                     false,
-                    true,
                 )
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateRenewalOutcomeUnknown
         );
     }
@@ -3523,10 +3460,10 @@ mod tests {
                     &project_id(),
                     &CertificateId::new(CERTIFICATE_ID).unwrap(),
                     CertificateRevocationReason::KeyCompromise,
-                    true,
                 )
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateRevocationOutcomeUnknown
         );
     }
@@ -3556,7 +3493,8 @@ mod tests {
                     CertificateRenewalConfigurationChange::renew_before_days(14).unwrap(),
                 )
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateRenewalConfigurationOutcomeUnknown
         );
     }
@@ -3582,19 +3520,16 @@ mod tests {
         assert_eq!(
             InfisicalClient::new(settings(&server))
                 .unwrap()
-                .delete_certificate(
-                    &project_id(),
-                    &CertificateId::new(CERTIFICATE_ID).unwrap(),
-                    true,
-                )
+                .delete_certificate(&project_id(), &CertificateId::new(CERTIFICATE_ID).unwrap(),)
                 .await
-                .unwrap_err(),
+                .unwrap_err()
+                .outcome(),
             ResourceError::CertificateDeletionOutcomeUnknown
         );
     }
 
     #[tokio::test]
-    async fn confirmed_lifecycle_operations_reject_an_invalid_source_state_before_mutation() {
+    async fn lifecycle_operations_reject_an_invalid_source_state_before_mutation() {
         let server = MockServer::start().await;
         mount_login(&server, "certificate-state-token").await;
         let mut revoked = certificate_value(PROJECT_ID);
@@ -3609,7 +3544,6 @@ mod tests {
                     &project_id(),
                     &CertificateId::new(CERTIFICATE_ID).unwrap(),
                     CertificateRevocationReason::Superseded,
-                    true,
                 )
                 .await
                 .unwrap_err(),
@@ -3629,7 +3563,7 @@ mod tests {
         let certificate_id = CertificateId::new(CERTIFICATE_ID).unwrap();
         assert_eq!(
             client
-                .renew_certificate(&project_id(), &certificate_id, false, true)
+                .renew_certificate(&project_id(), &certificate_id, false)
                 .await
                 .unwrap_err(),
             ResourceError::InvalidCertificateLifecycleState
@@ -3651,7 +3585,6 @@ mod tests {
                     &project_id(),
                     &certificate_id,
                     CertificateRevocationReason::Superseded,
-                    true,
                 )
                 .await
                 .unwrap_err(),
@@ -3659,7 +3592,7 @@ mod tests {
         );
         assert_eq!(
             client
-                .delete_certificate(&project_id(), &certificate_id, true)
+                .delete_certificate(&project_id(), &certificate_id)
                 .await
                 .unwrap_err(),
             ResourceError::InvalidCertificateLifecycleState
@@ -3682,7 +3615,6 @@ mod tests {
                     &project_id(),
                     &certificate_id,
                     CertificateRevocationReason::Superseded,
-                    true,
                 )
                 .await
                 .unwrap_err(),
@@ -3690,44 +3622,10 @@ mod tests {
         );
         assert_eq!(
             client
-                .delete_certificate(&project_id(), &certificate_id, true)
+                .delete_certificate(&project_id(), &certificate_id)
                 .await
                 .unwrap_err(),
             ResourceError::InvalidCertificateLifecycleState
         );
-    }
-
-    #[tokio::test]
-    async fn lifecycle_confirmations_fail_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let certificate_id = CertificateId::new(CERTIFICATE_ID).unwrap();
-        assert_eq!(
-            client
-                .renew_certificate(&project_id(), &certificate_id, false, false)
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateRenewalNotConfirmed
-        );
-        assert_eq!(
-            client
-                .revoke_certificate(
-                    &project_id(),
-                    &certificate_id,
-                    CertificateRevocationReason::Unspecified,
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateRevocationNotConfirmed
-        );
-        assert_eq!(
-            client
-                .delete_certificate(&project_id(), &certificate_id, false)
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateDeletionNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 }

@@ -12,13 +12,6 @@ use crate::{
     resources::paginate_with,
 };
 
-/// Maximum users accepted by one project invitation call.
-pub const MAX_PROJECT_MEMBERSHIP_BATCH_SIZE: usize = 50;
-/// Maximum long-lived roles accepted by one membership mutation.
-pub const MAX_PROJECT_MEMBERSHIP_ROLES: usize = 10;
-const MAX_MEMBER_HANDLE_BYTES: usize = 254;
-const MAX_ROLE_SLUG_BYTES: usize = 128;
-
 /// A validated built-in or custom project-role slug.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, JsonSchema)]
 #[serde(transparent)]
@@ -33,7 +26,6 @@ impl ProjectRoleSlug {
     pub fn new(value: impl Into<String>) -> Result<Self, ProjectMembershipInputError> {
         let value = value.into();
         if value.is_empty()
-            || value.len() > MAX_ROLE_SLUG_BYTES
             || value.trim() != value
             || !value.bytes().all(|byte| {
                 byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
@@ -62,7 +54,7 @@ impl ProjectMembershipRoles {
     ///
     /// Returns an error for an empty, oversized, or duplicate role set.
     pub fn new(roles: Vec<ProjectRoleSlug>) -> Result<Self, ProjectMembershipInputError> {
-        if roles.is_empty() || roles.len() > MAX_PROJECT_MEMBERSHIP_ROLES {
+        if roles.is_empty() {
             return Err(ProjectMembershipInputError::InvalidRoleCount);
         }
         let unique: HashSet<&str> = roles.iter().map(ProjectRoleSlug::as_str).collect();
@@ -111,7 +103,7 @@ impl ProjectUserInvitation {
             .len()
             .checked_add(usernames.len())
             .ok_or(ProjectMembershipInputError::InvalidPrincipalCount)?;
-        if principal_count == 0 || principal_count > MAX_PROJECT_MEMBERSHIP_BATCH_SIZE {
+        if principal_count == 0 {
             return Err(ProjectMembershipInputError::InvalidPrincipalCount);
         }
         if emails.iter().any(|email| !is_valid_email(email)) {
@@ -141,7 +133,6 @@ impl ProjectUserInvitation {
 
 fn is_valid_username(value: &str) -> bool {
     !value.is_empty()
-        && value.len() <= MAX_MEMBER_HANDLE_BYTES
         && value.trim() == value
         && value.bytes().all(|byte| {
             byte.is_ascii_lowercase()
@@ -356,19 +347,17 @@ impl From<Vec<ProjectMembershipRole>> for ProjectMembershipRoleSet {
 
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectMembershipInputError {
-    #[error("project membership batches must contain between 1 and 50 users")]
+    #[error("project membership batches must name at least one user")]
     InvalidPrincipalCount,
     #[error("project member email addresses must be lowercase, bounded, and syntactically valid")]
     InvalidEmail,
-    #[error("project member usernames must be lowercase and contain at most 254 safe ASCII bytes")]
+    #[error("project member usernames must be lowercase safe ASCII")]
     InvalidUsername,
     #[error("project membership batches must not contain duplicate users")]
     DuplicatePrincipal,
-    #[error("project memberships must contain between 1 and 10 long-lived roles")]
+    #[error("project memberships must contain at least one role")]
     InvalidRoleCount,
-    #[error(
-        "project role slugs must contain 1 to 128 lowercase letters, numbers, hyphens, or underscores"
-    )]
+    #[error("project role slugs must contain lowercase letters, numbers, hyphens, or underscores")]
     InvalidRoleSlug,
     #[error("project memberships must not contain duplicate role slugs")]
     DuplicateRole,
@@ -860,22 +849,18 @@ impl InfisicalClient {
             .collect())
     }
 
-    /// Replace every role on one human-user membership after explicit confirmation.
+    /// Replace every role on one human-user membership.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. Omitted temporary roles are removed,
+    /// Returns a typed client error. Omitted temporary roles are removed,
     /// and the mutation is sent once.
     pub async fn update_project_user_membership(
         &self,
         project_id: &ProjectId,
         membership_id: &crate::ProjectMembershipId,
         roles: ProjectMembershipRoles,
-        confirm_replace_all_roles: bool,
     ) -> Result<Vec<ProjectMembershipRole>, ResourceError> {
-        if !confirm_replace_all_roles {
-            return Err(ResourceError::ProjectMembershipRoleReplacementNotConfirmed);
-        }
         let response = self
             .execute_mutation::<UpdateUserMembership>(&UpdateUserMembershipRequest {
                 project_id: project_id.clone(),
@@ -886,20 +871,16 @@ impl InfisicalClient {
         Ok(response.roles)
     }
 
-    /// Delete one human-user project membership after explicit confirmation.
+    /// Delete one human-user project membership.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn delete_project_user_membership(
         &self,
         project_id: &ProjectId,
         membership_id: &crate::ProjectMembershipId,
-        confirm: bool,
     ) -> Result<ProjectMembershipMutationReceipt, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::ProjectMembershipDeletionNotConfirmed);
-        }
         let response = self
             .execute_mutation::<DeleteUserMembership>(&DeleteUserMembershipRequest {
                 project_id: project_id.clone(),
@@ -973,22 +954,18 @@ impl InfisicalClient {
         .await
     }
 
-    /// Replace every role on one machine-identity membership after explicit confirmation.
+    /// Replace every role on one machine-identity membership.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. Omitted temporary roles are removed,
+    /// Returns a typed client error. Omitted temporary roles are removed,
     /// and the mutation is sent once.
     pub async fn update_project_identity_membership(
         &self,
         project_id: &ProjectId,
         identity_id: &IdentityId,
         roles: ProjectMembershipRoles,
-        confirm_replace_all_roles: bool,
     ) -> Result<ProjectMembershipMutationReceipt, ResourceError> {
-        if !confirm_replace_all_roles {
-            return Err(ResourceError::ProjectMembershipRoleReplacementNotConfirmed);
-        }
         self.mutate_project_identity_membership::<UpdateIdentityMembership>(
             project_id,
             identity_id,
@@ -1019,20 +996,16 @@ impl InfisicalClient {
         Ok(response.identity_membership.into())
     }
 
-    /// Delete one machine-identity project membership after explicit confirmation.
+    /// Delete one machine-identity project membership.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn delete_project_identity_membership(
         &self,
         project_id: &ProjectId,
         identity_id: &IdentityId,
-        confirm: bool,
     ) -> Result<ProjectMembershipMutationReceipt, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::ProjectMembershipDeletionNotConfirmed);
-        }
         let response = self
             .execute_mutation::<DeleteIdentityMembership>(&DeleteIdentityMembershipRequest {
                 project_id: project_id.clone(),
@@ -1054,7 +1027,7 @@ mod tests {
     use crate::{
         IdentityId, InfisicalClient, PageRequest, ProjectId, ProjectMembershipId,
         ProjectMembershipInputError, ProjectMembershipRoles, ProjectRoleSlug,
-        ProjectUserInvitation, ResourceError,
+        ProjectUserInvitation,
         test_support::{mount_login, settings},
     };
 
@@ -1436,11 +1409,11 @@ mod tests {
             .await
             .unwrap();
         client
-            .update_project_user_membership(&project_id, &membership_id, roles(&["viewer"]), true)
+            .update_project_user_membership(&project_id, &membership_id, roles(&["viewer"]))
             .await
             .unwrap();
         client
-            .delete_project_user_membership(&project_id, &membership_id, true)
+            .delete_project_user_membership(&project_id, &membership_id)
             .await
             .unwrap();
         client
@@ -1448,66 +1421,12 @@ mod tests {
             .await
             .unwrap();
         client
-            .update_project_identity_membership(&project_id, &identity_id, roles(&["admin"]), true)
+            .update_project_identity_membership(&project_id, &identity_id, roles(&["admin"]))
             .await
             .unwrap();
         client
-            .delete_project_identity_membership(&project_id, &identity_id, true)
+            .delete_project_identity_membership(&project_id, &identity_id)
             .await
             .unwrap();
-    }
-
-    #[tokio::test]
-    async fn unconfirmed_role_replacements_and_deletes_fail_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = ProjectId::new("project-1").unwrap();
-        assert_eq!(
-            client
-                .update_project_user_membership(
-                    &project_id,
-                    &ProjectMembershipId::new("membership-1").unwrap(),
-                    roles(&["member"]),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::ProjectMembershipRoleReplacementNotConfirmed
-        );
-        assert_eq!(
-            client
-                .update_project_identity_membership(
-                    &project_id,
-                    &IdentityId::new("identity-1").unwrap(),
-                    roles(&["member"]),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::ProjectMembershipRoleReplacementNotConfirmed
-        );
-        assert_eq!(
-            client
-                .delete_project_user_membership(
-                    &project_id,
-                    &ProjectMembershipId::new("membership-1").unwrap(),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::ProjectMembershipDeletionNotConfirmed
-        );
-        assert_eq!(
-            client
-                .delete_project_identity_membership(
-                    &project_id,
-                    &IdentityId::new("identity-1").unwrap(),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::ProjectMembershipDeletionNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
     }
 }
