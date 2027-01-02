@@ -758,82 +758,56 @@ host, and host-group lifecycles, plus certificate signing and issuance routes:
 - `GET|POST /api/v1/ssh/host-groups/:sshHostGroupId/hosts[/:sshHostId]`
 - `DELETE /api/v1/ssh/host-groups/:sshHostGroupId/hosts/:sshHostId`
 
-CA creation sends the project ID in its one mutation and rebinds the response,
-avoiding a redundant project read. Internal creation accepts the closed
-RSA-2048, RSA-4096, NIST P-256/P-384, and Ed25519 algorithm set. External
-creation accepts a bounded matching public and unencrypted private key pair.
-The OpenSSH public key is structurally parsed to prove its exact RSA size, NIST
-curve, or Ed25519 family. OpenSSH, PKCS#1 RSA, SEC1 EC, and PKCS#8 private keys
-are structurally parsed and must match that family. The private key
-deserializes directly into a zeroizing value, is sent once to
-Infisical, and cannot enter structured or text output; Infisical remains
-responsible for proving the two halves are the same key. CA replacement is a
-complete name/status replacement. Exact reads and writes bind the response to
-the requested project and CA; the public-key route must equal the key on the
-authenticated CA record.
+CA creation sends the project ID in its one mutation. Internal creation
+accepts the closed RSA-2048, RSA-4096, NIST P-256/P-384, and Ed25519 algorithm
+set. External creation accepts a bounded matching public and unencrypted
+private key pair. The OpenSSH public key is structurally parsed to prove its
+exact RSA size, NIST curve, or Ed25519 family. OpenSSH, PKCS#1 RSA, SEC1 EC,
+and PKCS#8 private keys are structurally parsed and must match that family.
+The private key deserializes directly into a zeroizing value, is sent once to
+Infisical; Infisical remains responsible for proving the two halves are the
+same key. CA replacement is a complete name/status replacement. Results are
+Infisical's JSON reply unchanged. Exact reads and writes first check that the
+CA belongs to the stated project. The public-key tools return Infisical's text
+in `publicKey`.
 
-Template creation and full replacement use one closed issuance policy: canonical
-name, positive canonical TTL and maximum TTL, bounded unique user and host
-patterns, separate user/host certificate flags, and an explicit custom-key-ID
-flag. Project-wide inventory uses the project-scoped route directly. Creation
-requires an active same-project CA because its route is keyed only by CA ID.
-Replacement sends every mutable field in one request so omitted state cannot
-survive accidentally. Lists are bounded and reject duplicate IDs; every exact
-result is rebound to its project, CA, and template target.
+Template creation and full replacement use one closed issuance policy:
+canonical name, positive canonical TTL and maximum TTL, bounded unique user
+and host patterns, separate user/host certificate flags, and an explicit
+custom-key-ID flag. Project-wide inventory uses the project-scoped route
+directly. Creation requires an active same-project CA because its route is
+keyed only by CA ID. Replacement sends every mutable field in one request so
+omitted state cannot survive accidentally. Exact reads and writes first check
+the stated project and CA.
 
 Signing accepts one structurally parsed OpenSSH public key; issuance generates
-one selected supported key pair and reveals the private half only in its own
-result. Both operations validate bounded unique principals, template
-certificate-type and allowlist policy, optional TTL, and optional custom key ID
-before one non-replayed mutation. Their two preflight reads prove the supplied
-project, CA, and template relationship without redundant upstream lookups. The
-returned OpenSSH certificate must be currently valid, signed by the preflighted
-CA, and reflect the exact subject key, serial, certificate type, principals,
-key ID, and requested usable lifetime. Issuance additionally parses the
-unencrypted private key, proves its public half and algorithm match the
-returned public key, and only then exposes the zeroizing private value. Bounded
-past-only backdating from ssh-keygen is accepted, but expiry cannot exceed one
-requested TTL after the response is received. Critical options are always
-rejected. User certificates must contain exactly OpenSSH's default
-`permit-X11-forwarding`, `permit-agent-forwarding`, `permit-port-forwarding`,
-`permit-pty`, and `permit-user-rc` extensions with empty values; host
-certificates must contain no extensions. Infisical remains the persistence,
-permission, and upstream-error authority; the MCP neither retries these
-mutations nor translates Infisical failures into synthetic success.
+one selected supported key pair and returns the private half in its own
+result. Both operations check principals and key IDs for their form, then read
+the CA and the template once each before one non-replayed mutation. The reads
+check the stated project and CA and, for a requested key ID, that the template
+allows one: Infisical replaces a key ID the template does not allow without an
+error. It enforces the CA and template status, certificate types, allowlists,
+and maximum TTL itself. An omitted TTL means the template's default. Infisical
+remains the persistence, permission, and upstream-error authority; the MCP
+neither retries these mutations nor translates Infisical failures into
+synthetic success.
 
-The pinned signing and issuance routes expose no template version or conditional
-precondition. The MCP therefore sends the preflighted effective TTL explicitly,
-but cannot make every template-policy check atomic with the mutation. A
-concurrent policy change remains subject to Infisical's current enforcement; if
-Infisical persists a certificate whose response no longer matches the requested
-semantics, the MCP returns a validation error after that single mutation and
-does not retry it. Callers must reconcile that indeterminate result before
-requesting another certificate.
+The pinned signing and issuance routes expose no template version or
+conditional precondition, so the checks are not atomic with the mutation.
 
-Host creation requires explicit active user and host CA IDs instead of accepting
-Infisical's implicit defaults. Host mutation responses must reflect the complete
-hostname, alias, user and host TTL, immutable CA bindings, and direct login
-policy. Effective login mappings retain direct or inherited provenance and are
-canonicalized by source, login user, usernames, and groups. Host replacement is
-a complete mutable-policy replacement; inherited group policy remains visible
-but is not falsely treated as host-controlled state. The linked-CA key tools
-bind the public route to both the exact host and authenticated CA record.
+Host creation requires explicit active user and host CA IDs instead of
+accepting Infisical's implicit defaults. Effective login mappings name their
+direct or inherited source. Host replacement is a complete mutable-policy
+replacement; inherited group policy remains visible but is not falsely treated
+as host-controlled state.
 
-Host-certificate issuance preflights the exact host and active linked host CA,
-then verifies the single mutation's returned certificate as a host certificate
-for exactly the host's hostname, key ID `host-<host UUID>`, subject key, signer,
-serial, configured TTL, empty critical options, and empty extensions. A
-concurrent host-policy change can still make the persisted result
-indeterminate; a failed post-mutation verification is returned as an error and
-is never retried.
+Host-certificate issuance checks the stated project and that the linked host
+CA is active, then performs one mutation that is never retried.
 
-Host-group inventory carries bounded reflected host counts. Create and replace
-send one complete group name and login policy. Membership listing is bounded,
-rejects duplicate IDs, requires the returned count and membership filter to
-agree, and binds the group through an exact project preflight. Add and remove
-preflight both the group and host in parallel, perform one bodyless mutation,
-and return a route-bound ID/project/hostname receipt; they avoid a follow-up read
-that could race another membership change.
+Host-group inventory carries host counts. Create and replace send one complete
+group name and login policy. Membership listing first checks that the group
+belongs to the stated project. Add and remove check both the group and host in
+parallel, perform one bodyless mutation, and return Infisical's host record.
 
 All thirty operations are reached through executors the manifest classifies
 high risk and PII-bearing; Infisical audits their GETs and their mutations

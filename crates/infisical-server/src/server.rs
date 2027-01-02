@@ -3074,9 +3074,9 @@ mod tests {
         .await;
 
         assert_eq!(response["result"]["isError"], false);
-        assert_eq!(response["result"]["structuredContent"]["id"], ca_id);
+        assert_eq!(response["result"]["structuredContent"]["ca"]["id"], ca_id);
         assert_eq!(
-            response["result"]["structuredContent"]["publicKey"],
+            response["result"]["structuredContent"]["ca"]["publicKey"],
             public_key
         );
         let compatibility: Value = serde_json::from_str(

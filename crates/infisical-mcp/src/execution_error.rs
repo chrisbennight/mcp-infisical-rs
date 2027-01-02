@@ -348,17 +348,7 @@ impl ExecutionError {
             | ResourceError::InvalidCodeSignerScope
             | ResourceError::InvalidCodeSignerState
             | ResourceError::InvalidCodeSignerCertificateState
-            | ResourceError::MissingCodeSignerCertificatePrivateKey
-            | ResourceError::InvalidSshCertificateAuthorityScope
-            | ResourceError::InvalidSshCertificateAuthorityState
-            | ResourceError::InvalidSshCertificateTemplateScope
-            | ResourceError::InvalidSshCertificateTemplateState
-            | ResourceError::SshCertificateTypeNotAllowed
-            | ResourceError::SshCertificatePrincipalNotAllowed
-            | ResourceError::SshCertificateTtlNotAllowed
-            | ResourceError::SshCertificateCustomKeyIdNotAllowed
-            | ResourceError::InvalidSshHostScope
-            | ResourceError::InvalidSshHostGroupScope => Self::new(
+            | ResourceError::MissingCodeSignerCertificatePrivateKey => Self::new(
                 Category::Validation,
                 Effect::Unknown,
                 Recovery::CorrectRequest,
@@ -366,10 +356,7 @@ impl ExecutionError {
             ),
             ResourceError::CertificateIssuanceResponseUnverified { .. }
             | ResourceError::CollectionTooLarge
-            | ResourceError::InvalidAuditLogResponse
             | ResourceError::InvalidAppAutomationResponse
-            | ResourceError::InvalidDynamicSecretResponse
-            | ResourceError::InvalidDynamicSecretLeaseResponse
             | ResourceError::InvalidKmsResponse
             | ResourceError::InvalidCertificateAuthorityResponse
             | ResourceError::InvalidCertificatePolicyResponse
@@ -388,13 +375,7 @@ impl ExecutionError {
             | ResourceError::CertificateIssuanceOutcomeUnknown
             | ResourceError::InvalidCertificateProfileResponse
             | ResourceError::InvalidCodeSignerResponse
-            | ResourceError::InvalidCodeSignerGovernanceResponse
-            | ResourceError::InvalidSshCertificateAuthorityResponse
-            | ResourceError::InvalidSshCertificateTemplateResponse
-            | ResourceError::InvalidSshCertificateResponse
-            | ResourceError::InvalidSshHostResponse
-            | ResourceError::InvalidSshHostGroupResponse
-            | ResourceError::InvalidSshHostGroupMembershipResponse => Self::new(
+            | ResourceError::InvalidCodeSignerGovernanceResponse => Self::new(
                 Category::ResponseValidation,
                 Effect::Unknown,
                 Recovery::Reconcile,

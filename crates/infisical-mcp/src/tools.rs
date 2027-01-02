@@ -102,12 +102,12 @@ use infisical_api::{
     GitHubSyncVisibility, GroupChanges, GroupId, GroupMemberChange, GroupMemberTypeFilter,
     GroupProjectFilter, IdentityChange, IdentityCreation, IdentityId, IdentityName,
     InfisicalClient, InternalCertificateAuthority, InternalCertificateAuthorityChange,
-    InternalCertificateAuthorityCreation, InternalCertificateAuthorityType, IssuedSshCertificate,
-    KmsBulkImportEntry, KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData,
-    KmsDecryptedData, KmsKey, KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId,
-    KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage, KmsPrivateKey, KmsPublicKey,
-    KmsSignature, KmsSigningAlgorithm, KmsSigningAlgorithms, KmsVerification, KubernetesAuthChange,
-    KubernetesAuthSettings, KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
+    InternalCertificateAuthorityCreation, InternalCertificateAuthorityType, KmsBulkImportEntry,
+    KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData, KmsDecryptedData, KmsKey,
+    KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId, KmsKeyListRequest, KmsKeyMaterial,
+    KmsKeyName, KmsKeyUsage, KmsPrivateKey, KmsPublicKey, KmsSignature, KmsSigningAlgorithm,
+    KmsSigningAlgorithms, KmsVerification, KubernetesAuthChange, KubernetesAuthSettings,
+    KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
     KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, NewProjectSlug, OrganizationId,
     OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, ProjectChange, ProjectCreation,
     ProjectDescription, ProjectId, ProjectKind, ProjectMembershipId, ProjectMembershipRoles,
@@ -122,18 +122,16 @@ use infisical_api::{
     SqlSecretRotationChange, SqlSecretRotationCreation, SqlSecretRotationName,
     SqlSecretRotationNameTarget, SqlSecretRotationParameters, SqlSecretRotationProvider,
     SqlSecretRotationSecretsMapping, SqlSecretRotationTarget, SshCaKeyMaterial, SshCaReplacement,
-    SshCaStatus, SshCertificateAuthority, SshCertificateAuthorityCreation,
-    SshCertificateAuthorityId, SshCertificateAuthoritySummary, SshCertificateIssueRequest,
-    SshCertificateRequest, SshCertificateSignRequest, SshCertificateTemplate,
+    SshCaStatus, SshCertificateAuthorityCreation, SshCertificateAuthorityId,
+    SshCertificateIssueRequest, SshCertificateRequest, SshCertificateSignRequest,
     SshCertificateTemplateCreation, SshCertificateTemplateId, SshCertificateTemplateReplacement,
-    SshCertificateTemplateStatus, SshCertificateType, SshDuration, SshHost, SshHostCreation,
-    SshHostDuration, SshHostGroup, SshHostGroupId, SshHostGroupMembers,
-    SshHostGroupMembershipFilter, SshHostGroupMembershipReceipt, SshHostGroupPolicy, SshHostId,
-    SshHostLinkedCaPublicKey, SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId,
-    SshPublicKey, TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId, TagSelector, TagSlug,
-    TagUpdate, TokenAuthChange, TokenAuthSettings, TokenAuthTokenCreation, TokenAuthTokenId,
-    TrustedIpRanges, UniversalAuthChange, UniversalAuthClientSecretCreation,
-    UniversalAuthClientSecretId, UniversalAuthLockoutPolicy, UniversalAuthSettings,
+    SshCertificateTemplateStatus, SshCertificateType, SshDuration, SshHostCreation,
+    SshHostDuration, SshHostGroupId, SshHostGroupMembershipFilter, SshHostGroupPolicy, SshHostId,
+    SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId, SshPublicKey,
+    TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId, TagSelector, TagSlug, TagUpdate,
+    TokenAuthChange, TokenAuthSettings, TokenAuthTokenCreation, TokenAuthTokenId, TrustedIpRanges,
+    UniversalAuthChange, UniversalAuthClientSecretCreation, UniversalAuthClientSecretId,
+    UniversalAuthLockoutPolicy, UniversalAuthSettings,
 };
 use rmcp::{
     ErrorData as McpError,
@@ -533,11 +531,6 @@ enum TypeName {
     SqlSecretRotationConfig,
     KmsKey,
     DynamicSecretProviderInput,
-    SshHost,
-    SshHostGroup,
-    SshHostGroupMembers,
-    SshHostGroupMembershipReceipt,
-    SshHostLinkedCaPublicKey,
     SshLoginMapping,
     PageRequest,
 }
@@ -5679,90 +5672,6 @@ struct SshCertificateIssueInput {
     delivery: Option<SecretDeliveryMode>,
 }
 
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct IssuedSshCertificateOutput {
-    /// Canonical unsigned 64-bit decimal serial, kept as text to preserve JSON precision.
-    #[schemars(regex(pattern = r"^(?:0|[1-9][0-9]{0,19})$"))]
-    serial_number: String,
-    /// Canonical OpenSSH certificate line whose trust and requested semantics were verified.
-    signed_key: String,
-    /// Explicitly revealed unencrypted OpenSSH private key, present only for inline
-    /// delivery. This field is sensitive.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context reference to the one-time private key, present only for reference
-    /// delivery. The envelope's data carries a privateKey field.
-    secret_file: Option<SecretFileReference>,
-    /// Canonical public half of the verified generated key pair.
-    public_key: String,
-    /// Exact reflected key-pair algorithm.
-    key_algorithm: SshKeyAlgorithm,
-}
-
-impl IssuedSshCertificateOutput {
-    fn deliver(
-        value: IssuedSshCertificate,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            SSH_CERTIFICATES_ISSUE_TOOL,
-            || serde_json::json!({ "privateKey": value.private_key.expose_secret() }),
-        )?;
-        Ok(Self {
-            serial_number: value.serial_number,
-            signed_key: value.signed_key,
-            private_key: secret_file.is_none().then_some(value.private_key),
-            secret_file,
-            public_key: value.public_key,
-            key_algorithm: value.key_algorithm,
-        })
-    }
-}
-
-impl Serialize for IssuedSshCertificateOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("IssuedSshCertificateOutput", 5)?;
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        output.serialize_field("signedKey", &self.signed_key)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.serialize_field("publicKey", &self.public_key)?;
-        output.serialize_field("keyAlgorithm", &self.key_algorithm)?;
-        output.end()
-    }
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SshCertificateAuthoritiesListOutput {
-    /// Bounded value-free SSH certificate-authority metadata.
-    certificate_authorities: Vec<SshCertificateAuthoritySummary>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SshCertificateTemplatesListOutput {
-    /// Bounded SSH certificate templates bound to the requested project or CA.
-    certificate_templates: Vec<SshCertificateTemplate>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SshCertificateAuthorityPublicKeyOutput {
-    /// Canonical SSH certificate-authority UUID.
-    ssh_ca_id: String,
-    /// Canonical supported OpenSSH public key.
-    public_key: SshPublicKey,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SshHostTargetInput {
@@ -5927,13 +5836,6 @@ struct SshHostCertificateIssueInput {
     public_key: String,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SshHostsListOutput {
-    /// Bounded canonical host inventory.
-    hosts: Vec<SshHost>,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SshHostGroupTargetInput {
@@ -6025,13 +5927,6 @@ struct SshHostGroupMembershipMutationInput {
         pattern = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
     ))]
     ssh_host_id: String,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SshHostGroupsListOutput {
-    /// Bounded canonical host-group inventory.
-    groups: Vec<SshHostGroup>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -9198,71 +9093,68 @@ fn build_operation_catalog() -> Vec<OperationDefinition> {
 
 fn ssh_certificate_authority_tools() -> [OperationDefinition; 14] {
     [
-        observable_read_tool::<SshProjectInput, SshCertificateAuthoritiesListOutput>(
+        observable_read_tool::<SshProjectInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_LIST_TOOL,
-            "List bounded value-free SSH certificate-authority metadata for one exact SSH Access project.",
+            "List the SSH certificate authorities of one SSH Access project.",
         ),
-        observable_read_tool::<SshCertificateAuthorityTargetInput, SshCertificateAuthority>(
+        observable_read_tool::<SshCertificateAuthorityTargetInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_GET_TOOL,
-            "Get one exact SSH certificate authority after proving its stated SSH Access project ownership; only public key material is returned.",
+            "Get one SSH certificate authority of the stated SSH Access project.",
         ),
-        observable_read_tool::<
-            SshCertificateAuthorityTargetInput,
-            SshCertificateAuthorityPublicKeyOutput,
-        >(
+        observable_read_tool::<SshCertificateAuthorityTargetInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_PUBLIC_KEY_GET_TOOL,
-            "Read the dedicated SSH CA public-key route and bind it to the authenticated authority record.",
+            "Get the public key of one SSH certificate authority of the stated project.",
         ),
-        mutation_tool::<SshCertificateAuthorityCreateInput, SshCertificateAuthority>(
+        mutation_tool::<SshCertificateAuthorityCreateInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
-            "Create one internally generated or externally keyed SSH certificate authority in the exact requested project; imported private keys are consumed and never returned.",
+            "Create one internally generated or externally keyed SSH certificate authority in the exact requested project; imported private keys are sent once.",
             false,
         ),
-        mutation_tool::<SshCertificateAuthorityReplaceInput, SshCertificateAuthority>(
+        mutation_tool::<SshCertificateAuthorityReplaceInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_REPLACE_TOOL,
             "Replace every mutable SSH certificate-authority field after an exact ownership preflight.",
             true,
         ),
-        mutation_tool::<SshCertificateAuthorityDeleteInput, SshCertificateAuthoritySummary>(
+        mutation_tool::<SshCertificateAuthorityDeleteInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
             "Permanently delete one exact SSH certificate authority after ownership preflight.",
             true,
         ),
-        observable_read_tool::<SshProjectInput, SshCertificateTemplatesListOutput>(
+        observable_read_tool::<SshProjectInput, InfisicalReply>(
             SSH_CERTIFICATE_TEMPLATES_LIST_TOOL,
-            "List every bounded SSH certificate template in one exact SSH Access project.",
+            "List the SSH certificate templates of one SSH Access project.",
         ),
-        observable_read_tool::<SshCertificateAuthorityTargetInput, SshCertificateTemplatesListOutput>(
+        observable_read_tool::<SshCertificateAuthorityTargetInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITY_TEMPLATES_LIST_TOOL,
-            "List bounded templates attached to one exact SSH certificate authority after an ownership preflight.",
+            "List the templates attached to one exact SSH certificate authority after an ownership preflight.",
         ),
-        observable_read_tool::<SshCertificateTemplateTargetInput, SshCertificateTemplate>(
+        observable_read_tool::<SshCertificateTemplateTargetInput, InfisicalReply>(
             SSH_CERTIFICATE_TEMPLATES_GET_TOOL,
             "Get one exact SSH certificate template after proving its SSH CA and project ownership.",
         ),
-        mutation_tool::<SshCertificateTemplateCreateInput, SshCertificateTemplate>(
+        mutation_tool::<SshCertificateTemplateCreateInput, InfisicalReply>(
             SSH_CERTIFICATE_TEMPLATES_CREATE_TOOL,
             "Create one closed SSH certificate issuance policy beneath an active exact CA.",
             false,
         ),
-        mutation_tool::<SshCertificateTemplateReplaceInput, SshCertificateTemplate>(
+        mutation_tool::<SshCertificateTemplateReplaceInput, InfisicalReply>(
             SSH_CERTIFICATE_TEMPLATES_REPLACE_TOOL,
             "Replace every mutable SSH certificate-template field as one complete validated policy.",
             true,
         ),
-        mutation_tool::<SshCertificateTemplateDeleteInput, SshCertificateTemplate>(
+        mutation_tool::<SshCertificateTemplateDeleteInput, InfisicalReply>(
             SSH_CERTIFICATE_TEMPLATES_DELETE_TOOL,
             "Permanently delete one exact SSH certificate template after CA ownership preflight.",
             true,
         ),
-        mutation_tool::<SshCertificateSignInput, infisical_api::SignedSshCertificate>(
+        mutation_tool::<SshCertificateSignInput, InfisicalReply>(
             SSH_CERTIFICATES_SIGN_TOOL,
-            "Sign one bounded existing OpenSSH public key after exact CA ownership and template-policy preflights; the single mutation is never replayed and the returned certificate is cryptographically and semantically verified.",
+            "Sign one existing OpenSSH public key with a template of the stated authority; the single mutation is never replayed.",
             false,
         ),
-        mutation_tool::<SshCertificateIssueInput, IssuedSshCertificateOutput>(
+        mutation_tool::<SshCertificateIssueInput, RevealedReply>(
             SSH_CERTIFICATES_ISSUE_TOOL,
-            "Generate one supported OpenSSH key pair and issue its certificate after exact policy preflights; the private key is returned once only after pair and certificate verification.",
+            "Generate one supported OpenSSH key pair and issue its certificate with a template of the stated authority; the private key is returned once.",
             false,
         ),
     ]
@@ -9270,75 +9162,75 @@ fn ssh_certificate_authority_tools() -> [OperationDefinition; 14] {
 
 fn ssh_host_tools() -> [OperationDefinition; 16] {
     [
-        observable_read_tool::<SshProjectInput, SshHostsListOutput>(
+        observable_read_tool::<SshProjectInput, InfisicalReply>(
             SSH_HOSTS_LIST_TOOL,
-            "List a bounded canonical SSH host inventory for one exact SSH Access project, including direct and inherited login-policy provenance.",
+            "List the SSH hosts of one SSH Access project, including direct and inherited login mappings.",
         ),
-        observable_read_tool::<SshHostTargetInput, SshHost>(
+        observable_read_tool::<SshHostTargetInput, InfisicalReply>(
             SSH_HOSTS_GET_TOOL,
-            "Get one exact SSH host after proving its project ownership and canonicalizing its effective login policy.",
+            "Get one SSH host of the stated project with its effective login mappings.",
         ),
-        mutation_tool::<SshHostCreateInput, SshHost>(
+        mutation_tool::<SshHostCreateInput, InfisicalReply>(
             SSH_HOSTS_CREATE_TOOL,
             "Register one complete SSH host policy beneath explicit active user and host CAs; no implicit CA selection is permitted.",
             false,
         ),
-        mutation_tool::<SshHostReplaceInput, SshHost>(
+        mutation_tool::<SshHostReplaceInput, InfisicalReply>(
             SSH_HOSTS_REPLACE_TOOL,
             "Replace every mutable SSH host field and direct login mapping after an exact ownership preflight.",
             true,
         ),
-        mutation_tool::<SshHostDeleteInput, SshHost>(
+        mutation_tool::<SshHostDeleteInput, InfisicalReply>(
             SSH_HOSTS_DELETE_TOOL,
             "Permanently delete one exact SSH host after ownership preflight.",
             true,
         ),
-        observable_read_tool::<SshHostTargetInput, SshHostLinkedCaPublicKey>(
+        observable_read_tool::<SshHostTargetInput, InfisicalReply>(
             SSH_HOSTS_USER_CA_PUBLIC_KEY_GET_TOOL,
-            "Read and verify the public key for the user CA linked to one exact SSH host.",
+            "Get the public key of the user CA linked to one exact SSH host.",
         ),
-        observable_read_tool::<SshHostTargetInput, SshHostLinkedCaPublicKey>(
+        observable_read_tool::<SshHostTargetInput, InfisicalReply>(
             SSH_HOSTS_HOST_CA_PUBLIC_KEY_GET_TOOL,
-            "Read and verify the public key for the host CA linked to one exact SSH host.",
+            "Get the public key of the host CA linked to one exact SSH host.",
         ),
-        mutation_tool::<SshHostCertificateIssueInput, infisical_api::SignedSshCertificate>(
+        mutation_tool::<SshHostCertificateIssueInput, InfisicalReply>(
             SSH_HOSTS_HOST_CERTIFICATE_ISSUE_TOOL,
-            "Issue one host certificate under the exact host record; the single mutation is never replayed and signer, subject, hostname principal, key ID, type, authorization fields, serial, and TTL are verified.",
+            "Issue one host certificate under the exact host record; the linked host CA must be active and the single mutation is never replayed.",
             false,
         ),
-        observable_read_tool::<SshProjectInput, SshHostGroupsListOutput>(
+        observable_read_tool::<SshProjectInput, InfisicalReply>(
             SSH_HOST_GROUPS_LIST_TOOL,
-            "List a bounded canonical SSH host-group inventory and reflected host counts for one exact project.",
+            "List the SSH host groups of one project with their host counts.",
         ),
-        observable_read_tool::<SshHostGroupTargetInput, SshHostGroup>(
+        observable_read_tool::<SshHostGroupTargetInput, InfisicalReply>(
             SSH_HOST_GROUPS_GET_TOOL,
             "Get one exact SSH host group after proving its project ownership.",
         ),
-        mutation_tool::<SshHostGroupCreateInput, SshHostGroup>(
+        mutation_tool::<SshHostGroupCreateInput, InfisicalReply>(
             SSH_HOST_GROUPS_CREATE_TOOL,
             "Create one complete bounded SSH host-group login policy.",
             false,
         ),
-        mutation_tool::<SshHostGroupReplaceInput, SshHostGroup>(
+        mutation_tool::<SshHostGroupReplaceInput, InfisicalReply>(
             SSH_HOST_GROUPS_REPLACE_TOOL,
             "Replace every mutable SSH host-group field and login mapping after an exact ownership preflight.",
             true,
         ),
-        mutation_tool::<SshHostGroupDeleteInput, SshHostGroup>(
+        mutation_tool::<SshHostGroupDeleteInput, InfisicalReply>(
             SSH_HOST_GROUPS_DELETE_TOOL,
             "Permanently delete one exact SSH host group after ownership preflight.",
             true,
         ),
-        observable_read_tool::<SshHostGroupHostsListInput, SshHostGroupMembers>(
+        observable_read_tool::<SshHostGroupHostsListInput, InfisicalReply>(
             SSH_HOST_GROUP_HOSTS_LIST_TOOL,
-            "List a bounded, filter-consistent set of current members or non-members for one exact SSH host group.",
+            "List the member or non-member hosts of one SSH host group.",
         ),
-        mutation_tool::<SshHostGroupMembershipMutationInput, SshHostGroupMembershipReceipt>(
+        mutation_tool::<SshHostGroupMembershipMutationInput, InfisicalReply>(
             SSH_HOST_GROUP_HOSTS_ADD_TOOL,
             "Add one exact host to one exact host group after project ownership preflight; return the reflected mutation receipt without a race-prone follow-up read.",
             false,
         ),
-        mutation_tool::<SshHostGroupMembershipMutationInput, SshHostGroupMembershipReceipt>(
+        mutation_tool::<SshHostGroupMembershipMutationInput, InfisicalReply>(
             SSH_HOST_GROUP_HOSTS_REMOVE_TOOL,
             "Remove one exact host from one exact host group after project ownership preflight; return the reflected mutation receipt without a race-prone follow-up read.",
             true,
@@ -11994,13 +11886,6 @@ fn dispatch_local(
                 TypeName::DynamicSecretProviderInput => {
                     schema_value::<DynamicSecretProviderInput>()
                 }
-                TypeName::SshHost => schema_value::<SshHost>(),
-                TypeName::SshHostGroup => schema_value::<SshHostGroup>(),
-                TypeName::SshHostGroupMembers => schema_value::<SshHostGroupMembers>(),
-                TypeName::SshHostGroupMembershipReceipt => {
-                    schema_value::<SshHostGroupMembershipReceipt>()
-                }
-                TypeName::SshHostLinkedCaPublicKey => schema_value::<SshHostLinkedCaPublicKey>(),
                 TypeName::SshLoginMapping => schema_value::<SshLoginMapping>(),
                 TypeName::PageRequest => schema_value::<PageRequest>(),
             };
@@ -12261,16 +12146,7 @@ async fn dispatch_ssh_workflow(
                 "sshCertificateAuthorities.list arguments do not match the declared schema",
             )?;
             let project_id = input.into_project_id()?;
-            tool_result(
-                client
-                    .list_ssh_certificate_authorities(&project_id)
-                    .await
-                    .map(
-                        |certificate_authorities| SshCertificateAuthoritiesListOutput {
-                            certificate_authorities,
-                        },
-                    ),
-            )
+            tool_result(client.list_ssh_certificate_authorities(&project_id).await)
         }
         SSH_CERTIFICATE_AUTHORITIES_GET_TOOL => {
             let input = parse_arguments::<SshCertificateAuthorityTargetInput>(
@@ -12290,15 +12166,10 @@ async fn dispatch_ssh_workflow(
                 "sshCertificateAuthorities.publicKey.get arguments do not match the declared schema",
             )?;
             let (project_id, ca_id) = input.into_parts()?;
-            let ssh_ca_id = ca_id.as_str().to_owned();
             tool_result(
                 client
                     .get_ssh_certificate_authority_public_key(&project_id, &ca_id)
-                    .await
-                    .map(|public_key| SshCertificateAuthorityPublicKeyOutput {
-                        ssh_ca_id,
-                        public_key,
-                    }),
+                    .await,
             )
         }
         SSH_CERTIFICATE_AUTHORITIES_CREATE_TOOL => {
@@ -12345,14 +12216,7 @@ async fn dispatch_ssh_workflow(
                 "sshCertificateTemplates.list arguments do not match the declared schema",
             )?;
             let project_id = input.into_project_id()?;
-            tool_result(
-                client
-                    .list_ssh_certificate_templates(&project_id)
-                    .await
-                    .map(|certificate_templates| SshCertificateTemplatesListOutput {
-                        certificate_templates,
-                    }),
-            )
+            tool_result(client.list_ssh_certificate_templates(&project_id).await)
         }
         SSH_CERTIFICATE_AUTHORITY_TEMPLATES_LIST_TOOL => {
             let input = parse_arguments::<SshCertificateAuthorityTargetInput>(
@@ -12363,10 +12227,7 @@ async fn dispatch_ssh_workflow(
             tool_result(
                 client
                     .list_ssh_certificate_authority_templates(&project_id, &ca_id)
-                    .await
-                    .map(|certificate_templates| SshCertificateTemplatesListOutput {
-                        certificate_templates,
-                    }),
+                    .await,
             )
         }
         SSH_CERTIFICATE_TEMPLATES_GET_TOOL => {
@@ -12456,7 +12317,14 @@ async fn dispatch_ssh_workflow(
                 client
                     .issue_ssh_certificate(&project_id, &ca_id, &template_id, &request)
                     .await,
-                |issued| IssuedSshCertificateOutput::deliver(issued, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        SSH_CERTIFICATES_ISSUE_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         SSH_HOSTS_LIST_TOOL => {
@@ -12465,12 +12333,7 @@ async fn dispatch_ssh_workflow(
                 "sshHosts.list arguments do not match the declared schema",
             )?;
             let project_id = input.into_project_id()?;
-            tool_result(
-                client
-                    .list_ssh_hosts(&project_id)
-                    .await
-                    .map(|hosts| SshHostsListOutput { hosts }),
-            )
+            tool_result(client.list_ssh_hosts(&project_id).await)
         }
         SSH_HOSTS_GET_TOOL => {
             let input = parse_arguments::<SshHostTargetInput>(
@@ -12552,12 +12415,7 @@ async fn dispatch_ssh_workflow(
                 "sshHostGroups.list arguments do not match the declared schema",
             )?;
             let project_id = input.into_project_id()?;
-            tool_result(
-                client
-                    .list_ssh_host_groups(&project_id)
-                    .await
-                    .map(|groups| SshHostGroupsListOutput { groups }),
-            )
+            tool_result(client.list_ssh_host_groups(&project_id).await)
         }
         SSH_HOST_GROUPS_GET_TOOL => {
             let input = parse_arguments::<SshHostGroupTargetInput>(
@@ -17097,8 +16955,8 @@ mod tests {
         GitHubSecretSyncCreateInput, GroupMembersListInput, GroupProjectsListInput,
         GroupsListInput, INFISICAL_DESTROY_TOOL, INFISICAL_READ_AUDITED_TOOL, INFISICAL_READ_TOOL,
         INFISICAL_WRITE_TOOL, IdentityPageInput, IdentityProjectAdditionalPrivilegesListInput,
-        InfisicalClient, InternalCertificateAuthorityCreateInput, IssuedSshCertificateOutput,
-        KmsBulkImportInput, KmsBulkPrivateKeyRevealInput, KmsEncryptInput, KmsKeysListInput,
+        InfisicalClient, InternalCertificateAuthorityCreateInput, KmsBulkImportInput,
+        KmsBulkPrivateKeyRevealInput, KmsEncryptInput, KmsKeysListInput,
         ProjectMembershipPageInput, ProjectPageInput, ProjectsListInput, SecretBatchDeleteInput,
         SecretBatchValueMutationInput, SecretDeleteInput, SecretImportCreateInput,
         SecretImportDeleteInput, SecretImportGetInput, SecretImportUpdateInput,
@@ -25499,19 +25357,6 @@ mod tests {
                 }
             }),
         );
-
-        let private_key = "private-key-canary";
-        let output = IssuedSshCertificateOutput {
-            serial_number: "42".into(),
-            signed_key: "ssh-ed25519-cert-v01@openssh.com certificate".into(),
-            private_key: Some(SecretValue::new(private_key)),
-            secret_file: None,
-            public_key: ssh_public_key().into(),
-            key_algorithm: infisical_api::SshKeyAlgorithm::Ed25519,
-        };
-        let serialized = serde_json::to_value(output).unwrap();
-        assert_eq!(serialized["privateKey"], private_key);
-        assert_eq!(serialized["serialNumber"], "42");
     }
 
     #[tokio::test]

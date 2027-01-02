@@ -145,38 +145,37 @@ validity locally, and requires full response reflection after the mutation. The
 public DER route has no Machine Identity authentication and the older
 `/api/v1/pki` surface is deprecated, so neither is exposed.
 
-The pinned SSH Access
-[CA router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-certificate-authority-router.ts)
-and [template router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-certificate-template-router.ts)
+The pinned SSH Access [CA
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-certificate-authority-router.ts)
+and [template
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-certificate-template-router.ts)
 accept identity access tokens for project inventory and exact CA/template
 lifecycle operations. CA creation supports Infisical-generated RSA, NIST EC,
 or Ed25519 keys and imported OpenSSH key pairs. The MCP boundary retains those
 closed algorithms, structurally parses public and unencrypted private key
 material, proves the exact RSA size or NIST curve and matching key families,
-consumes imported private material in a zeroizing type, and relies on Infisical
-to cryptographically match the pair before persistence. The dedicated
-public-key result is independently bound to the exact CA record.
+consumes imported private material in a zeroizing type, and relies on
+Infisical to cryptographically match the pair before persistence.
 
 The template service stores complete issuance policy: canonical name, TTL and
 maximum TTL, user and host certificate controls, optional custom key IDs, and
-bounded user/host patterns. The MCP replacement contract sends that policy as a
-whole so an omitted field cannot silently retain stale authority. The pinned
-[certificate router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-certificate-router.ts)
+bounded user/host patterns. The MCP replacement contract sends that policy as
+a whole so an omitted field cannot silently retain stale authority. The pinned
+[certificate
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-certificate-router.ts)
 accepts identity access tokens for signing and issuance. The MCP exposes those
-as closed, non-replayed workflows that preflight template policy and verify the
-returned certificate, plus the generated key pair for issuance, before output.
-The pinned
-[host router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-host-router.ts)
-and
-[host-group router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-host-group-router.ts)
-also accept identity access tokens for project-scoped inventory, exact host and
-group lifecycle, linked CA public keys, host-certificate issuance, and
+as closed, non-replayed workflows that check the stated scope before the
+mutation. The pinned [host
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-host-router.ts)
+and [host-group
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-host-group-router.ts)
+also accept identity access tokens for project-scoped inventory, exact host
+and group lifecycle, linked CA public keys, host-certificate issuance, and
 membership administration. The MCP requires explicit active CA IDs for host
-creation, models host/group PATCH as complete replacement, preserves direct
-versus inherited login-mapping provenance, bounds unpaginated results, and
-returns route-bound membership receipts without a race-prone follow-up read.
-The global host inventory and user-certificate issuance routes remain
-unavailable because the pinned router restricts them to JWT authentication.
+creation, models host/group PATCH as complete replacement, and returns
+Infisical's replies unchanged. The global host inventory and user-certificate
+issuance routes remain unavailable because the pinned router restricts them to
+JWT authentication.
 
 The official [code-signing overview](https://infisical.com/docs/documentation/platform/pki/code-signing/overview)
 describes a signer as a certificate-backed signing authority with members,

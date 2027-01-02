@@ -662,22 +662,22 @@ mod tests {
                 (
                     SSH_CERTIFICATE_AUTHORITIES_LIST_TOOL,
                     "List SSH certificate authorities",
-                    "List bounded value-free SSH certificate-authority metadata for one exact SSH Access project.",
+                    "List the SSH certificate authorities of one SSH Access project.",
                 ),
                 (
                     SSH_CERTIFICATE_AUTHORITIES_GET_TOOL,
                     "Get SSH certificate authority",
-                    "Get one exact SSH certificate authority after proving its stated SSH Access project ownership; only public key material is returned.",
+                    "Get one SSH certificate authority of the stated SSH Access project.",
                 ),
                 (
                     SSH_CERTIFICATE_AUTHORITIES_PUBLIC_KEY_GET_TOOL,
                     "Get SSH certificate-authority public key",
-                    "Read the dedicated SSH CA public-key route and bind it to the authenticated authority record.",
+                    "Get the public key of one SSH certificate authority of the stated project.",
                 ),
                 (
                     SSH_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
                     "Create SSH certificate authority",
-                    "Create one internally generated or externally keyed SSH certificate authority in the exact requested project; imported private keys are consumed and never returned.",
+                    "Create one internally generated or externally keyed SSH certificate authority in the exact requested project; imported private keys are sent once.",
                 ),
                 (
                     SSH_CERTIFICATE_AUTHORITIES_REPLACE_TOOL,
@@ -692,12 +692,12 @@ mod tests {
                 (
                     SSH_CERTIFICATE_TEMPLATES_LIST_TOOL,
                     "List SSH certificate templates",
-                    "List every bounded SSH certificate template in one exact SSH Access project.",
+                    "List the SSH certificate templates of one SSH Access project.",
                 ),
                 (
                     SSH_CERTIFICATE_AUTHORITY_TEMPLATES_LIST_TOOL,
                     "List SSH certificate-authority templates",
-                    "List bounded templates attached to one exact SSH certificate authority after an ownership preflight.",
+                    "List the templates attached to one exact SSH certificate authority after an ownership preflight.",
                 ),
                 (
                     SSH_CERTIFICATE_TEMPLATES_GET_TOOL,
@@ -722,12 +722,12 @@ mod tests {
                 (
                     SSH_CERTIFICATES_SIGN_TOOL,
                     "Sign SSH public key",
-                    "Sign one bounded existing OpenSSH public key after exact CA ownership and template-policy preflights; the single mutation is never replayed and the returned certificate is cryptographically and semantically verified.",
+                    "Sign one existing OpenSSH public key with a template of the stated authority; the single mutation is never replayed.",
                 ),
                 (
                     SSH_CERTIFICATES_ISSUE_TOOL,
                     "Issue SSH certificate and key pair",
-                    "Generate one supported OpenSSH key pair and issue its certificate after exact policy preflights; the private key is returned once only after pair and certificate verification.",
+                    "Generate one supported OpenSSH key pair and issue its certificate with a template of the stated authority; the private key is returned once.",
                 ),
             ],
         );
@@ -1809,12 +1809,12 @@ mod tests {
                 (
                     SSH_HOSTS_LIST_TOOL,
                     "List SSH hosts",
-                    "List a bounded canonical SSH host inventory for one exact SSH Access project, including direct and inherited login-policy provenance.",
+                    "List the SSH hosts of one SSH Access project, including direct and inherited login mappings.",
                 ),
                 (
                     SSH_HOSTS_GET_TOOL,
                     "Get SSH host",
-                    "Get one exact SSH host after proving its project ownership and canonicalizing its effective login policy.",
+                    "Get one SSH host of the stated project with its effective login mappings.",
                 ),
                 (
                     SSH_HOSTS_CREATE_TOOL,
@@ -1834,22 +1834,22 @@ mod tests {
                 (
                     SSH_HOSTS_USER_CA_PUBLIC_KEY_GET_TOOL,
                     "Get SSH host user-CA public key",
-                    "Read and verify the public key for the user CA linked to one exact SSH host.",
+                    "Get the public key of the user CA linked to one exact SSH host.",
                 ),
                 (
                     SSH_HOSTS_HOST_CA_PUBLIC_KEY_GET_TOOL,
                     "Get SSH host host-CA public key",
-                    "Read and verify the public key for the host CA linked to one exact SSH host.",
+                    "Get the public key of the host CA linked to one exact SSH host.",
                 ),
                 (
                     SSH_HOSTS_HOST_CERTIFICATE_ISSUE_TOOL,
                     "Issue SSH host certificate",
-                    "Issue one host certificate under the exact host record; the single mutation is never replayed and signer, subject, hostname principal, key ID, type, authorization fields, serial, and TTL are verified.",
+                    "Issue one host certificate under the exact host record; the linked host CA must be active and the single mutation is never replayed.",
                 ),
                 (
                     SSH_HOST_GROUPS_LIST_TOOL,
                     "List SSH host groups",
-                    "List a bounded canonical SSH host-group inventory and reflected host counts for one exact project.",
+                    "List the SSH host groups of one project with their host counts.",
                 ),
                 (
                     SSH_HOST_GROUPS_GET_TOOL,
@@ -1874,7 +1874,7 @@ mod tests {
                 (
                     SSH_HOST_GROUP_HOSTS_LIST_TOOL,
                     "List SSH host-group hosts",
-                    "List a bounded, filter-consistent set of current members or non-members for one exact SSH host group.",
+                    "List the member or non-member hosts of one SSH host group.",
                 ),
                 (
                     SSH_HOST_GROUP_HOSTS_ADD_TOOL,
@@ -3226,113 +3226,76 @@ mod tests {
 
     #[allow(clippy::too_many_lines)]
     fn assert_ssh_certificate_authority_catalog_schema_fields(tools: &[Tool]) {
-        let authority_fields = &[
-            "friendlyName",
-            "id",
-            "keyAlgorithm",
-            "keySource",
-            "projectId",
-            "publicKey",
-            "status",
-        ][..];
-        let template_fields = &[
-            "allowCustomKeyIds",
-            "allowHostCertificates",
-            "allowUserCertificates",
-            "allowedHosts",
-            "allowedUsers",
-            "id",
-            "maxTTL",
-            "name",
-            "projectId",
-            "sshCaId",
-            "status",
-            "ttl",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 14] = [
             (
                 SSH_CERTIFICATE_AUTHORITIES_LIST_TOOL,
                 &["projectId"][..],
-                &["certificateAuthorities"][..],
+                &[][..],
             ),
             (
                 SSH_CERTIFICATE_AUTHORITIES_GET_TOOL,
                 &["projectId", "sshCaId"][..],
-                authority_fields,
+                &[][..],
             ),
             (
                 SSH_CERTIFICATE_AUTHORITIES_PUBLIC_KEY_GET_TOOL,
                 &["projectId", "sshCaId"][..],
-                &["publicKey", "sshCaId"][..],
+                &[][..],
             ),
             (
                 SSH_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
                 &["friendlyName", "keyMaterial", "projectId"][..],
-                authority_fields,
+                &[][..],
             ),
             (
                 SSH_CERTIFICATE_AUTHORITIES_REPLACE_TOOL,
                 &["friendlyName", "status", "target"][..],
-                authority_fields,
+                &[][..],
             ),
             (
                 SSH_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
                 &["target"][..],
-                &[
-                    "friendlyName",
-                    "id",
-                    "keyAlgorithm",
-                    "keySource",
-                    "projectId",
-                    "status",
-                ][..],
+                &[][..],
             ),
             (
                 SSH_CERTIFICATE_TEMPLATES_LIST_TOOL,
                 &["projectId"][..],
-                &["certificateTemplates"][..],
+                &[][..],
             ),
             (
                 SSH_CERTIFICATE_AUTHORITY_TEMPLATES_LIST_TOOL,
                 &["projectId", "sshCaId"][..],
-                &["certificateTemplates"][..],
+                &[][..],
             ),
             (
                 SSH_CERTIFICATE_TEMPLATES_GET_TOOL,
                 &["certificateTemplateId", "target"][..],
-                template_fields,
+                &[][..],
             ),
             (
                 SSH_CERTIFICATE_TEMPLATES_CREATE_TOOL,
                 &["policy", "target"][..],
-                template_fields,
+                &[][..],
             ),
             (
                 SSH_CERTIFICATE_TEMPLATES_REPLACE_TOOL,
                 &["policy", "status", "target"][..],
-                template_fields,
+                &[][..],
             ),
             (
                 SSH_CERTIFICATE_TEMPLATES_DELETE_TOOL,
                 &["target"][..],
-                template_fields,
+                &[][..],
             ),
             (
                 SSH_CERTIFICATES_SIGN_TOOL,
                 &["certificate", "publicKey", "target"][..],
-                &["serialNumber", "signedKey"][..],
+                &[][..],
             ),
             (
                 SSH_CERTIFICATES_ISSUE_TOOL,
                 &["certificate", "delivery", "keyAlgorithm", "target"][..],
-                &[
-                    "keyAlgorithm",
-                    "privateKey",
-                    "publicKey",
-                    "secretFile",
-                    "serialNumber",
-                    "signedKey",
-                ][..],
+                &["secretFile"][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
@@ -3734,98 +3697,62 @@ mod tests {
 
     #[allow(clippy::too_many_lines)]
     fn assert_ssh_host_catalog_schema_fields(tools: &[Tool]) {
-        let host_fields = &[
-            "alias",
-            "hostCertTtl",
-            "hostSshCaId",
-            "hostname",
-            "id",
-            "loginMappings",
-            "projectId",
-            "userCertTtl",
-            "userSshCaId",
-        ][..];
-        let group_fields = &["hostCount", "id", "loginMappings", "name", "projectId"][..];
         let expected: [ToolSchemaFields<'_>; 16] = [
-            (SSH_HOSTS_LIST_TOOL, &["projectId"][..], &["hosts"][..]),
-            (
-                SSH_HOSTS_GET_TOOL,
-                &["projectId", "sshHostId"][..],
-                host_fields,
-            ),
+            (SSH_HOSTS_LIST_TOOL, &["projectId"][..], &[][..]),
+            (SSH_HOSTS_GET_TOOL, &["projectId", "sshHostId"][..], &[][..]),
             (
                 SSH_HOSTS_CREATE_TOOL,
                 &["hostSshCaId", "policy", "projectId", "userSshCaId"][..],
-                host_fields,
+                &[][..],
             ),
-            (
-                SSH_HOSTS_REPLACE_TOOL,
-                &["policy", "target"][..],
-                host_fields,
-            ),
-            (SSH_HOSTS_DELETE_TOOL, &["target"][..], host_fields),
+            (SSH_HOSTS_REPLACE_TOOL, &["policy", "target"][..], &[][..]),
+            (SSH_HOSTS_DELETE_TOOL, &["target"][..], &[][..]),
             (
                 SSH_HOSTS_USER_CA_PUBLIC_KEY_GET_TOOL,
                 &["projectId", "sshHostId"][..],
-                &["caId", "hostId", "publicKey"][..],
+                &[][..],
             ),
             (
                 SSH_HOSTS_HOST_CA_PUBLIC_KEY_GET_TOOL,
                 &["projectId", "sshHostId"][..],
-                &["caId", "hostId", "publicKey"][..],
+                &[][..],
             ),
             (
                 SSH_HOSTS_HOST_CERTIFICATE_ISSUE_TOOL,
                 &["publicKey", "target"][..],
-                &["serialNumber", "signedKey"][..],
+                &[][..],
             ),
-            (
-                SSH_HOST_GROUPS_LIST_TOOL,
-                &["projectId"][..],
-                &["groups"][..],
-            ),
+            (SSH_HOST_GROUPS_LIST_TOOL, &["projectId"][..], &[][..]),
             (
                 SSH_HOST_GROUPS_GET_TOOL,
                 &["projectId", "sshHostGroupId"][..],
-                group_fields,
+                &[][..],
             ),
             (
                 SSH_HOST_GROUPS_CREATE_TOOL,
                 &["policy", "projectId"][..],
-                group_fields,
+                &[][..],
             ),
             (
                 SSH_HOST_GROUPS_REPLACE_TOOL,
                 &["policy", "target"][..],
-                group_fields,
+                &[][..],
             ),
-            (SSH_HOST_GROUPS_DELETE_TOOL, &["target"][..], group_fields),
+            (SSH_HOST_GROUPS_DELETE_TOOL, &["target"][..], &[][..]),
             (
                 SSH_HOST_GROUP_HOSTS_LIST_TOOL,
                 &["filter", "target"][..],
-                &["filter", "groupId", "hosts", "projectId", "totalCount"][..],
+                &[][..],
             ),
             (
                 SSH_HOST_GROUP_HOSTS_ADD_TOOL,
                 &["sshHostId", "target"][..],
-                &[
-                    "groupId",
-                    "hostId",
-                    "hostname",
-                    "isPartOfGroup",
-                    "projectId",
-                ][..],
+                &[][..],
             ),
             (
                 SSH_HOST_GROUP_HOSTS_REMOVE_TOOL,
                 &["sshHostId", "target"][..],
-                &[
-                    "groupId",
-                    "hostId",
-                    "hostname",
-                    "isPartOfGroup",
-                    "projectId",
-                ][..],
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
@@ -6335,59 +6262,6 @@ mod tests {
     }
 
     async fn assert_ssh_host_type_descriptions(client: &InfisicalClient) {
-        let host = describe_type(client, "sshHost").await;
-        let host_schema = &host["schema"];
-        assert_eq!(host["typeName"], "sshHost");
-        for field in [
-            "id",
-            "projectId",
-            "hostname",
-            "alias",
-            "userCertTtl",
-            "hostCertTtl",
-            "userSshCaId",
-            "hostSshCaId",
-            "loginMappings",
-        ] {
-            assert!(
-                host_schema["properties"][field]["description"]
-                    .as_str()
-                    .is_some_and(|description| !description.is_empty()),
-                "sshHost.{field} description"
-            );
-        }
-        assert!(host_schema["properties"]["id"]["pattern"].is_string());
-        assert_eq!(host_schema["properties"]["hostname"]["maxLength"], 253);
-        assert!(host_schema["$defs"]["SshHostDuration"]["pattern"].is_string());
-
-        let group = describe_type(client, "sshHostGroup").await;
-        let group_schema = &group["schema"];
-        assert!(group_schema["properties"]["id"]["description"].is_string());
-        assert!(group_schema["properties"]["id"]["pattern"].is_string());
-        assert_eq!(group_schema["properties"]["name"]["maxLength"], 64);
-
-        let members = describe_type(client, "sshHostGroupMembers").await;
-        let members_schema = &members["schema"];
-        assert!(members_schema["properties"]["groupId"]["description"].is_string());
-        assert!(members_schema["properties"]["groupId"]["pattern"].is_string());
-        assert!(
-            members_schema["$defs"]["SshHostGroupMember"]["properties"]["joinedGroupAt"]["pattern"]
-                .is_string()
-        );
-
-        let receipt = describe_type(client, "sshHostGroupMembershipReceipt").await;
-        assert!(receipt["schema"]["properties"]["hostId"]["description"].is_string());
-        assert!(receipt["schema"]["properties"]["hostId"]["pattern"].is_string());
-        assert_eq!(
-            receipt["schema"]["properties"]["hostname"]["maxLength"],
-            253
-        );
-
-        let linked_key = describe_type(client, "sshHostLinkedCaPublicKey").await;
-        assert!(linked_key["schema"]["properties"]["caId"]["description"].is_string());
-        assert!(linked_key["schema"]["properties"]["caId"]["pattern"].is_string());
-        assert!(linked_key["schema"]["properties"]["publicKey"]["description"].is_string());
-
         let mapping = describe_type(client, "sshLoginMapping").await;
         assert!(mapping["schema"]["properties"]["loginUser"]["description"].is_string());
         assert!(mapping["schema"]["properties"]["loginUser"]["pattern"].is_string());

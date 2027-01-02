@@ -920,8 +920,6 @@ pub enum ResourceError {
     DuplicateFolderId,
     #[error("{0}")]
     InvalidGroupInput(&'static str),
-    #[error("Infisical audit-log response violated the requested bounded contract")]
-    InvalidAuditLogResponse,
     #[error(
         "Infisical app-connection, secret-sync, or secret-rotation response violated the bounded value-free contract"
     )]
@@ -930,10 +928,6 @@ pub enum ResourceError {
     AuditLogMetadataFilterRequiresProject,
     #[error("audit metadata filters require at least one filterable secret event type")]
     AuditLogMetadataFilterRequiresSecretEvent,
-    #[error("Infisical dynamic-secret response violated the bounded value-free contract")]
-    InvalidDynamicSecretResponse,
-    #[error("Infisical dynamic-secret lease response violated the bounded value-free contract")]
-    InvalidDynamicSecretLeaseResponse,
     #[error(
         "the requested GitHub app-automation resource does not belong to the supplied project or environment"
     )]
@@ -1051,38 +1045,6 @@ pub enum ResourceError {
     InvalidCodeSignerResponse,
     #[error("Infisical code-signer governance response violated the bounded typed contract")]
     InvalidCodeSignerGovernanceResponse,
-    #[error("the SSH certificate authority does not belong to the supplied project")]
-    InvalidSshCertificateAuthorityScope,
-    #[error("the SSH certificate authority state does not support this operation")]
-    InvalidSshCertificateAuthorityState,
-    #[error("Infisical SSH certificate-authority response violated the bounded typed contract")]
-    InvalidSshCertificateAuthorityResponse,
-    #[error("the SSH certificate template does not belong to the supplied authority or project")]
-    InvalidSshCertificateTemplateScope,
-    #[error("Infisical SSH certificate-template response violated the bounded typed contract")]
-    InvalidSshCertificateTemplateResponse,
-    #[error("the SSH certificate template state does not support signing or issuance")]
-    InvalidSshCertificateTemplateState,
-    #[error("the SSH certificate type is disabled by the selected template")]
-    SshCertificateTypeNotAllowed,
-    #[error("one or more SSH certificate principals are not allowed by the selected template")]
-    SshCertificatePrincipalNotAllowed,
-    #[error("the requested SSH certificate TTL exceeds the selected template maximum")]
-    SshCertificateTtlNotAllowed,
-    #[error("the selected SSH certificate template does not allow a custom key ID")]
-    SshCertificateCustomKeyIdNotAllowed,
-    #[error("Infisical SSH certificate response violated the signed bounded contract")]
-    InvalidSshCertificateResponse,
-    #[error("the SSH host does not belong to the supplied project")]
-    InvalidSshHostScope,
-    #[error("Infisical SSH host response violated the bounded typed contract")]
-    InvalidSshHostResponse,
-    #[error("the SSH host group does not belong to the supplied project")]
-    InvalidSshHostGroupScope,
-    #[error("Infisical SSH host-group response violated the bounded typed contract")]
-    InvalidSshHostGroupResponse,
-    #[error("Infisical SSH host-group membership response violated the bounded typed contract")]
-    InvalidSshHostGroupMembershipResponse,
 }
 
 #[cfg(test)]

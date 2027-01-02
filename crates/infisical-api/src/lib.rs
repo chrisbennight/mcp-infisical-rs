@@ -216,26 +216,22 @@ pub use secret_rotation_sql::{
 };
 pub use secrets::SecretValueMutation;
 pub use ssh_certificate_authorities::{
-    SshCaKeyMaterial, SshCaKeySource, SshCaReplacement, SshCaStatus, SshCertificateAuthority,
+    SshCaKeyMaterial, SshCaKeySource, SshCaReplacement, SshCaStatus,
     SshCertificateAuthorityCreation, SshCertificateAuthorityId, SshCertificateAuthorityInputError,
-    SshCertificateAuthoritySummary, SshKeyAlgorithm, SshProjectId, SshPublicKey,
+    SshKeyAlgorithm, SshProjectId, SshPublicKey,
 };
 pub use ssh_certificate_templates::{
-    SshCertificateTemplate, SshCertificateTemplateCreation, SshCertificateTemplateId,
-    SshCertificateTemplateInputError, SshCertificateTemplateReplacement,
-    SshCertificateTemplateStatus, SshDuration,
+    SshCertificateTemplateCreation, SshCertificateTemplateId, SshCertificateTemplateInputError,
+    SshCertificateTemplateReplacement, SshCertificateTemplateStatus, SshDuration,
 };
 pub use ssh_certificates::{
-    IssuedSshCertificate, SignedSshCertificate, SshCertificateInputError,
-    SshCertificateIssueRequest, SshCertificateRequest, SshCertificateSignRequest,
-    SshCertificateType,
+    SshCertificateInputError, SshCertificateIssueRequest, SshCertificateRequest,
+    SshCertificateSignRequest, SshCertificateType,
 };
 pub use ssh_hosts::{
-    EffectiveSshLoginMapping, SshAllowedPrincipals, SshHost, SshHostCreation, SshHostDuration,
-    SshHostGroup, SshHostGroupId, SshHostGroupMember, SshHostGroupMembers,
-    SshHostGroupMembershipFilter, SshHostGroupMembershipReceipt, SshHostGroupPolicy, SshHostId,
-    SshHostInputError, SshHostLinkedCaPublicKey, SshHostReplacement, SshLoginMapping,
-    SshLoginMappingSource,
+    SshAllowedPrincipals, SshHostCreation, SshHostDuration, SshHostGroupId,
+    SshHostGroupMembershipFilter, SshHostGroupPolicy, SshHostId, SshHostInputError,
+    SshHostReplacement, SshLoginMapping,
 };
 pub use tags::{TagCreation, TagSelector, TagUpdate};
 

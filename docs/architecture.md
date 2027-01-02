@@ -268,18 +268,16 @@ concurrent settlement is reported without replay. A reveal-transfer reservation
 is obtained before upstream reads so a returned one-time private key can be
 staged without a later capacity failure.
 
-SSH Access certificate authorities and templates form a distinct trust boundary
-from Certificate Manager. The API layer owns UUID-only SSH project, CA, and
-template identifiers; closed key algorithms and lifecycle states; canonical
-OpenSSH public keys with exact RSA-size or NIST-curve validation; structurally
-parsed, unencrypted, bounded zeroizing imported private keys with matching key
-families; and complete template policies. CA creation sends the project ID in
-its single non-replayed mutation and rebinds the response instead of adding a
-redundant project read.
-External key material is serialized only into that request and cannot enter a
-public response. Exact reads, replacements, and deletions rebind the returned
-project and resource IDs; the dedicated public-key route must equal the key on
-the authenticated CA record.
+SSH Access certificate authorities and templates form a distinct trust
+boundary from Certificate Manager. The API layer owns UUID-only SSH project,
+CA, and template identifiers; closed key algorithms and lifecycle states;
+canonical OpenSSH public keys with exact RSA-size or NIST-curve validation;
+structurally parsed, unencrypted, bounded zeroizing imported private keys with
+matching key families; and complete template policies. CA creation sends the
+project ID in its single non-replayed mutation. External key material is
+serialized only into that request. Results are Infisical's JSON reply
+unchanged. Exact reads, replacements, and deletions first check that the CA
+belongs to the stated project.
 
 Project-wide template inventory uses its project-scoped route without a second
 project read. Template creation proves an active same-project CA because its
@@ -288,27 +286,20 @@ of depending on stale partial state. Durations use a canonical positive `ms`,
 `s`, `m`, `h`, `d`, or `w` form bounded to ten years; user and host allowlists
 are bounded and unique. All SSH administration reads are observable and
 non-replayed, and no method, URL, key, or arbitrary policy escape hatch is
-exposed. Signing and issuance preflight the exact project, CA, template, and
-policy before one non-replayed mutation, then cryptographically bind the
-returned certificate to the requested subject, principals, identity, lifetime,
-and CA. The verifier permits only ssh-keygen's bounded past backdating while
-requiring expiry no later than one requested TTL after receipt. It rejects
-every critical option and requires exactly the five OpenSSH default user
-extensions or an empty host-extension set. Issuance reveals its generated
-private key only after proving the bounded unencrypted key pair matches.
+exposed. Signing and issuance read the CA and the template before one
+non-replayed mutation to check the stated scope and, for a requested key ID,
+that the template allows one. Infisical replaces a key ID the template does
+not allow without an error; it enforces the rest of the policy itself.
 
 Hosts extend that trust boundary with explicit user and host CA IDs, canonical
-FQDNs and lifetimes, and bounded direct or inherited login mappings whose
-provenance survives serialization. Project inventories are bounded and
-canonical; exact reads and mutation results are rebound to the requested
-project and resource. Host and host-group PATCH routes are exposed only as
-complete replacement contracts. Membership mutations preflight the exact group
-and host in parallel, perform one bodyless write, and validate the returned
-host/project/hostname receipt without a second read. Host-certificate issuance
-derives its principal, key ID, TTL, and signer from the preflighted host, mutates
-once, and reuses the common cryptographic verifier. The capability ledger marks
-the JWT-only `sshHosts.globalInventory.read` and
-`sshHosts.userCertificate.issue` routes explicitly unavailable.
+FQDNs and lifetimes, and bounded direct login mappings. Exact reads and
+mutations first check that the host or group belongs to the stated project.
+Host and host-group PATCH routes are exposed only as complete replacement
+contracts. Membership mutations preflight the exact group and host in parallel
+and perform one bodyless write. Host-certificate issuance checks that the CA
+linked to the host is active and mutates once. The capability ledger marks the
+JWT-only `sshHosts.globalInventory.read` and `sshHosts.userCertificate.issue`
+routes explicitly unavailable.
 
 Code signers layer a signing authority over the same Certificate Manager
 project and certificate scopes. Lifecycle and public-material reads are audited
