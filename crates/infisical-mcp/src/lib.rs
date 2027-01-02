@@ -23,7 +23,6 @@ mod discovery;
 mod execution_error;
 pub mod files;
 pub mod policy;
-mod projections;
 pub mod runtime;
 mod secret_values;
 mod tools;
@@ -874,7 +873,7 @@ mod tests {
                 (
                     "projects.get",
                     "Get project",
-                    "Get concise metadata for one project by exact Infisical project ID.",
+                    "Get one project by exact Infisical project ID.",
                 ),
             ],
         );
@@ -1999,25 +1998,15 @@ mod tests {
         let expected: [ToolSchemaFields<'_>; 2] = [
             (
                 "projects.list",
-                &["includeDetails", "limit", "offset"][..],
+                &["limit", "offset"][..],
                 PAGE_OUTPUT_FIELDS,
             ),
-            ("projects.get", &["projectId"][..], &["project"][..]),
+            ("projects.get", &["projectId"][..], &[][..]),
         ];
         assert_schema_field_table(tools, &expected);
     }
 
     fn assert_admin_catalog_schema_fields(tools: &[Tool]) {
-        let project_fields = &[
-            "description",
-            "environments",
-            "id",
-            "name",
-            "orgId",
-            "slug",
-            "type",
-        ][..];
-        let environment_fields = &["id", "name", "slug"][..];
         let expected: [ToolSchemaFields<'_>; 9] = [
             (
                 "projects.create",
@@ -2029,58 +2018,37 @@ mod tests {
                     "name",
                     "slug",
                 ][..],
-                project_fields,
+                &[][..],
             ),
-            (
-                "projects.update",
-                &["change", "projectId"][..],
-                project_fields,
-            ),
-            ("projects.delete", &["projectId"][..], project_fields),
+            ("projects.update", &["change", "projectId"][..], &[][..]),
+            ("projects.delete", &["projectId"][..], &[][..]),
             (
                 "environments.list",
                 &["limit", "offset", "projectId"][..],
-                &["environments", "projectId"][..],
+                PAGE_OUTPUT_FIELDS,
             ),
             (
                 "environments.get",
                 &["environmentId", "projectId"][..],
-                environment_fields,
+                &[][..],
             ),
             (
                 "environments.create",
                 &["name", "position", "projectId", "slug"][..],
-                environment_fields,
+                &[][..],
             ),
-            (
-                "environments.update",
-                &["change", "target"][..],
-                environment_fields,
-            ),
-            ("environments.delete", &["target"][..], environment_fields),
+            ("environments.update", &["change", "target"][..], &[][..]),
+            ("environments.delete", &["target"][..], &[][..]),
             (
                 "environments.restore",
                 &["environmentId", "projectId"][..],
-                environment_fields,
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
     }
 
     fn assert_folder_tag_catalog_schema_fields(tools: &[Tool]) {
-        let folder_fields = &[
-            "description",
-            "envId",
-            "environment",
-            "id",
-            "isReserved",
-            "name",
-            "parentId",
-            "path",
-            "projectId",
-            "relativePath",
-        ][..];
-        let tag_fields = &["color", "id", "name", "projectId", "slug"][..];
         let expected: [ToolSchemaFields<'_>; 11] = [
             (
                 "folders.list",
@@ -2094,40 +2062,32 @@ mod tests {
                 ][..],
                 PAGE_OUTPUT_FIELDS,
             ),
-            ("folders.get", &["folderId"][..], folder_fields),
+            ("folders.get", &["folderId"][..], &[][..]),
             (
                 "folders.create",
                 &["description", "name", "parent"][..],
-                folder_fields,
+                &[][..],
             ),
             (
                 "folders.update",
                 &["description", "name", "target"][..],
-                folder_fields,
+                &[][..],
             ),
             (
                 "folders.batch.update",
                 &["folders", "projectId"][..],
-                &["folders"][..],
+                &[][..],
             ),
-            (
-                "folders.delete",
-                &["forceDelete", "target"][..],
-                folder_fields,
-            ),
+            ("folders.delete", &["forceDelete", "target"][..], &[][..]),
             (
                 "tags.list",
                 &["limit", "offset", "projectId"][..],
                 PAGE_OUTPUT_FIELDS,
             ),
-            ("tags.get", &["projectId", "selector"][..], tag_fields),
-            (
-                "tags.create",
-                &["color", "projectId", "slug"][..],
-                tag_fields,
-            ),
-            ("tags.update", &["color", "slug", "target"][..], tag_fields),
-            ("tags.delete", &["target"][..], tag_fields),
+            ("tags.get", &["projectId", "selector"][..], &[][..]),
+            ("tags.create", &["color", "projectId", "slug"][..], &[][..]),
+            ("tags.update", &["color", "slug", "target"][..], &[][..]),
+            ("tags.delete", &["target"][..], &[][..]),
         ];
         assert_schema_field_table(tools, &expected);
     }
@@ -4130,7 +4090,6 @@ mod tests {
     }
 
     fn assert_catalog_resource_fields(tools: &[Tool]) {
-        assert_project_resource_fields(tools);
         assert_identity_resource_fields(tools);
         assert_project_membership_resource_fields(tools);
         assert_role_resource_fields(tools);
@@ -4713,74 +4672,8 @@ mod tests {
         assert!(!serialized.contains("caCert\""));
     }
 
-    fn assert_project_resource_fields(tools: &[Tool]) {
-        let projects = tools
-            .iter()
-            .find(|tool| tool.name == "projects.list")
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            projects,
-            "ProjectSummary",
-            &[
-                "description",
-                "environments",
-                "id",
-                "name",
-                "orgId",
-                "slug",
-                "type",
-            ],
-        );
-        assert_definition_properties(projects, "Environment", &["id", "name", "slug"]);
-        assert_definition_properties(projects, "PageRequest", &["limit", "offset"]);
-    }
-
     fn assert_secret_resource_fields(tools: &[Tool]) {
-        assert_secret_metadata_resource_fields(tools);
         assert_secret_target_resource_fields(tools);
-    }
-
-    fn assert_secret_metadata_resource_fields(tools: &[Tool]) {
-        let folders = tools
-            .iter()
-            .find(|tool| tool.name == "folders.list")
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            folders,
-            "Folder",
-            &[
-                "description",
-                "envId",
-                "environment",
-                "id",
-                "isReserved",
-                "name",
-                "parentId",
-                "path",
-                "projectId",
-                "relativePath",
-            ],
-        );
-        assert_definition_properties(
-            folders,
-            "FolderEnvironment",
-            &["envId", "envName", "envSlug"],
-        );
-
-        let tags = tools
-            .iter()
-            .find(|tool| tool.name == "tags.list")
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(tags, "Tag", &["color", "id", "name", "projectId", "slug"]);
     }
 
     fn assert_secret_target_resource_fields(tools: &[Tool]) {
@@ -7346,7 +7239,7 @@ mod tests {
         );
 
         let type_request = CallToolRequestParams::new("types_describe").with_arguments(
-            json!({ "typeName": "project" })
+            json!({ "typeName": "githubSecretSyncConfig" })
                 .as_object()
                 .unwrap()
                 .clone(),
@@ -7356,8 +7249,8 @@ mod tests {
             .unwrap()
             .structured_content
             .unwrap();
-        assert_eq!(described["typeName"], "project");
-        assert!(described["schema"]["properties"]["id"].is_object());
+        assert_eq!(described["typeName"], "githubSecretSyncConfig");
+        assert_eq!(described["schema"]["type"], "object");
 
         assert_dynamic_secret_type_description(&mcp.client).await;
 

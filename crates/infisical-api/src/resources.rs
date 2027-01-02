@@ -899,10 +899,6 @@ pub enum ResourceError {
     CollectionTooLarge,
     #[error("Infisical collection total did not match the returned records")]
     CollectionCountMismatch,
-    #[error(
-        "Infisical returned a different project; verify the requested project and upstream service"
-    )]
-    InvalidProjectResponse,
     #[error("tagSlugs must contain distinct validated tag slugs")]
     InvalidSecretTagFilter,
     #[error("secret batches must contain at least one entry")]

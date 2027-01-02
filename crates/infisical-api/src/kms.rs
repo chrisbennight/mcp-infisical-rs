@@ -1087,7 +1087,7 @@ fn updated_kms_key_from_wire(
 
 impl InfisicalClient {
     async fn ensure_kms_project(&self, project_id: &ProjectId) -> Result<(), ResourceError> {
-        let project = self.get_project(project_id).await?;
+        let project = self.checked_project(project_id).await?;
         if project.as_ref().map(|project| project.id.as_str()) != Some(project_id.as_str()) {
             return Err(ResourceError::InvalidKmsKeyScope);
         }

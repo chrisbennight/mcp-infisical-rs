@@ -92,12 +92,12 @@ use infisical_api::{
     CodeSignerSigningOperationListRequest, CodeSigningAlgorithm, CodeSigningClientMetadata,
     CodeSigningData, CreatedSqlDynamicSecretLease, DynamicSecret, DynamicSecretChange,
     DynamicSecretLease, DynamicSecretLeaseDetails, DynamicSecretLeaseId, DynamicSecretName,
-    DynamicSecretScope, DynamicSecretTtlSeconds, Environment, EnvironmentChange,
-    EnvironmentCreation, EnvironmentId, EnvironmentName, EnvironmentPosition, EnvironmentSlug,
+    DynamicSecretScope, DynamicSecretTtlSeconds, EnvironmentChange, EnvironmentCreation,
+    EnvironmentId, EnvironmentName, EnvironmentPosition, EnvironmentSlug,
     ExternalCertificateAuthority, ExternalCertificateAuthorityChange,
-    ExternalCertificateAuthorityProvider, ExternalCertificateAuthorityStatus, Folder, FolderBatch,
-    FolderBatchUpdate, FolderCreation, FolderDescription, FolderId, FolderName, FolderParent,
-    FolderUpdate, GitHubAppConnection, GitHubAppConnectionChange, GitHubAppConnectionCreation,
+    ExternalCertificateAuthorityProvider, ExternalCertificateAuthorityStatus, FolderBatchUpdate,
+    FolderCreation, FolderDescription, FolderId, FolderName, FolderParent, FolderUpdate,
+    GitHubAppConnection, GitHubAppConnectionChange, GitHubAppConnectionCreation,
     GitHubAppConnectionCredentials, GitHubInstance, GitHubSecretSync, GitHubSecretSyncChange,
     GitHubSecretSyncCreation, GitHubSecretSyncDestination, GitHubSecretSyncOptions,
     GitHubSyncVisibility, Group, GroupChanges, GroupId, GroupIdentityReceipt, GroupMember,
@@ -113,8 +113,8 @@ use infisical_api::{
     KubernetesAuthConfig, KubernetesAuthSettings, KubernetesAuthTokenReviewMode, KubernetesGateway,
     KubernetesReviewer, KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, MachineIdentity,
     MachineIdentityPage, NewProjectSlug, OrganizationGroupMembership, OrganizationId,
-    OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, Project, ProjectChange,
-    ProjectCreation, ProjectDescription, ProjectGroupMembership, ProjectGroupRemoval, ProjectId,
+    OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, ProjectChange, ProjectCreation,
+    ProjectDescription, ProjectGroupMembership, ProjectGroupRemoval, ProjectId,
     ProjectIdentityMembership, ProjectKind, ProjectMemberIdentity, ProjectMemberUser,
     ProjectMembershipId, ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch,
     ProjectMembershipRole, ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectName,
@@ -137,8 +137,8 @@ use infisical_api::{
     SshHostDuration, SshHostGroup, SshHostGroupId, SshHostGroupMembers,
     SshHostGroupMembershipFilter, SshHostGroupMembershipReceipt, SshHostGroupPolicy, SshHostId,
     SshHostLinkedCaPublicKey, SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId,
-    SshPublicKey, TARGET_INFISICAL_VERSION, Tag, TagColor, TagCreation, TagId, TagSelector,
-    TagSlug, TagUpdate, TokenAuthChange, TokenAuthConfig, TokenAuthSettings, TokenAuthToken,
+    SshPublicKey, TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId, TagSelector, TagSlug,
+    TagUpdate, TokenAuthChange, TokenAuthConfig, TokenAuthSettings, TokenAuthToken,
     TokenAuthTokenCreation, TokenAuthTokenId, TokenAuthTokenRevocation, TrustedIpRanges,
     UniversalAuthChange, UniversalAuthClientSecret, UniversalAuthClientSecretCreation,
     UniversalAuthClientSecretId, UniversalAuthConfig, UniversalAuthLockoutClear,
@@ -541,10 +541,6 @@ enum TypeName {
     SecretRotation,
     #[serde(rename = "sqlSecretRotationConfig")]
     SqlSecretRotationConfig,
-    Project,
-    Environment,
-    Folder,
-    Tag,
     MachineIdentity,
     ProjectMemberUser,
     ProjectMemberIdentity,
@@ -1722,9 +1718,6 @@ struct SqlCredentialCheckOutput {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ProjectsListInput {
-    /// Include descriptions and embedded environments; affects MCP output only.
-    #[serde(default, rename = "includeDetails")]
-    include_details: bool,
     /// Zero-based collection offset.
     #[serde(default)]
     #[schemars(range(min = 0))]
@@ -9189,22 +9182,6 @@ fn page_request(offset: u32, limit: usize) -> Result<PageRequest, McpError> {
     PageRequest::new(offset, limit).map_err(invalid_input)
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct ProjectGetOutput {
-    /// Project metadata, or null when Infisical returns an empty project result.
-    project: Option<Project>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct EnvironmentsListOutput {
-    /// Validated project identifier used for the lookup.
-    project_id: String,
-    /// Bounded environment page, or null when the project is absent.
-    environments: Option<Page<Environment>>,
-}
-
 /// The tools a client sees: local discovery plus one executor per tier.
 ///
 /// The typed operations are not published individually. Their schemas are
@@ -9244,7 +9221,8 @@ pub(crate) fn catalog() -> ListToolsResult {
         .materialize(),
         read_tool::<TypeDescribeInput, TypeDescribeOutput>(
             TYPES_DESCRIBE_TOOL,
-            "Get a resource's data model, such as a project, a secret's metadata, or a dynamic secret. \
+            "Get a data model, such as a dynamic secret's provider input or a GitHub secret sync's \
+             configuration. \
              Use operations_describe for a call's arguments and result.",
             false,
         )
@@ -10374,14 +10352,14 @@ fn identity_project_additional_privilege_tools() -> [OperationDefinition; 6] {
 
 fn discovery_tools() -> [OperationDefinition; 2] {
     [
-        read_tool::<ProjectsListInput, Page<crate::projections::ProjectSummary>>(
+        read_tool::<ProjectsListInput, Page<InfisicalReply>>(
             PROJECTS_LIST_TOOL,
             "List a bounded page of projects visible to the dedicated Infisical Machine Identity.",
             true,
         ),
-        read_tool::<ProjectGetInput, ProjectGetOutput>(
+        read_tool::<ProjectGetInput, InfisicalReply>(
             PROJECTS_GET_TOOL,
-            "Get concise metadata for one project by exact Infisical project ID.",
+            "Get one project by exact Infisical project ID.",
             true,
         ),
     ]
@@ -10389,47 +10367,47 @@ fn discovery_tools() -> [OperationDefinition; 2] {
 
 fn project_environment_tools() -> [OperationDefinition; 9] {
     [
-        mutation_tool::<ProjectCreateInput, Project>(
+        mutation_tool::<ProjectCreateInput, InfisicalReply>(
             PROJECTS_CREATE_TOOL,
             "Create one typed Infisical project with explicit default-environment and deletion-protection settings.",
             false,
         ),
-        mutation_tool::<ProjectUpdateInput, Project>(
+        mutation_tool::<ProjectUpdateInput, InfisicalReply>(
             PROJECTS_UPDATE_TOOL,
             "Apply one exact name, description, slug, protection, capitalization, metadata-encryption, sharing, or retention change to a project.",
             false,
         ),
-        mutation_tool::<ProjectDeleteInput, Project>(
+        mutation_tool::<ProjectDeleteInput, InfisicalReply>(
             PROJECTS_DELETE_TOOL,
             "Soft-delete one exact project; Infisical schedules later cleanup.",
             true,
         ),
-        read_tool::<ProjectPageInput, EnvironmentsListOutput>(
+        read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             ENVIRONMENTS_LIST_TOOL,
             "List a bounded page of environments embedded in one exact Infisical project.",
             true,
         ),
-        read_tool::<EnvironmentTargetInput, Environment>(
+        read_tool::<EnvironmentTargetInput, InfisicalReply>(
             ENVIRONMENTS_GET_TOOL,
             "Get one environment by exact project and environment identifiers.",
             true,
         ),
-        mutation_tool::<EnvironmentCreateInput, Environment>(
+        mutation_tool::<EnvironmentCreateInput, InfisicalReply>(
             ENVIRONMENTS_CREATE_TOOL,
             "Create one environment with an exact name, slug, and optional bounded position.",
             false,
         ),
-        mutation_tool::<EnvironmentUpdateInput, Environment>(
+        mutation_tool::<EnvironmentUpdateInput, InfisicalReply>(
             ENVIRONMENTS_UPDATE_TOOL,
             "Apply one exact name, slug, or position change to an environment.",
             false,
         ),
-        mutation_tool::<EnvironmentDeleteInput, Environment>(
+        mutation_tool::<EnvironmentDeleteInput, InfisicalReply>(
             ENVIRONMENTS_DELETE_TOOL,
             "Soft-delete one exact environment; hard deletion is not exposed.",
             true,
         ),
-        mutation_tool::<EnvironmentTargetInput, Environment>(
+        mutation_tool::<EnvironmentTargetInput, InfisicalReply>(
             ENVIRONMENTS_RESTORE_TOOL,
             "Restore one previously soft-deleted environment by exact identifiers.",
             false,
@@ -10439,57 +10417,57 @@ fn project_environment_tools() -> [OperationDefinition; 9] {
 
 fn folder_tag_tools() -> [OperationDefinition; 11] {
     [
-        read_tool::<SecretScopePageInput, Page<Folder>>(
+        read_tool::<SecretScopePageInput, Page<InfisicalReply>>(
             FOLDERS_LIST_TOOL,
             "List a bounded page of folders under an exact project, environment, and secret-tree path.",
             true,
         ),
-        read_tool::<FolderGetInput, Folder>(
+        read_tool::<FolderGetInput, InfisicalReply>(
             FOLDERS_GET_TOOL,
             "Get one folder by exact opaque Infisical folder ID.",
             true,
         ),
-        mutation_tool::<FolderCreateInput, Folder>(
+        mutation_tool::<FolderCreateInput, InfisicalReply>(
             FOLDERS_CREATE_TOOL,
             "Create one folder under an exact parent path; Infisical may create missing parent segments.",
             false,
         ),
-        mutation_tool::<FolderUpdateInput, Folder>(
+        mutation_tool::<FolderUpdateInput, InfisicalReply>(
             FOLDERS_UPDATE_TOOL,
             "Replace one folder's complete name and nullable description at its exact parent path.",
             false,
         ),
-        mutation_tool::<FolderBatchUpdateInput, FolderBatch>(
+        mutation_tool::<FolderBatchUpdateInput, InfisicalReply>(
             FOLDERS_BATCH_UPDATE_TOOL,
             "Replace the complete mutable state of one or more uniquely identified folders in one project.",
             false,
         ),
-        mutation_tool::<FolderDeleteInput, Folder>(
+        mutation_tool::<FolderDeleteInput, InfisicalReply>(
             FOLDERS_DELETE_TOOL,
             "Delete one exact folder; forceDelete must be explicitly selected to remove contained resources.",
             true,
         ),
-        read_tool::<ProjectPageInput, Page<Tag>>(
+        read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             TAGS_LIST_TOOL,
             "List a bounded page of secret tags defined for one exact Infisical project.",
             true,
         ),
-        read_tool::<TagGetInput, Tag>(
+        read_tool::<TagGetInput, InfisicalReply>(
             TAGS_GET_TOOL,
             "Get one project tag by an exact opaque ID or stable slug.",
             true,
         ),
-        mutation_tool::<TagCreateInput, Tag>(
+        mutation_tool::<TagCreateInput, InfisicalReply>(
             TAGS_CREATE_TOOL,
             "Create one project tag with an exact slug and bounded color string.",
             false,
         ),
-        mutation_tool::<TagUpdateInput, Tag>(
+        mutation_tool::<TagUpdateInput, InfisicalReply>(
             TAGS_UPDATE_TOOL,
             "Replace one project tag's complete slug and color state.",
             false,
         ),
-        mutation_tool::<TagDeleteInput, Tag>(
+        mutation_tool::<TagDeleteInput, InfisicalReply>(
             TAGS_DELETE_TOOL,
             "Permanently delete one exact project tag.",
             true,
@@ -12190,7 +12168,6 @@ fn dispatch_local(
                 TypeName::ExecutionError => {
                     schema_value::<crate::execution_error::ExecutionError>()
                 }
-                TypeName::Project => schema_value::<Project>(),
                 TypeName::AuditLog => schema_value::<AuditLog>(),
                 TypeName::AppConnection => schema_value::<AppConnection>(),
                 TypeName::GitHubAppConnectionInput => {
@@ -12200,9 +12177,6 @@ fn dispatch_local(
                 TypeName::GitHubSecretSyncConfig => schema_value::<GitHubSecretSyncConfigInput>(),
                 TypeName::SecretRotation => schema_value::<SecretRotation>(),
                 TypeName::SqlSecretRotationConfig => schema_value::<SqlSecretRotationConfigInput>(),
-                TypeName::Environment => schema_value::<Environment>(),
-                TypeName::Folder => schema_value::<Folder>(),
-                TypeName::Tag => schema_value::<Tag>(),
                 TypeName::MachineIdentity => schema_value::<MachineIdentity>(),
                 TypeName::ProjectMemberUser => schema_value::<ProjectMemberUser>(),
                 TypeName::ProjectMemberIdentity => schema_value::<ProjectMemberIdentity>(),
@@ -15940,12 +15914,7 @@ async fn dispatch_folder_workflow(
                 "folders.batch.update arguments do not match the declared schema",
             )?;
             let (project_id, updates) = input.into_parts()?;
-            tool_result(
-                client
-                    .update_folders_batch(&project_id, updates)
-                    .await
-                    .map(FolderBatch::from),
-            )
+            tool_result(client.update_folders_batch(&project_id, updates).await)
         }
         FOLDERS_DELETE_TOOL => {
             let input = parse_arguments::<FolderDeleteInput>(
@@ -16030,14 +15999,10 @@ async fn dispatch_project_workflow(
                 params,
                 "projects.list arguments do not match the declared schema",
             )?;
-            let details = input.include_details;
             let page = input.into_request()?;
             collection_result(
-                client
-                    .list_projects(page)
-                    .await
-                    .map(|page| crate::projections::projects(page, details)),
-                "Use projects.get with a known projectId. A smaller limit or projection does not reduce the upstream project inventory.",
+                client.list_projects(page).await,
+                "Use projects.get with a known projectId. A smaller limit does not reduce the upstream project inventory.",
             )
         }
         PROJECTS_GET_TOOL => {
@@ -16046,12 +16011,7 @@ async fn dispatch_project_workflow(
                 "projects.get arguments do not match the declared schema",
             )?;
             let project_id = ProjectId::new(input.project_id).map_err(invalid_input)?;
-            tool_result(
-                client
-                    .get_project(&project_id)
-                    .await
-                    .map(|project| ProjectGetOutput { project }),
-            )
+            tool_result(client.get_project(&project_id).await)
         }
         PROJECTS_CREATE_TOOL => {
             let input = parse_arguments::<ProjectCreateInput>(
@@ -16093,16 +16053,7 @@ async fn dispatch_environment_workflow(
                 "environments.list arguments do not match the declared schema",
             )?;
             let (project_id, page) = input.into_parts()?;
-            let project_id_output = project_id.as_str().to_owned();
-            tool_result(
-                client
-                    .list_environments(&project_id, page)
-                    .await
-                    .map(|environments| EnvironmentsListOutput {
-                        project_id: project_id_output,
-                        environments,
-                    }),
-            )
+            tool_result(client.list_environments(&project_id, page).await)
         }
         ENVIRONMENTS_GET_TOOL => {
             let input = parse_arguments::<EnvironmentTargetInput>(
@@ -17265,7 +17216,7 @@ mod schema_portability_tests {
         assert!(validates(
             &type_description,
             &serde_json::json!({
-                "typeName": "project",
+                "typeName": "dynamicSecretProviderInput",
                 "schema": {"type": "object"}
             })
         ));
@@ -21136,7 +21087,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(environment_page["environments"]["items"][0]["slug"], "prod");
+        assert_eq!(environment_page["items"][0]["slug"], "prod");
 
         let tags = dispatch_tool(
             client,
@@ -21827,7 +21778,7 @@ mod tests {
         .structured_content
         .unwrap();
         for project in [created_project, updated_project, deleted_project] {
-            assert_eq!(project["id"], "project-1");
+            assert_eq!(project["project"]["id"], "project-1");
         }
     }
 
@@ -21897,11 +21848,11 @@ mod tests {
                 .structured_content
                 .unwrap();
 
-        assert_eq!(fetched_environment["slug"], "prod");
-        assert_eq!(created_environment["slug"], "prod");
-        assert_eq!(updated_environment["slug"], "production");
-        assert_eq!(deleted_environment["id"], "env-1");
-        assert_eq!(restored_environment["id"], "env-1");
+        assert_eq!(fetched_environment["environment"]["slug"], "prod");
+        assert_eq!(created_environment["environment"]["slug"], "prod");
+        assert_eq!(updated_environment["environment"]["slug"], "production");
+        assert_eq!(deleted_environment["environment"]["id"], "env-1");
+        assert_eq!(restored_environment["environment"]["id"], "env-1");
     }
 
     fn folder_admin_fixture(name: &str) -> Value {
@@ -24530,11 +24481,11 @@ mod tests {
         .structured_content
         .unwrap();
 
-        assert_eq!(fetched["id"], "folder-1");
-        assert_eq!(created["name"], "api");
-        assert_eq!(updated["name"], "backend");
+        assert_eq!(fetched["folder"]["id"], "folder-1");
+        assert_eq!(created["folder"]["name"], "api");
+        assert_eq!(updated["folder"]["name"], "backend");
         assert_eq!(batch["folders"][0]["name"], "workers");
-        assert_eq!(deleted["id"], "folder-1");
+        assert_eq!(deleted["folder"]["id"], "folder-1");
     }
 
     async fn assert_tag_admin_handlers(client: &InfisicalClient) {
@@ -24554,7 +24505,7 @@ mod tests {
             .unwrap()
             .structured_content
             .unwrap();
-            assert_eq!(fetched["id"], "tag-1");
+            assert_eq!(fetched["tag"]["id"], "tag-1");
         }
         let created = dispatch_tool(
             client,
@@ -24590,9 +24541,9 @@ mod tests {
         .structured_content
         .unwrap();
 
-        assert_eq!(created["slug"], "critical");
-        assert_eq!(updated["slug"], "urgent");
-        assert_eq!(deleted["id"], "tag-1");
+        assert_eq!(created["tag"]["slug"], "critical");
+        assert_eq!(updated["tag"]["slug"], "urgent");
+        assert_eq!(deleted["tag"]["id"], "tag-1");
     }
 
     #[tokio::test]
@@ -27178,13 +27129,13 @@ mod tests {
             .expect("types_describe is published with a description");
 
         // The examples the description offers, as the caller would send them.
-        for offered in ["project", "dynamicSecret"] {
+        for offered in ["dynamicSecretProviderInput", "githubSecretSyncConfig"] {
             serde_json::from_value::<TypeName>(serde_json::Value::String(offered.to_owned()))
                 .unwrap_or_else(|e| panic!("`{offered}` is offered but not accepted: {e}"));
         }
 
         // And the prose has to be describing those, not something else.
-        for phrase in ["a project", "a secret's metadata", "a dynamic secret"] {
+        for phrase in ["dynamic secret's provider input", "GitHub secret sync's"] {
             assert!(
                 description.contains(phrase),
                 "the description no longer offers `{phrase}`; update the accepted \

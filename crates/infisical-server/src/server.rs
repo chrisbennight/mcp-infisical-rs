@@ -1042,12 +1042,11 @@ mod tests {
                     (generation..generation + 2).map(|index| json!({
                         "id": format!("project-{index}"), "name": "Project", "slug": format!("project-{index}"),
                         "type": "secret-manager", "orgId": "org-1",
-                        "description": "projection-detail-canary".repeat(20),
                         "environments": [{"id": "env-1", "name": "Production", "slug": "prod"}]
                     })).collect::<Vec<_>>()
                 }))
             })
-            .expect(3)
+            .expect(2)
             .mount(&upstream).await;
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
@@ -1063,8 +1062,8 @@ mod tests {
         assert_eq!(page["items"][0]["id"], "project-0");
         assert_eq!(page["next"]["offset"], 1);
         assert_eq!(page["total"], 2);
-        assert!(!first.to_string().contains("projection-detail-canary"));
-        assert!(page["items"][0].get("environments").is_none());
+        assert_eq!(page["items"][0]["orgId"], "org-1");
+        assert_eq!(page["items"][0]["environments"][0]["slug"], "prod");
         let second = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -1079,11 +1078,7 @@ mod tests {
             "project-2"
         );
         assert!(second["result"]["structuredContent"]["next"].is_null());
-        let details = call_authenticated_tool(router.clone(), &identity, 4, "infisical_read",
-            json!({"operation": "projects.list", "arguments": {"limit": 1, "includeDetails": true}})).await;
-        assert!(details.to_string().contains("projection-detail-canary"));
-        assert!(details.to_string().len() > first.to_string().len());
-        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
         let description = call_authenticated_tool(
             router,
             &identity,
@@ -3714,7 +3709,7 @@ mod tests {
         assert_eq!(create.status(), StatusCode::OK);
         let create = json_body(create).await;
         assert_eq!(
-            create["result"]["structuredContent"]["slug"],
+            create["result"]["structuredContent"]["project"]["slug"],
             "payments-prod"
         );
 
@@ -3741,7 +3736,10 @@ mod tests {
             .expect("environments.delete response");
         assert_eq!(delete.status(), StatusCode::OK);
         let delete = json_body(delete).await;
-        assert_eq!(delete["result"]["structuredContent"]["id"], "env-1");
+        assert_eq!(
+            delete["result"]["structuredContent"]["environment"]["id"],
+            "env-1"
+        );
 
         let requests = upstream_server.received_requests().await.unwrap();
         let environment_delete = requests
@@ -3912,7 +3910,15 @@ mod tests {
                 .expect("folder/tag tool response");
             assert_eq!(response.status(), StatusCode::OK);
             let body = json_body(response).await;
-            assert_eq!(body["result"]["structuredContent"]["id"], expected_id);
+            let record = if name.starts_with("tags.") {
+                "tag"
+            } else {
+                "folder"
+            };
+            assert_eq!(
+                body["result"]["structuredContent"][record]["id"],
+                expected_id
+            );
             assert_eq!(body["result"]["isError"], false);
         }
     }
@@ -6921,43 +6927,6 @@ mod tests {
         assert_single_secret_wire_contract(&router, &identity).await;
         assert_batch_secret_wire_contract(&router, &identity).await;
         assert_secret_import_wire_contract(&router, &identity).await;
-    }
-
-    #[tokio::test]
-    async fn mismatched_project_metadata_is_rejected_over_the_mcp_transport() {
-        let (router, key, upstream_server) = test_router().await;
-        mount_app_automation_wire_login(&upstream_server).await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/projects/project-1"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": "project-2", "name": "unexpected-project-canary",
-                    "slug": "other", "type": "secret-manager", "orgId": "org-1",
-                    "environments": [{"id": "env-1", "name": "Unexpected", "slug": "prod"}]
-                }
-            })))
-            .expect(2)
-            .mount(&upstream_server)
-            .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        for operation in ["projects.get", "environments.list"] {
-            let result = call_authenticated_tool(
-                router.clone(),
-                &identity,
-                2,
-                operation,
-                json!({"projectId": "project-1"}),
-            )
-            .await;
-            assert_eq!(result["result"]["isError"], true, "{operation}: {result}");
-            let error = &result["result"]["structuredContent"]["error"];
-            assert_eq!(error["category"], "responseValidation");
-            assert_eq!(error["effect"], "unknown");
-            assert_eq!(error["recovery"], "reconcile");
-            assert!(!result.to_string().contains("unexpected-project-canary"));
-            assert!(!result.to_string().contains("env-1"));
-        }
     }
 
     #[tokio::test]

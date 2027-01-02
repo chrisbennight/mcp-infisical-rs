@@ -99,10 +99,7 @@ pub use dynamic_secrets::{
     DynamicSecretLeaseDetails, DynamicSecretLeaseId, DynamicSecretLeaseStatus, DynamicSecretName,
     DynamicSecretProvider, DynamicSecretScope, DynamicSecretStatus, DynamicSecretTtlSeconds,
 };
-pub use folders::{
-    Folder, FolderBatch, FolderBatchUpdate, FolderCreation, FolderEnvironment, FolderParent,
-    FolderUpdate,
-};
+pub use folders::{FolderBatchUpdate, FolderCreation, FolderParent, FolderUpdate};
 pub use groups::{
     Group, GroupChanges, GroupIdentity, GroupIdentityReceipt, GroupMember, GroupMemberChange,
     GroupMemberTypeFilter, GroupProject, GroupProjectFilter, GroupReference, GroupUser,
@@ -213,7 +210,7 @@ pub use project_memberships::{
     ProjectMembershipMutationReceiptBatch, ProjectMembershipRole, ProjectMembershipRoleSet,
     ProjectMembershipRoles, ProjectRoleSlug, ProjectUserInvitation, ProjectUserMembership,
 };
-pub use projects::{Environment, Project};
+pub(crate) use projects::{Environment, Project};
 pub use resources::{
     AdditionalPrivilegeId, EnvironmentId, EnvironmentName, EnvironmentPosition, EnvironmentSlug,
     FolderDescription, FolderId, FolderName, GroupId, IdentityId, IdentityName, NewProjectSlug,
@@ -257,7 +254,7 @@ pub use ssh_hosts::{
     SshHostInputError, SshHostLinkedCaPublicKey, SshHostReplacement, SshLoginMapping,
     SshLoginMappingSource,
 };
-pub use tags::{Tag, TagCreation, TagSelector, TagUpdate};
+pub use tags::{TagCreation, TagSelector, TagUpdate};
 
 /// Infisical release whose API documentation defines the initial contract.
 pub const TARGET_INFISICAL_VERSION: &str = "0.160.12";

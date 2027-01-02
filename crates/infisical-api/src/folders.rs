@@ -1,78 +1,15 @@
 use std::collections::HashSet;
 
 use reqwest::Method;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::{
     EnvironmentSlug, FolderDescription, FolderId, FolderName, InfisicalClient, MutationOperation,
     Page, PageRequest, ProjectId, ReadOperation, ResourceError, SecretPath, SecretScope,
     client::{ApiVersion, Endpoint, sealed},
-    resources::paginate,
+    reply::local_page,
 };
-
-/// Concise secret-folder metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Folder {
-    /// Opaque Infisical folder identifier.
-    pub id: String,
-    /// Folder name within its parent path.
-    pub name: String,
-    /// Opaque owning environment identifier.
-    pub env_id: String,
-    /// Parent folder identifier, or null for a root-level folder.
-    #[serde(default)]
-    pub parent_id: Option<String>,
-    /// Optional folder description.
-    #[serde(default)]
-    pub description: Option<String>,
-    /// Whether Infisical reserves this folder for internal behavior.
-    #[serde(default)]
-    pub is_reserved: Option<bool>,
-    /// Folder path relative to the environment's secret-tree root.
-    #[serde(default)]
-    pub relative_path: Option<String>,
-    /// Absolute folder path returned by exact lookups and create/update calls.
-    #[serde(default)]
-    pub path: Option<String>,
-    /// Opaque project identifier returned by an exact lookup.
-    #[serde(default)]
-    pub project_id: Option<String>,
-    /// Owning environment metadata returned by an exact lookup.
-    #[serde(default)]
-    pub environment: Option<FolderEnvironment>,
-}
-
-/// Every folder returned by one bounded batch update.
-///
-/// The collection is wrapped in a named field because a tool result is
-/// carried in `structuredContent`, which MCP defines as a JSON object: a
-/// bare array is neither a valid payload nor a valid `outputSchema` root,
-/// and a strict client rejects the entire `tools/list` response over it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct FolderBatch {
-    /// Folders updated by this batch, in the order Infisical returned them.
-    pub folders: Vec<Folder>,
-}
-
-impl From<Vec<Folder>> for FolderBatch {
-    fn from(folders: Vec<Folder>) -> Self {
-        Self { folders }
-    }
-}
-
-/// Concise environment coordinates embedded in an exact folder lookup.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct FolderEnvironment {
-    /// Opaque Infisical environment identifier.
-    pub env_id: String,
-    /// Environment display name.
-    pub env_name: String,
-    /// Stable environment slug.
-    pub env_slug: String,
-}
 
 /// Exact parent coordinates for one folder mutation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,11 +68,6 @@ struct ListFoldersQuery {
     environment: String,
     path: String,
     recursive: bool,
-}
-
-#[derive(Deserialize)]
-struct ListFoldersResponse {
-    folders: Vec<Folder>,
 }
 
 #[derive(Serialize)]
@@ -237,23 +169,13 @@ struct DeleteFolderRequest {
     force_delete: bool,
 }
 
-#[derive(Deserialize)]
-struct FolderResponse {
-    folder: Folder,
-}
-
-#[derive(Deserialize)]
-struct FoldersResponse {
-    folders: Vec<Folder>,
-}
-
 struct ListFolders;
 
 impl sealed::Sealed for ListFolders {}
 
 impl ReadOperation for ListFolders {
     type Query = ListFoldersQuery;
-    type Output = ListFoldersResponse;
+    type Output = Value;
 
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V2, "folders")
@@ -266,7 +188,7 @@ impl sealed::Sealed for GetFolder {}
 
 impl ReadOperation for GetFolder {
     type Query = GetFolderQuery;
-    type Output = FolderResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(ApiVersion::V2, ["folders", query.folder_id.as_str()])
@@ -279,7 +201,7 @@ impl sealed::Sealed for CreateFolder {}
 
 impl MutationOperation for CreateFolder {
     type Input = CreateFolderRequest;
-    type Output = FolderResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -296,7 +218,7 @@ impl sealed::Sealed for UpdateFolder {}
 
 impl MutationOperation for UpdateFolder {
     type Input = UpdateFolderRequest;
-    type Output = FolderResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -313,7 +235,7 @@ impl sealed::Sealed for UpdateFoldersBatch {}
 
 impl MutationOperation for UpdateFoldersBatch {
     type Input = BatchUpdateFoldersRequest;
-    type Output = FoldersResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -330,7 +252,7 @@ impl sealed::Sealed for DeleteFolder {}
 
 impl MutationOperation for DeleteFolder {
     type Input = DeleteFolderRequest;
-    type Output = FolderResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -355,7 +277,7 @@ impl InfisicalClient {
         &self,
         scope: &SecretScope,
         page: PageRequest,
-    ) -> Result<Page<Folder>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let response = self
             .execute_read::<ListFolders>(&ListFoldersQuery {
                 project_id: scope.project_id().as_str().to_owned(),
@@ -364,7 +286,7 @@ impl InfisicalClient {
                 recursive: scope.recursive(),
             })
             .await?;
-        paginate(page, response.folders)
+        local_page("folders.list", response, "folders", page)
     }
 
     /// Get one folder by exact opaque identifier.
@@ -372,13 +294,13 @@ impl InfisicalClient {
     /// # Errors
     ///
     /// Returns a typed client error.
-    pub async fn get_folder(&self, folder_id: &FolderId) -> Result<Folder, ResourceError> {
+    pub async fn get_folder(&self, folder_id: &FolderId) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<GetFolder>(&GetFolderQuery {
                 folder_id: folder_id.clone(),
             })
             .await?;
-        Ok(response.folder)
+        Ok(response)
     }
 
     /// Create one folder under an exact project, environment, and parent path.
@@ -388,11 +310,11 @@ impl InfisicalClient {
     /// # Errors
     ///
     /// Returns a typed client error. The mutation is sent once.
-    pub async fn create_folder(&self, creation: FolderCreation) -> Result<Folder, ResourceError> {
+    pub async fn create_folder(&self, creation: FolderCreation) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<CreateFolder>(&creation.into())
             .await?;
-        Ok(response.folder)
+        Ok(response)
     }
 
     /// Replace one folder's complete name and description at its exact parent path.
@@ -400,11 +322,11 @@ impl InfisicalClient {
     /// # Errors
     ///
     /// Returns a typed client error. The mutation is sent once.
-    pub async fn update_folder(&self, update: FolderUpdate) -> Result<Folder, ResourceError> {
+    pub async fn update_folder(&self, update: FolderUpdate) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<UpdateFolder>(&update.into())
             .await?;
-        Ok(response.folder)
+        Ok(response)
     }
 
     /// Replace one to fifty folders' complete mutable state in one upstream request.
@@ -417,7 +339,7 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         updates: Vec<FolderBatchUpdate>,
-    ) -> Result<Vec<Folder>, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         validate_folder_batch(&updates)?;
         let response = self
             .execute_mutation::<UpdateFoldersBatch>(&BatchUpdateFoldersRequest {
@@ -425,7 +347,7 @@ impl InfisicalClient {
                 folders: updates.into_iter().map(Into::into).collect(),
             })
             .await?;
-        Ok(response.folders)
+        Ok(response)
     }
 
     /// Delete one exact folder.
@@ -441,7 +363,7 @@ impl InfisicalClient {
         parent: &FolderParent,
         folder_id: &FolderId,
         force_delete: bool,
-    ) -> Result<Folder, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<DeleteFolder>(&DeleteFolderRequest {
                 folder_id: folder_id.clone(),
@@ -451,7 +373,7 @@ impl InfisicalClient {
                 force_delete,
             })
             .await?;
-        Ok(response.folder)
+        Ok(response)
     }
 }
 
@@ -518,7 +440,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(page.items[0].id, "folder-2");
+        assert_eq!(page.items[0]["id"], "folder-2");
         assert_eq!(page.total, Some(3));
         assert_eq!(page.next, Some(PageRequest::new(2, 1).unwrap()));
     }
@@ -617,8 +539,8 @@ mod tests {
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let folder_id = FolderId::new("folder-1").unwrap();
         assert_eq!(
-            client.get_folder(&folder_id).await.unwrap().path.as_deref(),
-            Some("/payments/api")
+            client.get_folder(&folder_id).await.unwrap()["folder"]["path"],
+            "/payments/api"
         );
         client
             .create_folder(FolderCreation {
@@ -694,6 +616,8 @@ mod tests {
             client
                 .update_folders_batch(&project_id, vec![update])
                 .await
+                .unwrap()["folders"]
+                .as_array()
                 .unwrap()
                 .len(),
             1

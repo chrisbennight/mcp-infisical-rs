@@ -110,10 +110,10 @@ response-byte ceiling is reported by `server_capabilities.runtime.limits` and
 applies before local slicing. No cross-caller inventory cache is
 introduced.
 
-Project lists return identity, name, slug, type, and organization by default.
-Set `includeDetails: true` for descriptions and embedded environments; exact
-`projects.get` still returns full details. This reduces MCP output, not upstream
-bytes or audit events.
+Project, environment, folder, and tag operations return Infisical's JSON reply
+under Infisical's own field names. A list puts the records in `items`, with any
+other field of the reply beside the page fields. `environments.list` reads the
+project, so the project's own fields stand there.
 
 For secret and folder inventory, choose an exact path and leave `recursive`
 false unless descendants are needed. Secret metadata also accepts `tagSlugs`,

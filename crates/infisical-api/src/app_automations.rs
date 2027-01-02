@@ -2548,7 +2548,7 @@ impl InfisicalClient {
             })
             .await?;
         let environments = self
-            .get_project(project_id)
+            .checked_project(project_id)
             .await?
             .ok_or(ResourceError::InvalidAppAutomationScope)
             .and_then(|project| project_environments(project, project_id))?;
@@ -2588,7 +2588,7 @@ impl InfisicalClient {
         creation: GitHubSecretSyncCreation,
     ) -> Result<GitHubSecretSync, ResourceError> {
         let environments = self
-            .get_project(project_id)
+            .checked_project(project_id)
             .await?
             .ok_or(ResourceError::InvalidAppAutomationScope)
             .and_then(|project| project_environments(project, project_id))?;
@@ -2815,7 +2815,7 @@ impl InfisicalClient {
             })
             .await?;
         let environments = self
-            .get_project(project_id)
+            .checked_project(project_id)
             .await?
             .ok_or(ResourceError::InvalidAppAutomationResponse)
             .and_then(|project| project_environments(project, project_id))?;
@@ -2845,7 +2845,7 @@ impl InfisicalClient {
             })
             .await?;
         let environments = self
-            .get_project(project_id)
+            .checked_project(project_id)
             .await?
             .ok_or(ResourceError::InvalidAppAutomationResponse)
             .and_then(|project| project_environments(project, project_id))?;

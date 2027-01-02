@@ -986,7 +986,7 @@ impl InfisicalClient {
         &self,
         project_id: &CertificateAuthorityProjectId,
     ) -> Result<(), ResourceError> {
-        let project = self.get_project(project_id.as_project_id()).await?;
+        let project = self.checked_project(project_id.as_project_id()).await?;
         let Some(project) = project.as_ref() else {
             return Err(ResourceError::InvalidCertificateAuthorityScope);
         };
@@ -995,7 +995,7 @@ impl InfisicalClient {
         if &response_project_id != project_id {
             return Err(ResourceError::InvalidCertificateAuthorityScope);
         }
-        if project.project_type != CERTIFICATE_MANAGER_PROJECT_TYPE {
+        if project.kind != CERTIFICATE_MANAGER_PROJECT_TYPE {
             return Err(ResourceError::InvalidCertificateAuthorityProjectKind);
         }
         Ok(())

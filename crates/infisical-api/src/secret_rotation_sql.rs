@@ -989,7 +989,7 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
     ) -> Result<Vec<crate::Environment>, ResourceError> {
-        self.get_project(project_id)
+        self.checked_project(project_id)
             .await?
             .ok_or(ResourceError::InvalidAppAutomationResponse)
             .and_then(|project| project_environments(project, project_id))

@@ -366,7 +366,6 @@ impl ExecutionError {
             ResourceError::CertificateIssuanceResponseUnverified { .. }
             | ResourceError::CollectionTooLarge
             | ResourceError::CollectionCountMismatch
-            | ResourceError::InvalidProjectResponse
             | ResourceError::MissingMutationResource
             | ResourceError::InvalidRoleScope
             | ResourceError::InvalidRoleResponse
