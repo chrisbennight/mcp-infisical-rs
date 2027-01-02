@@ -1296,12 +1296,10 @@ mod tests {
                     .unwrap();
                 assert!((1..=5).contains(&retry));
             }
-            assert!(
-                !json_body(response)
-                    .await
-                    .to_string()
-                    .contains("jwks-error-canary")
-            );
+            let reason = json_body(response).await["reason"].to_string();
+            assert!(reason.contains("503"), "{reason}");
+            assert!(reason.contains("/jwks"), "{reason}");
+            assert!(reason.contains("jwks-error-canary"), "{reason}");
         }
         assert_eq!(upstream.received_requests().await.unwrap().len(), 1);
     }

@@ -383,19 +383,36 @@ impl IdentityVerifier {
         let unavailable = |error: reqwest::Error| {
             IdentityVerifierError::KeyUnavailable(infisical_api::error_chain(&error))
         };
-        let body = self
+        let url = &self.settings.jwks_url;
+        let response = self
             .client
-            .get(self.settings.jwks_url.clone())
+            .get(url.clone())
             .header(header::ACCEPT, "application/json")
             .send()
             .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(unavailable)?
-            .bytes()
-            .await
             .map_err(unavailable)?;
-        serde_json::from_slice(&body)
-            .map_err(|error| IdentityVerifierError::InvalidJwks(error.to_string()))
+        let status = response.status();
+        let answer = response.bytes().await;
+        if !status.is_success() {
+            // An answer that cannot be read must not replace the status.
+            let answer = match answer {
+                Ok(body) => String::from_utf8_lossy(&body).into_owned(),
+                Err(error) => format!(
+                    "answer not received: {}",
+                    infisical_api::error_chain(&error)
+                ),
+            };
+            return Err(IdentityVerifierError::KeyUnavailable(format!(
+                "{url} answered {status}: {answer}"
+            )));
+        }
+        let body = answer.map_err(unavailable)?;
+        serde_json::from_slice(&body).map_err(|error| {
+            IdentityVerifierError::InvalidJwks(format!(
+                "{url} sent no readable key set: {error}: {}",
+                String::from_utf8_lossy(&body)
+            ))
+        })
     }
 }
 
@@ -898,6 +915,56 @@ mod tests {
             );
             assert_eq!(attempts.load(Ordering::SeqCst), 2);
             assert!(verifier.refresh.lock().await.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_bad_key_answer_is_named_whole_now_and_during_the_cooldown() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        for (answer, expected) in [
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nnot a keyset",
+                ["no readable key set", "line 1 column", "not a keyset"],
+            ),
+            (
+                "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 9\r\n\r\nproxy say",
+                ["answered 502", "proxy say", "/jwks"],
+            ),
+            // The connection closes before the announced body has arrived.
+            (
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 99\r\n\r\ncut",
+                ["answered 503", "answer not received", "/jwks"],
+            ),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let _ = stream.read(&mut [0; 4096]).await.unwrap();
+                stream.write_all(answer.as_bytes()).await.unwrap();
+            });
+            let verifier = IdentityVerifier::new(IdentityVerifierSettings {
+                jwks_url: Url::parse(&format!("http://{address}/jwks")).unwrap(),
+                issuer: "https://gateway.example".into(),
+                audience: "infisical".into(),
+                actor: None,
+                allow_private_http: false,
+                request_timeout: Duration::from_secs(1),
+                cache_ttl: Duration::from_secs(60),
+            })
+            .unwrap();
+            let first = verifier.key_for("gateway-main").await.unwrap_err();
+            let repeated = verifier.key_for("gateway-main").await.unwrap_err();
+            for text in expected {
+                assert!(first.to_string().contains(text), "{first}");
+            }
+            assert!(first.to_string().contains(&address.to_string()), "{first}");
+            assert!(
+                matches!(&repeated, IdentityVerifierError::KeyRefreshCooldown { cause, .. }
+                    if *cause == first.to_string()),
+                "{repeated}"
+            );
         }
     }
 
