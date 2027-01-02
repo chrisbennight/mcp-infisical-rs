@@ -284,38 +284,35 @@ accept machine identity tokens for reads and writes. The
 [organization membership router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/organization-memberships-router.ts)
 requires a user JWT for writes. Its list and exact reads accept machine identity tokens.
 
-The pinned v2 identity project additional-privilege router accepts both JWT and
-identity access tokens for list, exact-ID read, exact-slug read, permanent or
-temporary creation, update, and deletion. Unlike group and custom-role
-administration, this route and its project additional-privilege service path do
-not perform a plan-feature check. Temporary mode is `relative`; the route
+The pinned v2 identity project additional-privilege router accepts both JWT
+and identity access tokens for list, exact-ID read, exact-slug read, permanent
+or temporary creation, update, and deletion. Unlike group and custom-role
+administration, this route and its project additional-privilege service path
+do not perform a plan-feature check. Temporary mode is `relative`; the route
 requires a positive duration string and an ISO timestamp. The MCP surface uses
 bounded seconds plus a canonical UTC timestamp instead of forwarding those
-strings unchecked. The pinned service persists the range, parses it through its
-duration library, and derives the end timestamp as start plus duration; response
-validation enforces the same relationship and mutation-response equality. Update
-addresses only the privilege ID upstream. The route handler attaches project and
-identity IDs, but the pinned sanitized response schema omits both fields, so
-Fastify's response serializer removes them from list, exact-read, and mutation
-responses. The client therefore binds public scope from the list request and
-uses that scoped collection to prove an opaque ID or slug belongs to the target
-before exact reads, update, or deletion. Create binds the same coordinates sent
-in its body. If a future response includes either scope field, it must match
-before the response is accepted. User-specific additional-privilege routes
-remain unavailable because their pinned router accepts JWT only. Response tests
-share a fixture captured from this serialized contract rather than recreating
-the route handler's pre-serialization object. This mapping follows the pinned
-[v2 identity additional-privilege router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v2/identity-project-additional-privilege-router.ts)
-and [project additional-privilege service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/additional-privilege/project/project-additional-privilege-factory.ts).
+strings unchecked. The pinned service persists the range, parses it through
+its duration library, and derives the end timestamp as start plus duration.
+Update addresses only the privilege ID upstream. The route handler attaches
+project and identity IDs, but the pinned sanitized response schema omits both
+fields, so Fastify's response serializer removes them from list, exact-read,
+and mutation responses. The client therefore uses the scoped collection to
+prove an opaque ID or slug belongs to the target before exact reads, update,
+or deletion. User-specific additional-privilege routes remain unavailable
+because their pinned router accepts JWT only. This mapping follows the pinned
+[v2 identity additional-privilege
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v2/identity-project-additional-privilege-router.ts)
+and [project additional-privilege
+service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/additional-privilege/project/project-additional-privilege-factory.ts).
 
 The pinned Universal Auth router accepts Universal Auth identity tokens for
-configuration get, attach, update, and removal; client-secret list, get, create,
-and revoke; and lockout clearing. Creation returns the generated client secret
-once, while later credential reads return only sanitized metadata. Removing the
-authentication method or revoking a client secret invalidates associated
-credentials and derived access tokens. The client sends only `ipAddress` for
-trusted IP entries, matching the
-[v0.160.12 route source](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/identity-universal-auth-router.ts)
+configuration get, attach, update, and removal; client-secret list, get,
+create, and revoke; and lockout clearing. Creation returns the generated
+client secret once. Removing the authentication method or revoking a client
+secret invalidates associated credentials and derived access tokens. The
+client sends only `ipAddress` for trusted IP entries, matching the [v0.160.12
+route
+source](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/identity-universal-auth-router.ts)
 as well as the official Universal Auth guidance.
 
 The pinned Token Auth router likewise accepts Universal Auth identity tokens
@@ -348,28 +345,22 @@ attempt to reach it through an untyped escape hatch.
 The pinned organization audit-log route accepts both user JWTs and Machine
 Identity access tokens and authorizes either organization-wide or project-wide
 audit access from the authenticated organization context. Its response embeds
-unconstrained actor and event metadata, so the MCP model deliberately omits
-those maps and retains only bounded typed summary fields. The pinned storage
-query applies environment, secret-path, and secret-key predicates only when a
-project is present and the event selection includes a filterable secret event;
-the MCP input enforces that precondition and consumes only the matching metadata
-coordinates to validate returned scope. The route also writes a
-`view-audit-logs` event for offset zero; the MCP annotation, non-replaying client
-path, and gateway risk model account for that observable side effect. The
-implementation is grounded in the exact
-[v0.160.12 route source](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/organization-router.ts).
+unconstrained actor and event metadata, which the results pass on unchanged.
+The pinned storage query applies environment, secret-path, and secret-key
+predicates only when a project is present and the event selection includes a
+filterable secret event; the MCP input enforces that precondition. The route
+also writes a `view-audit-logs` event for offset zero; the MCP annotation,
+non-replaying client path, and gateway risk model account for that observable
+side effect. The implementation is grounded in the exact [v0.160.12 route
+source](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/organization-router.ts).
 
 The pinned dynamic-secret configuration and lease routers accept Machine
 Identity access tokens for configuration list/get/update/delete and lease
 list/get, renew, and revoke. Each of the four GET handlers creates an audit
-event, so none is a retryable read even though it does not change the requested
-resource. The configuration payload contains encrypted or provider-specific
-input objects and arbitrary metadata, while lease payloads can contain a
-provider configuration map and free-form status details. The MCP projection
-deliberately drops those fields and validates the remaining identifiers,
-provider enum, pinned duration syntax, default/maximum lifetime ordering,
-ownership relationship, and timestamps. Unpaginated lists are locally bounded.
-The provider-neutral update surface narrows each call to a rename or complete
+event, so none is a retryable read even though it does not change the
+requested resource. A single configuration also carries the stored provider
+inputs, which no operation returns. Unpaginated lists are locally bounded. The
+provider-neutral update surface narrows each call to a rename or complete
 lifetime policy and rejects incoherent lifetimes before the first call. The
 pinned service still validates the stored provider connection during either
 update, so the operation is never replayed. Deletion keeps ordinary lease

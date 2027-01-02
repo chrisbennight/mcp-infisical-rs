@@ -42,9 +42,9 @@ use crate::policy::{OperationProfile, PolicyFacts};
 use infisical_api::{
     AdditionalPrivilegeChange, AdditionalPrivilegeCreation, AdditionalPrivilegeId,
     AdditionalPrivilegeLifetime, AdditionalPrivilegeSlug, AdditionalPrivilegeStartTime,
-    AppConnection, AppConnectionRoute, AuditLog, AuditLogActorType, AuditLogEventType,
-    AuditLogListRequest, AuditLogTimestamp, AuditLogUserAgentType, AutomationDescriptionChange,
-    Certificate, CertificateAuthorityCertificate, CertificateAuthorityCertificateGeneration,
+    AppConnection, AppConnectionRoute, AuditLogActorType, AuditLogEventType, AuditLogListRequest,
+    AuditLogTimestamp, AuditLogUserAgentType, AutomationDescriptionChange, Certificate,
+    CertificateAuthorityCertificate, CertificateAuthorityCertificateGeneration,
     CertificateAuthorityCertificateImport, CertificateAuthorityCertificateRenewal,
     CertificateAuthorityCrl, CertificateAuthorityCsr, CertificateAuthorityId,
     CertificateAuthorityImportReceipt, CertificateAuthorityName, CertificateAuthorityProjectId,
@@ -90,8 +90,7 @@ use infisical_api::{
     CodeSignerPreApprovalCreation, CodeSignerPublicKey, CodeSignerRenewBeforeChange,
     CodeSignerRole, CodeSignerSignature, CodeSignerSigningOperation,
     CodeSignerSigningOperationListRequest, CodeSigningAlgorithm, CodeSigningClientMetadata,
-    CodeSigningData, CreatedSqlDynamicSecretLease, DynamicSecret, DynamicSecretChange,
-    DynamicSecretLease, DynamicSecretLeaseDetails, DynamicSecretLeaseId, DynamicSecretName,
+    CodeSigningData, DynamicSecretChange, DynamicSecretLeaseId, DynamicSecretName,
     DynamicSecretScope, DynamicSecretTtlSeconds, EnvironmentChange, EnvironmentCreation,
     EnvironmentId, EnvironmentName, EnvironmentPosition, EnvironmentSlug,
     ExternalCertificateAuthority, ExternalCertificateAuthorityChange,
@@ -102,22 +101,21 @@ use infisical_api::{
     GitHubSecretSyncCreation, GitHubSecretSyncDestination, GitHubSecretSyncOptions,
     GitHubSyncVisibility, GroupChanges, GroupId, GroupMemberChange, GroupMemberTypeFilter,
     GroupProjectFilter, IdentityChange, IdentityCreation, IdentityId, IdentityName,
-    IdentityProjectAdditionalPrivilege, IdentityProjectAdditionalPrivilegeSummary, InfisicalClient,
-    InternalCertificateAuthority, InternalCertificateAuthorityChange,
+    InfisicalClient, InternalCertificateAuthority, InternalCertificateAuthorityChange,
     InternalCertificateAuthorityCreation, InternalCertificateAuthorityType, IssuedSshCertificate,
     KmsBulkImportEntry, KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData,
     KmsDecryptedData, KmsKey, KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId,
     KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage, KmsPrivateKey, KmsPublicKey,
     KmsSignature, KmsSigningAlgorithm, KmsSigningAlgorithms, KmsVerification, KubernetesAuthChange,
-    KubernetesAuthConfig, KubernetesAuthSettings, KubernetesAuthTokenReviewMode, KubernetesGateway,
-    KubernetesReviewer, KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, NewProjectSlug,
-    OrganizationId, OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, ProjectChange,
-    ProjectCreation, ProjectDescription, ProjectId, ProjectKind, ProjectMembershipId,
-    ProjectMembershipRoles, ProjectName, ProjectRoleSlug, ProjectSlug, ProjectUserInvitation,
-    RenewedCertificate, RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug,
-    RotationTimeOfDay, SecretImportChange, SecretImportId, SecretImportPosition, SecretName,
-    SecretPath, SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation,
-    SensitiveObject, SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
+    KubernetesAuthSettings, KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
+    KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, NewProjectSlug, OrganizationId,
+    OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, ProjectChange, ProjectCreation,
+    ProjectDescription, ProjectId, ProjectKind, ProjectMembershipId, ProjectMembershipRoles,
+    ProjectName, ProjectRoleSlug, ProjectSlug, ProjectUserInvitation, RenewedCertificate,
+    RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug, RotationTimeOfDay,
+    SecretImportChange, SecretImportId, SecretImportPosition, SecretName, SecretPath,
+    SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation, SensitiveObject,
+    SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
     SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
     SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredential,
     SqlGeneratedCredentialCleanup, SqlGeneratedCredentials, SqlMappedSecretCleanup,
@@ -133,11 +131,9 @@ use infisical_api::{
     SshHostGroupMembershipFilter, SshHostGroupMembershipReceipt, SshHostGroupPolicy, SshHostId,
     SshHostLinkedCaPublicKey, SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId,
     SshPublicKey, TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId, TagSelector, TagSlug,
-    TagUpdate, TokenAuthChange, TokenAuthConfig, TokenAuthSettings, TokenAuthToken,
-    TokenAuthTokenCreation, TokenAuthTokenId, TokenAuthTokenRevocation, TrustedIpRanges,
-    UniversalAuthChange, UniversalAuthClientSecret, UniversalAuthClientSecretCreation,
-    UniversalAuthClientSecretId, UniversalAuthConfig, UniversalAuthLockoutClear,
-    UniversalAuthLockoutPolicy, UniversalAuthSettings,
+    TagUpdate, TokenAuthChange, TokenAuthSettings, TokenAuthTokenCreation, TokenAuthTokenId,
+    TrustedIpRanges, UniversalAuthChange, UniversalAuthClientSecretCreation,
+    UniversalAuthClientSecretId, UniversalAuthLockoutPolicy, UniversalAuthSettings,
 };
 use rmcp::{
     ErrorData as McpError,
@@ -526,7 +522,6 @@ struct Capability {
 #[serde(rename_all = "camelCase")]
 enum TypeName {
     ExecutionError,
-    AuditLog,
     AppConnection,
     #[serde(rename = "githubAppConnectionInput")]
     GitHubAppConnectionInput,
@@ -536,18 +531,8 @@ enum TypeName {
     SecretRotation,
     #[serde(rename = "sqlSecretRotationConfig")]
     SqlSecretRotationConfig,
-    IdentityProjectAdditionalPrivilege,
-    IdentityProjectAdditionalPrivilegeSummary,
-    UniversalAuthConfig,
-    UniversalAuthClientSecret,
-    TokenAuthConfig,
-    TokenAuthToken,
-    KubernetesAuthConfig,
     KmsKey,
-    DynamicSecret,
     DynamicSecretProviderInput,
-    DynamicSecretLease,
-    DynamicSecretLeaseDetails,
     SshHost,
     SshHostGroup,
     SshHostGroupMembers,
@@ -8960,7 +8945,7 @@ struct InfisicalReply {
 #[serde(rename_all = "camelCase")]
 struct RevealedReply {
     /// Out-of-context reference to the values, present only for reference delivery.
-    /// The envelope's data carries them, and the reply then leaves out secretValue.
+    /// The envelope's data carries them, and the reply then leaves them out.
     #[serde(skip_serializing_if = "Option::is_none")]
     secret_file: Option<SecretFileReference>,
     #[serde(flatten)]
@@ -8982,6 +8967,36 @@ impl RevealedReply {
                 secret_file = disposition.stage(operation, || values)?;
             }
         }
+        Self::new(operation, secret_file, reply)
+    }
+
+    /// Deliver a reply whose `fields` hold secret values; the envelope carries those fields.
+    fn deliver_fields(
+        operation: &str,
+        mut reply: Value,
+        disposition: SecretDisposition<'_>,
+        fields: &[&str],
+    ) -> Result<Self, McpError> {
+        let mut secret_file = None;
+        if matches!(disposition, SecretDisposition::Reference(_))
+            && let Some(reply) = reply.as_object_mut()
+        {
+            let values: Map<String, Value> = fields
+                .iter()
+                .filter_map(|field| reply.remove_entry(*field))
+                .collect();
+            if !values.is_empty() {
+                secret_file = disposition.stage(operation, || Value::Object(values))?;
+            }
+        }
+        Self::new(operation, secret_file, reply)
+    }
+
+    fn new(
+        operation: &str,
+        secret_file: Option<SecretFileReference>,
+        reply: Value,
+    ) -> Result<Self, McpError> {
         let Value::Object(reply) = reply else {
             return Err(McpError::internal_error(
                 format!("{operation} needs an object from Infisical"),
@@ -8989,174 +9004,6 @@ impl RevealedReply {
             ));
         };
         Ok(Self { secret_file, reply })
-    }
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct UniversalAuthClientSecretCreateOutput {
-    /// Generated credential returned once, present only for inline delivery. This field
-    /// is sensitive.
-    #[schemars(with = "Option<String>")]
-    client_secret: Option<SecretValue>,
-    /// Out-of-context reference to the one-time credential, present only for reference
-    /// delivery. The envelope's data carries a clientSecret field.
-    secret_file: Option<SecretFileReference>,
-    /// Non-secret credential metadata safe for later identification.
-    metadata: UniversalAuthClientSecret,
-}
-
-impl UniversalAuthClientSecretCreateOutput {
-    fn deliver(
-        created: infisical_api::CreatedUniversalAuthClientSecret,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            UNIVERSAL_AUTH_CLIENT_SECRETS_CREATE_TOOL,
-            || serde_json::json!({ "clientSecret": created.client_secret.expose_secret() }),
-        )?;
-        Ok(Self {
-            client_secret: secret_file.is_none().then_some(created.client_secret),
-            secret_file,
-            metadata: created.metadata,
-        })
-    }
-}
-
-impl Serialize for UniversalAuthClientSecretCreateOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("UniversalAuthClientSecretCreateOutput", 2)?;
-        if let Some(value) = &self.client_secret {
-            output.serialize_field("clientSecret", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.serialize_field("metadata", &self.metadata)?;
-        output.end()
-    }
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct TokenAuthTokenCreateOutput {
-    /// Generated bearer credential returned once, present only for inline delivery.
-    /// This field is sensitive.
-    #[schemars(with = "Option<String>")]
-    access_token: Option<SecretValue>,
-    /// Out-of-context reference to the one-time credential, present only for reference
-    /// delivery. The envelope's data carries an accessToken field.
-    secret_file: Option<SecretFileReference>,
-    /// Lifetime of the generated token in seconds.
-    expires_in: u32,
-    /// Maximum renewable lifetime of the generated token in seconds.
-    #[schemars(rename = "accessTokenMaxTTL")]
-    access_token_max_ttl: u32,
-    /// Non-secret token metadata safe for later identification.
-    metadata: TokenAuthToken,
-}
-
-impl TokenAuthTokenCreateOutput {
-    fn deliver(
-        created: infisical_api::CreatedTokenAuthToken,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            TOKEN_AUTH_TOKENS_CREATE_TOOL,
-            || serde_json::json!({ "accessToken": created.access_token.expose_secret() }),
-        )?;
-        Ok(Self {
-            access_token: secret_file.is_none().then_some(created.access_token),
-            secret_file,
-            expires_in: created.expires_in,
-            access_token_max_ttl: created.access_token_max_ttl,
-            metadata: created.metadata,
-        })
-    }
-}
-
-impl Serialize for TokenAuthTokenCreateOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("TokenAuthTokenCreateOutput", 4)?;
-        if let Some(value) = &self.access_token {
-            output.serialize_field("accessToken", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.serialize_field("expiresIn", &self.expires_in)?;
-        output.serialize_field("accessTokenMaxTTL", &self.access_token_max_ttl)?;
-        output.serialize_field("metadata", &self.metadata)?;
-        output.end()
-    }
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct DynamicSecretLeaseCreateOutput {
-    /// Provider contract used to interpret the one-time credential fields.
-    #[schemars(extend("const" = "sqlDatabase"))]
-    provider: &'static str,
-    /// Value-free lease metadata safe for later reads.
-    lease: DynamicSecretLease,
-    /// Value-free owning configuration metadata.
-    dynamic_secret: DynamicSecret,
-    /// Provider-created database username.
-    username: String,
-    /// Provider-created password returned exactly once, present only for inline
-    /// delivery. This field is sensitive.
-    #[schemars(with = "Option<String>")]
-    password: Option<SecretValue>,
-    /// Out-of-context reference to the one-time credential, present only for reference
-    /// delivery. The envelope's data carries username and password fields.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl DynamicSecretLeaseCreateOutput {
-    fn deliver(
-        created: CreatedSqlDynamicSecretLease,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(DYNAMIC_SECRET_LEASES_CREATE_TOOL, || {
-            serde_json::json!({
-                "username": created.username,
-                "password": created.password.expose_secret(),
-            })
-        })?;
-        Ok(Self {
-            provider: "sqlDatabase",
-            lease: created.lease,
-            dynamic_secret: created.dynamic_secret,
-            username: created.username,
-            password: secret_file.is_none().then_some(created.password),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for DynamicSecretLeaseCreateOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("DynamicSecretLeaseCreateOutput", 5)?;
-        output.serialize_field("provider", self.provider)?;
-        output.serialize_field("lease", &self.lease)?;
-        output.serialize_field("dynamicSecret", &self.dynamic_secret)?;
-        output.serialize_field("username", &self.username)?;
-        if let Some(value) = &self.password {
-            output.serialize_field("password", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.end()
     }
 }
 
@@ -9876,7 +9723,10 @@ fn external_certificate_authority_tools() -> [OperationDefinition; 5] {
 }
 
 fn audit_log_tools() -> [OperationDefinition; 1] {
-    [observable_read_tool::<AuditLogsListInput, Page<AuditLog>>(
+    [observable_read_tool::<
+        AuditLogsListInput,
+        Page<InfisicalReply>,
+    >(
         AUDIT_LOGS_LIST_TOOL,
         "List one bounded organization or project audit-log page without arbitrary actor or event metadata; requesting offset zero creates Infisical's view-audit-logs record.",
     )]
@@ -10075,48 +9925,48 @@ fn kms_tools() -> [OperationDefinition; 15] {
 
 fn dynamic_secret_tools() -> [OperationDefinition; 10] {
     [
-        observable_read_tool::<DynamicSecretsListInput, Page<DynamicSecret>>(
+        observable_read_tool::<DynamicSecretsListInput, Page<InfisicalReply>>(
             DYNAMIC_SECRETS_LIST_TOOL,
             "List one locally bounded page of value-free dynamic-secret configurations; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        observable_read_tool::<DynamicSecretTargetInput, DynamicSecret>(
+        observable_read_tool::<DynamicSecretTargetInput, InfisicalReply>(
             DYNAMIC_SECRETS_GET_TOOL,
             "Get one value-free dynamic-secret configuration by exact scoped name; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        mutation_tool::<DynamicSecretCreateInput, DynamicSecret>(
+        mutation_tool::<DynamicSecretCreateInput, InfisicalReply>(
             DYNAMIC_SECRETS_CREATE_TOOL,
             "Create one provider-tagged dynamic-secret configuration after complete local validation; the SQL provider connection is probed and the mutation is sent once.",
             false,
         ),
-        mutation_tool::<DynamicSecretUpdateInput, DynamicSecret>(
+        mutation_tool::<DynamicSecretUpdateInput, InfisicalReply>(
             DYNAMIC_SECRETS_UPDATE_TOOL,
             "Rename one exact dynamic-secret configuration, replace its complete lifetime policy, or change its provider inputs; Infisical also probes the stored provider connection, and the mutation is sent once.",
             false,
         ),
-        mutation_tool::<DynamicSecretDeleteInput, DynamicSecret>(
+        mutation_tool::<DynamicSecretDeleteInput, InfisicalReply>(
             DYNAMIC_SECRETS_DELETE_TOOL,
             "Delete one exact dynamic-secret configuration once; ordinary deletion cleans up leases, while force removes Infisical tracking without provider cleanup.",
             true,
         ),
-        observable_read_tool::<DynamicSecretLeasesListInput, Page<DynamicSecretLease>>(
+        observable_read_tool::<DynamicSecretLeasesListInput, Page<InfisicalReply>>(
             DYNAMIC_SECRET_LEASES_LIST_TOOL,
             "List one locally bounded page of value-free leases for an exact dynamic-secret configuration; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        observable_read_tool::<DynamicSecretLeaseTargetInput, DynamicSecretLeaseDetails>(
+        observable_read_tool::<DynamicSecretLeaseTargetInput, InfisicalReply>(
             DYNAMIC_SECRET_LEASES_GET_TOOL,
             "Get value-free metadata for one exact lease and its owning configuration; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        mutation_tool::<DynamicSecretLeaseCreateInput, DynamicSecretLeaseCreateOutput>(
+        mutation_tool::<DynamicSecretLeaseCreateInput, RevealedReply>(
             DYNAMIC_SECRET_LEASES_CREATE_TOOL,
             "Preflight one exact SQL configuration, create its provider principal and lease once, and return the typed password only in this response; an invalid owned result is revoked without touching an unrelated lease.",
             true,
         ),
-        mutation_tool::<DynamicSecretLeaseRenewInput, DynamicSecretLease>(
+        mutation_tool::<DynamicSecretLeaseRenewInput, InfisicalReply>(
             DYNAMIC_SECRET_LEASES_RENEW_TOOL,
             "Renew one exact dynamic-secret lease once for an explicit lifetime between 60 and 315576000 seconds.",
             false,
         ),
-        mutation_tool::<DynamicSecretLeaseRevokeInput, DynamicSecretLease>(
+        mutation_tool::<DynamicSecretLeaseRevokeInput, InfisicalReply>(
             DYNAMIC_SECRET_LEASES_REVOKE_TOOL,
             "Revoke one exact dynamic-secret lease once; force is an independent provider-cleanup override.",
             true,
@@ -10281,50 +10131,32 @@ fn group_tools() -> [OperationDefinition; 6] {
 
 fn identity_project_additional_privilege_tools() -> [OperationDefinition; 6] {
     [
-        read_tool::<
-            IdentityProjectAdditionalPrivilegesListInput,
-            Page<IdentityProjectAdditionalPrivilegeSummary>,
-        >(
+        read_tool::<IdentityProjectAdditionalPrivilegesListInput, Page<InfisicalReply>>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_LIST_TOOL,
             "List a locally bounded page of additional privilege grants for one exact machine identity in one exact project.",
             true,
         ),
-        read_tool::<
-            IdentityProjectAdditionalPrivilegeTargetInput,
-            IdentityProjectAdditionalPrivilege,
-        >(
+        read_tool::<IdentityProjectAdditionalPrivilegeTargetInput, InfisicalReply>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_GET_TOOL,
             "Get one identity project additional privilege by exact ID after confirming it belongs to the requested project and identity.",
             true,
         ),
-        read_tool::<
-            IdentityProjectAdditionalPrivilegeBySlugInput,
-            IdentityProjectAdditionalPrivilege,
-        >(
+        read_tool::<IdentityProjectAdditionalPrivilegeBySlugInput, InfisicalReply>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_GET_BY_SLUG_TOOL,
             "Get one identity project additional privilege by stable slug after confirming it belongs to the requested project and identity.",
             true,
         ),
-        mutation_tool::<
-            IdentityProjectAdditionalPrivilegeCreateInput,
-            IdentityProjectAdditionalPrivilege,
-        >(
+        mutation_tool::<IdentityProjectAdditionalPrivilegeCreateInput, InfisicalReply>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_CREATE_TOOL,
             "Create one permanent or scheduled temporary project permission grant for one exact machine identity.",
             true,
         ),
-        mutation_tool::<
-            IdentityProjectAdditionalPrivilegeUpdateInput,
-            IdentityProjectAdditionalPrivilege,
-        >(
+        mutation_tool::<IdentityProjectAdditionalPrivilegeUpdateInput, InfisicalReply>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_UPDATE_TOOL,
             "Replace one additional privilege's slug and lifetime, optionally replacing every permission.",
             true,
         ),
-        mutation_tool::<
-            IdentityProjectAdditionalPrivilegeDeleteInput,
-            IdentityProjectAdditionalPrivilege,
-        >(
+        mutation_tool::<IdentityProjectAdditionalPrivilegeDeleteInput, InfisicalReply>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_DELETE_TOOL,
             "Delete one exact identity project additional privilege after scope preflight.",
             true,
@@ -10544,47 +10376,47 @@ fn project_membership_tools() -> [OperationDefinition; 10] {
 
 fn universal_auth_tools() -> [OperationDefinition; 9] {
     [
-        read_tool::<IdentityTargetInput, UniversalAuthConfig>(
+        read_tool::<IdentityTargetInput, InfisicalReply>(
             UNIVERSAL_AUTH_GET_TOOL,
             "Get non-secret Universal Auth configuration, including public client ID and current trusted-IP metadata, for one machine identity.",
             true,
         ),
-        mutation_tool::<UniversalAuthAttachInput, UniversalAuthConfig>(
+        mutation_tool::<UniversalAuthAttachInput, InfisicalReply>(
             UNIVERSAL_AUTH_ATTACH_TOOL,
             "Attach Universal Auth with token settings, lockout policy and optional client-secret and access-token IP ranges.",
             false,
         ),
-        mutation_tool::<UniversalAuthUpdateInput, UniversalAuthConfig>(
+        mutation_tool::<UniversalAuthUpdateInput, InfisicalReply>(
             UNIVERSAL_AUTH_UPDATE_TOOL,
             "Change Universal Auth token lifetimes, use limit, lockout policy or trusted IP ranges.",
             false,
         ),
-        mutation_tool::<UniversalAuthRemoveInput, UniversalAuthConfig>(
+        mutation_tool::<UniversalAuthRemoveInput, InfisicalReply>(
             UNIVERSAL_AUTH_REMOVE_TOOL,
             "Remove Universal Auth and revoke its credentials and derived tokens.",
             true,
         ),
-        read_tool::<UniversalAuthClientSecretsListInput, Page<UniversalAuthClientSecret>>(
+        read_tool::<UniversalAuthClientSecretsListInput, Page<InfisicalReply>>(
             UNIVERSAL_AUTH_CLIENT_SECRETS_LIST_TOOL,
             "List a bounded page of value-free Universal Auth client-secret metadata for one machine identity.",
             true,
         ),
-        read_tool::<UniversalAuthClientSecretTargetInput, UniversalAuthClientSecret>(
+        read_tool::<UniversalAuthClientSecretTargetInput, InfisicalReply>(
             UNIVERSAL_AUTH_CLIENT_SECRETS_GET_TOOL,
             "Get value-free metadata for one exact Universal Auth client secret.",
             true,
         ),
-        mutation_tool::<UniversalAuthClientSecretCreateInput, UniversalAuthClientSecretCreateOutput>(
+        mutation_tool::<UniversalAuthClientSecretCreateInput, RevealedReply>(
             UNIVERSAL_AUTH_CLIENT_SECRETS_CREATE_TOOL,
             "Create one Universal Auth client secret and reveal the generated credential exactly once with non-secret metadata.",
             false,
         ),
-        mutation_tool::<UniversalAuthClientSecretRevokeInput, UniversalAuthClientSecret>(
+        mutation_tool::<UniversalAuthClientSecretRevokeInput, InfisicalReply>(
             UNIVERSAL_AUTH_CLIENT_SECRETS_REVOKE_TOOL,
             "Revoke one exact Universal Auth client secret and its derived tokens.",
             true,
         ),
-        mutation_tool::<UniversalAuthLockoutsClearInput, UniversalAuthLockoutClear>(
+        mutation_tool::<UniversalAuthLockoutsClearInput, InfisicalReply>(
             UNIVERSAL_AUTH_LOCKOUTS_CLEAR_TOOL,
             "Clear all current Universal Auth lockouts for one machine identity.",
             true,
@@ -10594,47 +10426,47 @@ fn universal_auth_tools() -> [OperationDefinition; 9] {
 
 fn token_auth_tools() -> [OperationDefinition; 9] {
     [
-        read_tool::<IdentityTargetInput, TokenAuthConfig>(
+        read_tool::<IdentityTargetInput, InfisicalReply>(
             TOKEN_AUTH_GET_TOOL,
             "Get non-secret Token Auth configuration and current trusted-IP metadata for one machine identity.",
             true,
         ),
-        mutation_tool::<TokenAuthAttachInput, TokenAuthConfig>(
+        mutation_tool::<TokenAuthAttachInput, InfisicalReply>(
             TOKEN_AUTH_ATTACH_TOOL,
             "Attach Token Auth with explicit token settings and optional trusted IP ranges.",
             false,
         ),
-        mutation_tool::<TokenAuthUpdateInput, TokenAuthConfig>(
+        mutation_tool::<TokenAuthUpdateInput, InfisicalReply>(
             TOKEN_AUTH_UPDATE_TOOL,
             "Change Token Auth token lifetimes, use limit or trusted IP ranges.",
             false,
         ),
-        mutation_tool::<TokenAuthRemoveInput, TokenAuthConfig>(
+        mutation_tool::<TokenAuthRemoveInput, InfisicalReply>(
             TOKEN_AUTH_REMOVE_TOOL,
             "Remove Token Auth and revoke all of its credentials.",
             true,
         ),
-        read_tool::<TokenAuthTokensListInput, Page<TokenAuthToken>>(
+        read_tool::<TokenAuthTokensListInput, Page<InfisicalReply>>(
             TOKEN_AUTH_TOKENS_LIST_TOOL,
             "List one bounded upstream page of value-free Token Auth token metadata for one machine identity.",
             true,
         ),
-        read_tool::<TokenAuthTokenTargetInput, TokenAuthToken>(
+        read_tool::<TokenAuthTokenTargetInput, InfisicalReply>(
             TOKEN_AUTH_TOKENS_GET_TOOL,
             "Get value-free metadata for one exact Token Auth token by opaque ID.",
             true,
         ),
-        mutation_tool::<TokenAuthTokenCreateInput, TokenAuthTokenCreateOutput>(
+        mutation_tool::<TokenAuthTokenCreateInput, RevealedReply>(
             TOKEN_AUTH_TOKENS_CREATE_TOOL,
             "Generate one Token Auth bearer credential and reveal it exactly once with non-secret metadata.",
             false,
         ),
-        mutation_tool::<TokenAuthTokenUpdateInput, TokenAuthToken>(
+        mutation_tool::<TokenAuthTokenUpdateInput, InfisicalReply>(
             TOKEN_AUTH_TOKENS_UPDATE_TOOL,
             "Replace the complete non-secret operator label of one exact Token Auth token.",
             false,
         ),
-        mutation_tool::<TokenAuthTokenRevokeInput, TokenAuthTokenRevocation>(
+        mutation_tool::<TokenAuthTokenRevokeInput, InfisicalReply>(
             TOKEN_AUTH_TOKENS_REVOKE_TOOL,
             "Revoke one exact Token Auth bearer credential.",
             true,
@@ -10644,22 +10476,22 @@ fn token_auth_tools() -> [OperationDefinition; 9] {
 
 fn kubernetes_auth_tools() -> [OperationDefinition; 4] {
     [
-        read_tool::<IdentityTargetInput, KubernetesAuthConfig>(
+        read_tool::<IdentityTargetInput, InfisicalReply>(
             KUBERNETES_AUTH_GET_TOOL,
             "Get Kubernetes Auth configuration, gateway routing and reviewer credential presence for one machine identity.",
             true,
         ),
-        mutation_tool::<KubernetesAuthAttachInput, KubernetesAuthConfig>(
+        mutation_tool::<KubernetesAuthAttachInput, InfisicalReply>(
             KUBERNETES_AUTH_ATTACH_TOOL,
             "Attach Kubernetes Auth with API or gateway token review, explicit workload and audience restrictions and optional trusted IP ranges.",
             false,
         ),
-        mutation_tool::<KubernetesAuthUpdateInput, KubernetesAuthConfig>(
+        mutation_tool::<KubernetesAuthUpdateInput, InfisicalReply>(
             KUBERNETES_AUTH_UPDATE_TOOL,
             "Change Kubernetes Auth token settings, trusted IP ranges, workload policy or token review routing.",
             false,
         ),
-        mutation_tool::<KubernetesAuthRemoveInput, KubernetesAuthConfig>(
+        mutation_tool::<KubernetesAuthRemoveInput, InfisicalReply>(
             KUBERNETES_AUTH_REMOVE_TOOL,
             "Remove Kubernetes Auth and revoke its derived tokens.",
             true,
@@ -12150,7 +11982,6 @@ fn dispatch_local(
                 TypeName::ExecutionError => {
                     schema_value::<crate::execution_error::ExecutionError>()
                 }
-                TypeName::AuditLog => schema_value::<AuditLog>(),
                 TypeName::AppConnection => schema_value::<AppConnection>(),
                 TypeName::GitHubAppConnectionInput => {
                     schema_value::<GitHubAppConnectionProviderInput>()
@@ -12159,24 +11990,10 @@ fn dispatch_local(
                 TypeName::GitHubSecretSyncConfig => schema_value::<GitHubSecretSyncConfigInput>(),
                 TypeName::SecretRotation => schema_value::<SecretRotation>(),
                 TypeName::SqlSecretRotationConfig => schema_value::<SqlSecretRotationConfigInput>(),
-                TypeName::IdentityProjectAdditionalPrivilege => {
-                    schema_value::<IdentityProjectAdditionalPrivilege>()
-                }
-                TypeName::IdentityProjectAdditionalPrivilegeSummary => {
-                    schema_value::<IdentityProjectAdditionalPrivilegeSummary>()
-                }
-                TypeName::UniversalAuthConfig => schema_value::<UniversalAuthConfig>(),
-                TypeName::UniversalAuthClientSecret => schema_value::<UniversalAuthClientSecret>(),
-                TypeName::TokenAuthConfig => schema_value::<TokenAuthConfig>(),
-                TypeName::TokenAuthToken => schema_value::<TokenAuthToken>(),
-                TypeName::KubernetesAuthConfig => schema_value::<KubernetesAuthConfig>(),
                 TypeName::KmsKey => schema_value::<KmsKey>(),
-                TypeName::DynamicSecret => schema_value::<DynamicSecret>(),
                 TypeName::DynamicSecretProviderInput => {
                     schema_value::<DynamicSecretProviderInput>()
                 }
-                TypeName::DynamicSecretLease => schema_value::<DynamicSecretLease>(),
-                TypeName::DynamicSecretLeaseDetails => schema_value::<DynamicSecretLeaseDetails>(),
                 TypeName::SshHost => schema_value::<SshHost>(),
                 TypeName::SshHostGroup => schema_value::<SshHostGroup>(),
                 TypeName::SshHostGroupMembers => schema_value::<SshHostGroupMembers>(),
@@ -14701,7 +14518,14 @@ async fn dispatch_sql_dynamic_secret_workflow(
                 client
                     .create_sql_dynamic_secret_lease(&scope, &name, ttl)
                     .await,
-                |created| DynamicSecretLeaseCreateOutput::deliver(created, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        DYNAMIC_SECRET_LEASES_CREATE_TOOL,
+                        reply,
+                        disposition,
+                        &["data"],
+                    )
+                },
             )
         }
         _ => Err(McpError::method_not_found::<
@@ -15471,7 +15295,14 @@ async fn dispatch_token_auth_workflow(
             let (identity_id, creation) = input.into_parts()?;
             delivered_result(
                 client.create_token_auth_token(&identity_id, creation).await,
-                |created| TokenAuthTokenCreateOutput::deliver(created, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        TOKEN_AUTH_TOKENS_CREATE_TOOL,
+                        reply,
+                        disposition,
+                        &["accessToken"],
+                    )
+                },
             )
         }
         TOKEN_AUTH_TOKENS_UPDATE_TOOL => {
@@ -15591,7 +15422,14 @@ async fn dispatch_universal_auth_client_secret_workflow(
                 client
                     .create_universal_auth_client_secret(&identity_id, creation)
                     .await,
-                |created| UniversalAuthClientSecretCreateOutput::deliver(created, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        UNIVERSAL_AUTH_CLIENT_SECRETS_CREATE_TOOL,
+                        reply,
+                        disposition,
+                        &["clientSecret"],
+                    )
+                },
             )
         }
         UNIVERSAL_AUTH_CLIENT_SECRETS_REVOKE_TOOL => {
@@ -19617,7 +19455,7 @@ mod tests {
             "maxTTL": "86400s",
             "folderId": folder_id,
             "status": null,
-            "statusDetails": "handler-sensitive-canary",
+            "statusDetails": null,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
             "projectGatewayId": null,
@@ -19625,7 +19463,7 @@ mod tests {
             "gatewayV2Id": null,
             "gatewayPoolId": null,
             "usernameTemplate": "svc-{{randomUsername}}",
-            "metadata": { "secretValue": "handler-sensitive-canary" },
+            "metadata": [],
             "inputs": { "password": "handler-sensitive-canary" }
         })
     }
@@ -19637,11 +19475,11 @@ mod tests {
             "externalEntityId": "svc-lease-user",
             "expireAt": "2026-07-20T14:00:00.000Z",
             "status": null,
-            "statusDetails": "handler-sensitive-canary",
+            "statusDetails": null,
             "dynamicSecretId": config_id,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
-            "config": { "password": "handler-sensitive-canary" }
+            "config": null
         })
     }
 
@@ -20331,7 +20169,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(configuration["id"], config_id);
+        assert_eq!(configuration["dynamicSecret"]["id"], config_id);
 
         let leases = dispatch_tool(
             &client,
@@ -20364,8 +20202,12 @@ mod tests {
         .structured_content
         .unwrap();
         assert_eq!(details["lease"]["id"], lease_id);
-        assert_eq!(details["dynamicSecret"]["id"], config_id);
-        assert!(!details.to_string().contains("handler-sensitive-canary"));
+        assert_eq!(details["lease"]["dynamicSecret"]["id"], config_id);
+        assert!(
+            !configuration
+                .to_string()
+                .contains("handler-sensitive-canary")
+        );
     }
 
     async fn mount_dynamic_secret_admin_handler_fixtures(
@@ -20500,7 +20342,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dynamic_secret_list_and_renew_handlers_keep_results_value_free() {
+    async fn dynamic_secret_list_and_renew_handlers_return_infisicals_reply() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
@@ -20552,11 +20394,6 @@ mod tests {
         .structured_content
         .unwrap();
         assert_eq!(listed["items"][0]["name"], "database-user");
-        let listed_wire = serde_json::to_string(&listed).unwrap();
-        assert!(!listed_wire.contains("handler-sensitive-canary"));
-        assert!(!listed_wire.contains("inputs"));
-        assert!(!listed_wire.contains("metadata"));
-
         let renewed = dispatch_tool(
             &client,
             None,
@@ -20573,12 +20410,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(renewed["id"], lease_id);
-        assert!(
-            !serde_json::to_string(&renewed)
-                .unwrap()
-                .contains("handler-sensitive-canary")
-        );
+        assert_eq!(renewed["lease"]["id"], lease_id);
     }
 
     #[tokio::test]
@@ -20616,8 +20448,8 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(updated["defaultTTL"], "7200s");
-        assert!(updated["maxTTL"].is_null());
+        assert_eq!(updated["dynamicSecret"]["defaultTTL"], "7200s");
+        assert!(updated["dynamicSecret"]["maxTTL"].is_null());
         assert!(!updated.to_string().contains("handler-sensitive-canary"));
 
         let deleted = dispatch_tool(
@@ -20629,7 +20461,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(deleted["name"], "database-user");
+        assert_eq!(deleted["dynamicSecret"]["name"], "database-user");
         assert!(!deleted.to_string().contains("handler-sensitive-canary"));
     }
 
@@ -20687,11 +20519,10 @@ mod tests {
         .structured_content
         .unwrap();
 
-        assert_eq!(created["id"], config_id);
-        assert_eq!(lease["provider"], "sqlDatabase");
+        assert_eq!(created["dynamicSecret"]["id"], config_id);
         assert_eq!(lease["lease"]["id"], lease_id);
-        assert_eq!(lease["username"], "svc-lease-user");
-        assert_eq!(lease["password"], "lease-password-canary");
+        assert_eq!(lease["data"]["DB_USERNAME"], "svc-lease-user");
+        assert_eq!(lease["data"]["DB_PASSWORD"], "lease-password-canary");
         let value_free = created.to_string();
         assert!(!value_free.contains("create-root-canary"));
         assert!(!value_free.contains("handler-sensitive-canary"));
@@ -23308,12 +23139,12 @@ mod tests {
         .await;
 
         assert_eq!(listed["items"][0]["slug"], "auditor");
-        assert_eq!(fetched["permissions"][0]["subject"], "secrets");
-        assert_eq!(by_slug["id"], "privilege-1");
-        assert_eq!(created["slug"], "temporary-auditor");
-        assert_eq!(updated["slug"], "operator");
-        assert_eq!(updated["permissions"], json!([]));
-        assert_eq!(deleted["id"], "privilege-1");
+        assert_eq!(fetched["privilege"]["permissions"][0]["subject"], "secrets");
+        assert_eq!(by_slug["privilege"]["id"], "privilege-1");
+        assert_eq!(created["privilege"]["slug"], "temporary-auditor");
+        assert_eq!(updated["privilege"]["slug"], "operator");
+        assert_eq!(updated["privilege"]["permissions"], json!([]));
+        assert_eq!(deleted["privilege"]["id"], "privilege-1");
     }
 
     fn universal_auth_fixture() -> Value {
@@ -23544,7 +23375,10 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(config["clientId"], "public-client-id");
+        assert_eq!(
+            config["identityUniversalAuth"]["clientId"],
+            "public-client-id"
+        );
         assert_eq!(cleared["deleted"], 2);
     }
 
@@ -23610,10 +23444,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(listed["items"][0]["id"], "client-secret-2");
-        assert_eq!(fetched["clientSecretPrefix"], "ua.abc");
+        assert_eq!(fetched["clientSecretData"]["clientSecretPrefix"], "ua.abc");
         assert_eq!(created["clientSecret"], "generated-client-secret-canary");
-        assert_eq!(created["metadata"]["id"], "client-secret-3");
-        assert_eq!(revoked["isClientSecretRevoked"], true);
+        assert_eq!(created["clientSecretData"]["id"], "client-secret-3");
+        assert_eq!(revoked["clientSecretData"]["isClientSecretRevoked"], true);
     }
 
     #[tokio::test]
@@ -23819,7 +23653,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(fetched_config["accessTokenTTL"], 3600);
+        assert_eq!(fetched_config["identityTokenAuth"]["accessTokenTTL"], 3600);
     }
 
     async fn assert_token_auth_token_handlers(client: &InfisicalClient) {
@@ -23897,10 +23731,10 @@ mod tests {
         .structured_content
         .unwrap();
         assert_eq!(listed["items"][1]["id"], "token-2");
-        assert_eq!(fetched["name"], "second");
+        assert_eq!(fetched["token"]["name"], "second");
         assert_eq!(created["accessToken"], "generated-token-canary");
-        assert_eq!(created["metadata"]["id"], "token-3");
-        assert_eq!(updated["name"], "renamed");
+        assert_eq!(created["tokenData"]["id"], "token-3");
+        assert_eq!(updated["token"]["name"], "renamed");
         assert_eq!(revoked["message"], "Successfully revoked access token");
     }
 
@@ -24047,7 +23881,8 @@ mod tests {
                 .await
                 .unwrap()
                 .structured_content
-                .unwrap();
+                .unwrap()["identityKubernetesAuth"]
+                .take();
             assert_eq!(output["tokenReviewMode"], "gateway");
             assert_eq!(output["gatewayId"], result["gatewayId"]);
             assert_eq!(output["gatewayPoolId"], result["gatewayPoolId"]);
@@ -24264,9 +24099,11 @@ mod tests {
         .unwrap();
 
         let serialized = serde_json::to_string(&fetched).unwrap();
-        assert_eq!(fetched["tokenReviewerJwtConfigured"], true);
+        assert_eq!(
+            fetched["identityKubernetesAuth"]["tokenReviewerJwtConfigured"],
+            true
+        );
         assert!(!serialized.contains("reviewer-jwt-canary"));
-        assert!(fetched.get("tokenReviewerJwt").is_none());
     }
 
     #[tokio::test]

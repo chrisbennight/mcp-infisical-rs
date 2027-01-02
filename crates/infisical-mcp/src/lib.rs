@@ -365,8 +365,6 @@ mod tests {
             IDENTITIES_DELETE_TOOL, IDENTITIES_GET_TOOL, IDENTITIES_LIST_TOOL,
             IDENTITIES_UPDATE_TOOL, IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_CREATE_TOOL,
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_DELETE_TOOL,
-            IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_GET_TOOL,
-            IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_LIST_TOOL,
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_UPDATE_TOOL, INFISICAL_DESTROY_TOOL,
             INFISICAL_READ_AUDITED_TOOL, INFISICAL_READ_TOOL, INFISICAL_WRITE_TOOL,
             INTERNAL_CA_CERTIFICATE_GENERATE_TOOL, INTERNAL_CA_CERTIFICATE_GET_TOOL,
@@ -381,23 +379,23 @@ mod tests {
             KMS_KEYS_GET_BY_NAME_TOOL, KMS_KEYS_GET_TOOL, KMS_KEYS_LIST_TOOL, KMS_KEYS_UPDATE_TOOL,
             KMS_PRIVATE_KEY_REVEAL_TOOL, KMS_PRIVATE_KEYS_BULK_REVEAL_TOOL,
             KMS_PUBLIC_KEY_GET_TOOL, KMS_SIGN_TOOL, KMS_SIGNING_ALGORITHMS_LIST_TOOL,
-            KMS_VERIFY_TOOL, KUBERNETES_AUTH_ATTACH_TOOL, KUBERNETES_AUTH_GET_TOOL,
-            KUBERNETES_AUTH_REMOVE_TOOL, KUBERNETES_AUTH_UPDATE_TOOL, OPERATIONS_DESCRIBE_TOOL,
-            OPERATIONS_LIST_TOOL, PROJECT_GROUP_MEMBERSHIPS_CREATE_TOOL,
-            PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL, PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL,
-            PROJECT_IDENTITY_MEMBERSHIPS_CREATE_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL,
-            PROJECT_IDENTITY_MEMBERSHIPS_GET_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_LIST_TOOL,
-            PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL, PROJECT_USER_MEMBERSHIPS_DELETE_TOOL,
-            PROJECT_USER_MEMBERSHIPS_GET_TOOL, PROJECT_USER_MEMBERSHIPS_INVITE_TOOL,
-            PROJECT_USER_MEMBERSHIPS_LIST_TOOL, PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL,
-            PROJECTS_CREATE_TOOL, PROJECTS_DELETE_TOOL, PROJECTS_UPDATE_TOOL,
-            SECRET_BATCH_CREATE_TOOL, SECRET_BATCH_DELETE_TOOL, SECRET_BATCH_UPDATE_TOOL,
-            SECRET_CREATE_TOOL, SECRET_DELETE_TOOL, SECRET_IMPORTS_CREATE_TOOL,
-            SECRET_IMPORTS_DELETE_TOOL, SECRET_IMPORTS_GET_TOOL, SECRET_IMPORTS_LIST_TOOL,
-            SECRET_IMPORTS_UPDATE_TOOL, SECRET_REVEAL_TOOL, SECRET_ROTATIONS_LIST_TOOL,
-            SECRET_SYNCS_LIST_TOOL, SECRET_UPDATE_TOOL, SERVER_CAPABILITIES_TOOL, SERVER_INFO_TOOL,
-            SQL_SECRET_ROTATION_CHECK_TOOL, SQL_SECRET_ROTATION_CREATE_TOOL,
-            SQL_SECRET_ROTATION_DELETE_TOOL, SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
+            KMS_VERIFY_TOOL, KUBERNETES_AUTH_ATTACH_TOOL, KUBERNETES_AUTH_REMOVE_TOOL,
+            KUBERNETES_AUTH_UPDATE_TOOL, OPERATIONS_DESCRIBE_TOOL, OPERATIONS_LIST_TOOL,
+            PROJECT_GROUP_MEMBERSHIPS_CREATE_TOOL, PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL,
+            PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_CREATE_TOOL,
+            PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_GET_TOOL,
+            PROJECT_IDENTITY_MEMBERSHIPS_LIST_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL,
+            PROJECT_USER_MEMBERSHIPS_DELETE_TOOL, PROJECT_USER_MEMBERSHIPS_GET_TOOL,
+            PROJECT_USER_MEMBERSHIPS_INVITE_TOOL, PROJECT_USER_MEMBERSHIPS_LIST_TOOL,
+            PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL, PROJECTS_CREATE_TOOL, PROJECTS_DELETE_TOOL,
+            PROJECTS_UPDATE_TOOL, SECRET_BATCH_CREATE_TOOL, SECRET_BATCH_DELETE_TOOL,
+            SECRET_BATCH_UPDATE_TOOL, SECRET_CREATE_TOOL, SECRET_DELETE_TOOL,
+            SECRET_IMPORTS_CREATE_TOOL, SECRET_IMPORTS_DELETE_TOOL, SECRET_IMPORTS_GET_TOOL,
+            SECRET_IMPORTS_LIST_TOOL, SECRET_IMPORTS_UPDATE_TOOL, SECRET_REVEAL_TOOL,
+            SECRET_ROTATIONS_LIST_TOOL, SECRET_SYNCS_LIST_TOOL, SECRET_UPDATE_TOOL,
+            SERVER_CAPABILITIES_TOOL, SERVER_INFO_TOOL, SQL_SECRET_ROTATION_CHECK_TOOL,
+            SQL_SECRET_ROTATION_CREATE_TOOL, SQL_SECRET_ROTATION_DELETE_TOOL,
+            SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
             SQL_SECRET_ROTATION_GET_BY_NAME_TOOL, SQL_SECRET_ROTATION_GET_TOOL,
             SQL_SECRET_ROTATION_MOVE_TOOL, SQL_SECRET_ROTATION_ROTATE_TOOL,
             SQL_SECRET_ROTATION_UPDATE_TOOL, SSH_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
@@ -2285,20 +2283,6 @@ mod tests {
     }
 
     fn assert_identity_project_additional_privilege_catalog_schema_fields(tools: &[Tool]) {
-        let exact_fields = &[
-            "createdAt",
-            "id",
-            "identityId",
-            "isTemporary",
-            "permissions",
-            "projectId",
-            "slug",
-            "temporaryAccessEndTime",
-            "temporaryAccessStartTime",
-            "temporaryMode",
-            "temporaryRange",
-            "updatedAt",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 6] = [
             (
                 "identityProjectAdditionalPrivileges.list",
@@ -2308,17 +2292,17 @@ mod tests {
             (
                 "identityProjectAdditionalPrivileges.get",
                 &["identityId", "privilegeId", "projectId"][..],
-                exact_fields,
+                &[][..],
             ),
             (
                 "identityProjectAdditionalPrivileges.getBySlug",
                 &["identityId", "privilegeSlug", "projectId", "projectSlug"][..],
-                exact_fields,
+                &[][..],
             ),
             (
                 "identityProjectAdditionalPrivileges.create",
                 &["identityId", "lifetime", "permissions", "projectId", "slug"][..],
-                exact_fields,
+                &[][..],
             ),
             (
                 "identityProjectAdditionalPrivileges.update",
@@ -2330,51 +2314,20 @@ mod tests {
                     "projectId",
                     "slug",
                 ][..],
-                exact_fields,
+                &[][..],
             ),
             (
                 "identityProjectAdditionalPrivileges.delete",
                 &["identityId", "privilegeId", "projectId"][..],
-                exact_fields,
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
     }
 
     fn assert_universal_auth_catalog_schema_fields(tools: &[Tool]) {
-        let config_fields = &[
-            "accessTokenMaxTTL",
-            "accessTokenNumUsesLimit",
-            "accessTokenPeriod",
-            "accessTokenTTL",
-            "accessTokenTrustedIps",
-            "clientId",
-            "clientSecretTrustedIps",
-            "id",
-            "identityId",
-            "lockoutCounterResetSeconds",
-            "lockoutDurationSeconds",
-            "lockoutEnabled",
-            "lockoutThreshold",
-        ][..];
-        let client_secret_fields = &[
-            "clientSecretNumUses",
-            "clientSecretNumUsesLimit",
-            "clientSecretPrefix",
-            "clientSecretTTL",
-            "createdAt",
-            "description",
-            "id",
-            "identityUAId",
-            "isClientSecretRevoked",
-            "updatedAt",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 9] = [
-            (
-                "identityUniversalAuth.get",
-                &["identityId"][..],
-                config_fields,
-            ),
+            ("identityUniversalAuth.get", &["identityId"][..], &[][..]),
             (
                 "identityUniversalAuth.attach",
                 &[
@@ -2390,18 +2343,14 @@ mod tests {
                     "lockoutEnabled",
                     "lockoutThreshold",
                 ][..],
-                config_fields,
+                &[][..],
             ),
             (
                 "identityUniversalAuth.update",
                 &["change", "identityId"][..],
-                config_fields,
+                &[][..],
             ),
-            (
-                "identityUniversalAuth.remove",
-                &["identityId"][..],
-                config_fields,
-            ),
+            ("identityUniversalAuth.remove", &["identityId"][..], &[][..]),
             (
                 "identityUniversalAuth.clientSecrets.list",
                 &["identityId", "limit", "offset"][..],
@@ -2410,7 +2359,7 @@ mod tests {
             (
                 "identityUniversalAuth.clientSecrets.get",
                 &["clientSecretId", "identityId"][..],
-                client_secret_fields,
+                &[][..],
             ),
             (
                 "identityUniversalAuth.clientSecrets.create",
@@ -2421,53 +2370,25 @@ mod tests {
                     "numUsesLimit",
                     "ttl",
                 ][..],
-                &["clientSecret", "metadata", "secretFile"][..],
+                &["secretFile"][..],
             ),
             (
                 "identityUniversalAuth.clientSecrets.revoke",
                 &["clientSecretId", "identityId"][..],
-                client_secret_fields,
+                &[][..],
             ),
             (
                 "identityUniversalAuth.lockouts.clear",
                 &["identityId"][..],
-                &["deleted"][..],
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
     }
 
     fn assert_token_auth_catalog_schema_fields(tools: &[Tool]) {
-        let config_fields = &[
-            "accessTokenMaxTTL",
-            "accessTokenNumUsesLimit",
-            "accessTokenPeriod",
-            "accessTokenTTL",
-            "accessTokenTrustedIps",
-            "createdAt",
-            "id",
-            "identityId",
-            "updatedAt",
-        ][..];
-        let token_fields = &[
-            "accessTokenLastRenewedAt",
-            "accessTokenLastUsedAt",
-            "accessTokenMaxTTL",
-            "accessTokenNumUses",
-            "accessTokenNumUsesLimit",
-            "accessTokenPeriod",
-            "accessTokenTTL",
-            "authMethod",
-            "createdAt",
-            "id",
-            "identityId",
-            "isAccessTokenRevoked",
-            "name",
-            "subOrganizationId",
-            "updatedAt",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 9] = [
-            ("identityTokenAuth.get", &["identityId"][..], config_fields),
+            ("identityTokenAuth.get", &["identityId"][..], &[][..]),
             (
                 "identityTokenAuth.attach",
                 &[
@@ -2477,80 +2398,38 @@ mod tests {
                     "accessTokenTrustedIps",
                     "identityId",
                 ][..],
-                config_fields,
+                &[][..],
             ),
             (
                 "identityTokenAuth.update",
                 &["change", "identityId"][..],
-                config_fields,
+                &[][..],
             ),
-            (
-                "identityTokenAuth.remove",
-                &["identityId"][..],
-                config_fields,
-            ),
+            ("identityTokenAuth.remove", &["identityId"][..], &[][..]),
             (
                 "identityTokenAuth.tokens.list",
                 &["identityId", "limit", "offset"][..],
                 PAGE_OUTPUT_FIELDS,
             ),
-            (
-                "identityTokenAuth.tokens.get",
-                &["tokenId"][..],
-                token_fields,
-            ),
+            ("identityTokenAuth.tokens.get", &["tokenId"][..], &[][..]),
             (
                 "identityTokenAuth.tokens.create",
                 &["delivery", "identityId", "name", "organizationSlug"][..],
-                &[
-                    "accessToken",
-                    "accessTokenMaxTTL",
-                    "expiresIn",
-                    "metadata",
-                    "secretFile",
-                ][..],
+                &["secretFile"][..],
             ),
             (
                 "identityTokenAuth.tokens.update",
                 &["name", "tokenId"][..],
-                token_fields,
+                &[][..],
             ),
-            (
-                "identityTokenAuth.tokens.revoke",
-                &["tokenId"][..],
-                &["message"][..],
-            ),
+            ("identityTokenAuth.tokens.revoke", &["tokenId"][..], &[][..]),
         ];
         assert_schema_field_table(tools, &expected);
     }
 
     fn assert_kubernetes_auth_catalog_schema_fields(tools: &[Tool]) {
-        let config_fields = &[
-            "accessTokenMaxTTL",
-            "accessTokenNumUsesLimit",
-            "accessTokenTTL",
-            "accessTokenTrustedIps",
-            "allowedAudience",
-            "allowedNames",
-            "allowedNamespaces",
-            "caCertificateConfigured",
-            "createdAt",
-            "gatewayId",
-            "gatewayPoolId",
-            "id",
-            "identityId",
-            "kubernetesHost",
-            "tokenReviewMode",
-            "tokenReviewerJwtConfigured",
-            "updatedAt",
-            "verifyTlsCertificate",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 4] = [
-            (
-                "identityKubernetesAuth.get",
-                &["identityId"][..],
-                config_fields,
-            ),
+            ("identityKubernetesAuth.get", &["identityId"][..], &[][..]),
             (
                 "identityKubernetesAuth.attach",
                 &[
@@ -2570,17 +2449,17 @@ mod tests {
                     "tokenReviewerJwt",
                     "verifyTlsCertificate",
                 ][..],
-                config_fields,
+                &[][..],
             ),
             (
                 "identityKubernetesAuth.update",
                 &["change", "identityId"][..],
-                config_fields,
+                &[][..],
             ),
             (
                 "identityKubernetesAuth.remove",
                 &["identityId"][..],
-                config_fields,
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
@@ -3800,33 +3679,6 @@ mod tests {
     }
 
     fn assert_dynamic_secret_catalog_schema_fields(tools: &[Tool]) {
-        let dynamic_secret_fields = &[
-            "createdAt",
-            "defaultTTL",
-            "folderId",
-            "gatewayId",
-            "gatewayPoolId",
-            "gatewayV2Id",
-            "id",
-            "maxTTL",
-            "name",
-            "projectGatewayId",
-            "provider",
-            "status",
-            "updatedAt",
-            "usernameTemplate",
-            "version",
-        ][..];
-        let lease_fields = &[
-            "createdAt",
-            "dynamicSecretId",
-            "expiresAt",
-            "externalEntityId",
-            "id",
-            "status",
-            "updatedAt",
-            "version",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 10] = [
             (
                 "dynamicSecrets.list",
@@ -3836,7 +3688,7 @@ mod tests {
             (
                 "dynamicSecrets.get",
                 &["dynamicSecretName", "scope"][..],
-                dynamic_secret_fields,
+                &[][..],
             ),
             (
                 "dynamicSecrets.create",
@@ -3847,18 +3699,10 @@ mod tests {
                     "provider",
                     "scope",
                 ][..],
-                dynamic_secret_fields,
+                &[][..],
             ),
-            (
-                "dynamicSecrets.update",
-                &["change", "target"][..],
-                dynamic_secret_fields,
-            ),
-            (
-                "dynamicSecrets.delete",
-                &["force", "target"][..],
-                dynamic_secret_fields,
-            ),
+            ("dynamicSecrets.update", &["change", "target"][..], &[][..]),
+            ("dynamicSecrets.delete", &["force", "target"][..], &[][..]),
             (
                 "dynamicSecretLeases.list",
                 &["dynamicSecretName", "limit", "offset", "scope"][..],
@@ -3867,29 +3711,22 @@ mod tests {
             (
                 "dynamicSecretLeases.get",
                 &["leaseId", "scope"][..],
-                &["dynamicSecret", "lease"][..],
+                &[][..],
             ),
             (
                 "dynamicSecretLeases.create",
                 &["delivery", "provider", "target", "ttlSeconds"][..],
-                &[
-                    "dynamicSecret",
-                    "lease",
-                    "password",
-                    "provider",
-                    "secretFile",
-                    "username",
-                ][..],
+                &["secretFile"][..],
             ),
             (
                 "dynamicSecretLeases.renew",
                 &["leaseId", "scope", "ttlSeconds"][..],
-                lease_fields,
+                &[][..],
             ),
             (
                 "dynamicSecretLeases.revoke",
                 &["force", "leaseId", "scope"][..],
-                lease_fields,
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
@@ -4015,16 +3852,10 @@ mod tests {
     }
 
     fn assert_catalog_resource_fields(tools: &[Tool]) {
-        assert_identity_project_additional_privilege_resource_fields(tools);
-        assert_universal_auth_resource_fields(tools);
-        assert_token_auth_resource_fields(tools);
-        assert_kubernetes_auth_resource_fields(tools);
         assert_secret_resource_fields(tools);
         assert_secret_import_resource_fields(tools);
-        assert_audit_log_resource_fields(tools);
         assert_app_automation_resource_fields(tools);
         assert_kms_resource_fields(tools);
-        assert_dynamic_secret_resource_fields(tools);
     }
 
     fn assert_kms_resource_fields(tools: &[Tool]) {
@@ -4147,265 +3978,6 @@ mod tests {
                 assert_definition_property_descriptions(schema, definition);
             }
         }
-    }
-
-    fn assert_audit_log_resource_fields(tools: &[Tool]) {
-        let output = tools
-            .iter()
-            .find(|tool| tool.name == AUDIT_LOGS_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            output,
-            "AuditLog",
-            &[
-                "actorType",
-                "createdAt",
-                "eventType",
-                "expiresAt",
-                "id",
-                "ipAddress",
-                "organizationId",
-                "projectId",
-                "projectName",
-                "userAgent",
-                "userAgentType",
-            ],
-        );
-        let serialized = serde_json::to_string(output).unwrap();
-        assert!(!serialized.contains("eventMetadata"));
-        assert!(!serialized.contains("actorMetadata"));
-    }
-
-    fn assert_dynamic_secret_resource_fields(tools: &[Tool]) {
-        for name in [
-            DYNAMIC_SECRETS_LIST_TOOL,
-            DYNAMIC_SECRETS_GET_TOOL,
-            tools::DYNAMIC_SECRETS_UPDATE_TOOL,
-            tools::DYNAMIC_SECRETS_DELETE_TOOL,
-            DYNAMIC_SECRET_LEASES_LIST_TOOL,
-            DYNAMIC_SECRET_LEASES_GET_TOOL,
-            DYNAMIC_SECRET_LEASES_RENEW_TOOL,
-            DYNAMIC_SECRET_LEASES_REVOKE_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert_definition_properties(
-                &tool.input_schema,
-                "DynamicSecretScopeInput",
-                &["environmentSlug", "path", "projectSlug"],
-            );
-            assert_eq!(
-                tool.input_schema["$defs"]["DynamicSecretScopeInput"]["additionalProperties"],
-                false,
-                "{name} scope must reject unknown fields"
-            );
-        }
-
-        let config_list = tools
-            .iter()
-            .find(|tool| tool.name == DYNAMIC_SECRETS_LIST_TOOL)
-            .unwrap();
-        assert_definition_properties(
-            config_list.output_schema.as_ref().unwrap(),
-            "DynamicSecret",
-            &[
-                "createdAt",
-                "defaultTTL",
-                "folderId",
-                "gatewayId",
-                "gatewayPoolId",
-                "gatewayV2Id",
-                "id",
-                "maxTTL",
-                "name",
-                "projectGatewayId",
-                "provider",
-                "status",
-                "updatedAt",
-                "usernameTemplate",
-                "version",
-            ],
-        );
-
-        let lease_list = tools
-            .iter()
-            .find(|tool| tool.name == DYNAMIC_SECRET_LEASES_LIST_TOOL)
-            .unwrap();
-        assert_definition_properties(
-            lease_list.output_schema.as_ref().unwrap(),
-            "DynamicSecretLease",
-            &[
-                "createdAt",
-                "dynamicSecretId",
-                "expiresAt",
-                "externalEntityId",
-                "id",
-                "status",
-                "updatedAt",
-                "version",
-            ],
-        );
-
-        for name in [
-            DYNAMIC_SECRETS_LIST_TOOL,
-            DYNAMIC_SECRETS_GET_TOOL,
-            tools::DYNAMIC_SECRETS_UPDATE_TOOL,
-            tools::DYNAMIC_SECRETS_DELETE_TOOL,
-            DYNAMIC_SECRET_LEASES_LIST_TOOL,
-            DYNAMIC_SECRET_LEASES_GET_TOOL,
-            DYNAMIC_SECRET_LEASES_RENEW_TOOL,
-            DYNAMIC_SECRET_LEASES_REVOKE_TOOL,
-        ] {
-            let schema = tools
-                .iter()
-                .find(|tool| tool.name == name)
-                .unwrap()
-                .output_schema
-                .as_ref()
-                .unwrap();
-            let serialized = serde_json::to_string(schema).unwrap();
-            for forbidden in [
-                "\"inputs\"",
-                "\"metadata\"",
-                "\"config\"",
-                "\"statusDetails\"",
-            ] {
-                assert!(
-                    !serialized.contains(forbidden),
-                    "{name} output schema must omit {forbidden}"
-                );
-            }
-        }
-    }
-
-    fn assert_identity_project_additional_privilege_resource_fields(tools: &[Tool]) {
-        let privileges = tools
-            .iter()
-            .find(|tool| tool.name == IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            privileges,
-            "IdentityProjectAdditionalPrivilegeSummary",
-            &[
-                "createdAt",
-                "id",
-                "identityId",
-                "isTemporary",
-                "projectId",
-                "slug",
-                "temporaryAccessEndTime",
-                "temporaryAccessStartTime",
-                "temporaryMode",
-                "temporaryRange",
-                "updatedAt",
-            ],
-        );
-        let exact = tools
-            .iter()
-            .find(|tool| tool.name == IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_GET_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            exact,
-            "RolePermission",
-            &["action", "conditions", "inverted", "subject"],
-        );
-    }
-
-    fn assert_universal_auth_resource_fields(tools: &[Tool]) {
-        let config = tools
-            .iter()
-            .find(|tool| tool.name == UNIVERSAL_AUTH_GET_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(config, "TrustedIp", &["ipAddress", "prefix", "type"]);
-
-        let client_secrets = tools
-            .iter()
-            .find(|tool| tool.name == UNIVERSAL_AUTH_CLIENT_SECRETS_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            client_secrets,
-            "UniversalAuthClientSecret",
-            &[
-                "clientSecretNumUses",
-                "clientSecretNumUsesLimit",
-                "clientSecretPrefix",
-                "clientSecretTTL",
-                "createdAt",
-                "description",
-                "id",
-                "identityUAId",
-                "isClientSecretRevoked",
-                "updatedAt",
-            ],
-        );
-    }
-
-    fn assert_token_auth_resource_fields(tools: &[Tool]) {
-        let config = tools
-            .iter()
-            .find(|tool| tool.name == TOKEN_AUTH_GET_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(config, "TrustedIp", &["ipAddress", "prefix", "type"]);
-
-        let tokens = tools
-            .iter()
-            .find(|tool| tool.name == TOKEN_AUTH_TOKENS_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            tokens,
-            "TokenAuthToken",
-            &[
-                "accessTokenLastRenewedAt",
-                "accessTokenLastUsedAt",
-                "accessTokenMaxTTL",
-                "accessTokenNumUses",
-                "accessTokenNumUsesLimit",
-                "accessTokenPeriod",
-                "accessTokenTTL",
-                "authMethod",
-                "createdAt",
-                "id",
-                "identityId",
-                "isAccessTokenRevoked",
-                "name",
-                "subOrganizationId",
-                "updatedAt",
-            ],
-        );
-    }
-
-    fn assert_kubernetes_auth_resource_fields(tools: &[Tool]) {
-        let config = tools
-            .iter()
-            .find(|tool| tool.name == KUBERNETES_AUTH_GET_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(config, "TrustedIp", &["ipAddress", "prefix", "type"]);
-        let serialized = serde_json::to_string(config).unwrap();
-        assert!(!serialized.contains("tokenReviewerJwt\""));
-        assert!(!serialized.contains("caCert\""));
     }
 
     fn assert_secret_resource_fields(tools: &[Tool]) {
@@ -4886,104 +4458,7 @@ mod tests {
         assert!(properties["version"]["pattern"].as_str().is_some());
     }
 
-    fn assert_generated_credential_schemas(tools: &[Tool]) {
-        let generated_client_secret = tools
-            .iter()
-            .find(|tool| tool.name == UNIVERSAL_AUTH_CLIENT_SECRETS_CREATE_TOOL)
-            .unwrap();
-        assert!(
-            generated_client_secret.output_schema.as_ref().unwrap()["properties"]
-                .get("clientSecret")
-                .is_some(),
-            "client-secret creation must declare its one-time sensitive output"
-        );
-        let generated_token = tools
-            .iter()
-            .find(|tool| tool.name == TOKEN_AUTH_TOKENS_CREATE_TOOL)
-            .unwrap();
-        assert!(
-            generated_token.output_schema.as_ref().unwrap()["properties"]
-                .get("accessToken")
-                .is_some(),
-            "Token Auth creation must declare its one-time sensitive output"
-        );
-        let generated_dynamic_secret = tools
-            .iter()
-            .find(|tool| tool.name == tools::DYNAMIC_SECRET_LEASES_CREATE_TOOL)
-            .unwrap();
-        assert_eq!(
-            generated_dynamic_secret.output_schema.as_ref().unwrap()["properties"]["provider"]["const"],
-            "sqlDatabase"
-        );
-        assert!(
-            generated_dynamic_secret.output_schema.as_ref().unwrap()["properties"]
-                .get("password")
-                .is_some(),
-            "dynamic-secret lease creation must declare its one-time sensitive output"
-        );
-        let generated_sql_rotation = tools
-            .iter()
-            .find(|tool| tool.name == SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL)
-            .unwrap();
-        let generated_sql_rotation_schema =
-            serde_json::to_string(generated_sql_rotation.output_schema.as_ref().unwrap()).unwrap();
-        assert!(generated_sql_rotation_schema.contains("\"password\""));
-        assert!(generated_sql_rotation_schema.contains("\"activeIndex\""));
-        let issued_ssh_certificate = tools
-            .iter()
-            .find(|tool| tool.name == SSH_CERTIFICATES_ISSUE_TOOL)
-            .unwrap();
-        assert!(
-            issued_ssh_certificate.output_schema.as_ref().unwrap()["properties"]
-                .get("privateKey")
-                .is_some(),
-            "SSH certificate issuance must declare its one-time private-key output"
-        );
-        let issued_certificate = tools
-            .iter()
-            .find(|tool| tool.name == CERTIFICATES_ISSUE_TOOL)
-            .unwrap();
-        assert!(
-            issued_certificate.output_schema.as_ref().unwrap()["properties"]
-                .get("privateKey")
-                .is_some(),
-            "certificate issuance must declare its managed private-key output"
-        );
-        for name in [
-            UNIVERSAL_AUTH_CLIENT_SECRETS_LIST_TOOL,
-            UNIVERSAL_AUTH_CLIENT_SECRETS_GET_TOOL,
-            UNIVERSAL_AUTH_CLIENT_SECRETS_REVOKE_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                tool.output_schema.as_ref().unwrap()["properties"]
-                    .get("clientSecret")
-                    .is_none(),
-                "{name} must not declare a client-secret value"
-            );
-        }
-        for name in [
-            TOKEN_AUTH_TOKENS_LIST_TOOL,
-            TOKEN_AUTH_TOKENS_GET_TOOL,
-            TOKEN_AUTH_TOKENS_UPDATE_TOOL,
-            TOKEN_AUTH_TOKENS_REVOKE_TOOL,
-            KUBERNETES_AUTH_GET_TOOL,
-            KUBERNETES_AUTH_ATTACH_TOOL,
-            KUBERNETES_AUTH_UPDATE_TOOL,
-            KUBERNETES_AUTH_REMOVE_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                tool.output_schema.as_ref().unwrap()["properties"]
-                    .get("accessToken")
-                    .is_none(),
-                "{name} must not declare an access-token value"
-            );
-        }
-    }
-
     fn assert_secret_output_boundaries(tools: &[Tool]) {
-        assert_generated_credential_schemas(tools);
         assert_kms_output_boundaries(tools);
         for name in [
             PROJECTS_CREATE_TOOL,
@@ -6800,20 +6275,6 @@ mod tests {
     }
 
     async fn assert_dynamic_secret_type_description(client: &InfisicalClient) {
-        let request = CallToolRequestParams::new("types_describe").with_arguments(
-            json!({ "typeName": "dynamicSecretLeaseDetails" })
-                .as_object()
-                .unwrap()
-                .clone(),
-        );
-        let described = tools::dispatch_tool(client, None, request)
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
-        assert_eq!(described["typeName"], "dynamicSecretLeaseDetails");
-        assert!(described["schema"]["properties"]["lease"].is_object());
-
         let provider_request = CallToolRequestParams::new("types_describe").with_arguments(
             json!({ "typeName": "dynamicSecretProviderInput" })
                 .as_object()
@@ -6991,36 +6452,6 @@ mod tests {
         assert_dynamic_secret_type_description(&mcp.client).await;
 
         assert_github_app_automation_type_descriptions(&mcp.client).await;
-
-        let token_type_request = CallToolRequestParams::new("types_describe").with_arguments(
-            json!({ "typeName": "tokenAuthToken" })
-                .as_object()
-                .unwrap()
-                .clone(),
-        );
-        let described_token = tools::dispatch_tool(&mcp.client, None, token_type_request)
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
-        assert_eq!(described_token["typeName"], "tokenAuthToken");
-        assert!(described_token["schema"]["properties"]["isAccessTokenRevoked"].is_object());
-
-        let kubernetes_type_request = CallToolRequestParams::new("types_describe").with_arguments(
-            json!({ "typeName": "kubernetesAuthConfig" })
-                .as_object()
-                .unwrap()
-                .clone(),
-        );
-        let described_kubernetes = tools::dispatch_tool(&mcp.client, None, kubernetes_type_request)
-            .await
-            .unwrap()
-            .structured_content
-            .unwrap();
-        assert_eq!(described_kubernetes["typeName"], "kubernetesAuthConfig");
-        assert!(
-            described_kubernetes["schema"]["properties"]["tokenReviewerJwtConfigured"].is_object()
-        );
 
         assert_ssh_host_type_descriptions(&mcp.client).await;
 

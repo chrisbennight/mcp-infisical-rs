@@ -328,6 +328,7 @@ impl ExecutionError {
                 error.to_string(),
             ),
             ResourceError::Pagination(_)
+            | ResourceError::Precondition(_)
             | ResourceError::InvalidAppAutomationScope
             | ResourceError::InvalidKmsKeyScope
             | ResourceError::InvalidKmsKeyUsage
@@ -365,9 +366,6 @@ impl ExecutionError {
             ),
             ResourceError::CertificateIssuanceResponseUnverified { .. }
             | ResourceError::CollectionTooLarge
-            | ResourceError::InvalidAdditionalPrivilegeScope
-            | ResourceError::InvalidAdditionalPrivilegeLifetime
-            | ResourceError::InvalidAdditionalPrivilegePermissions
             | ResourceError::InvalidAuditLogResponse
             | ResourceError::InvalidAppAutomationResponse
             | ResourceError::InvalidDynamicSecretResponse

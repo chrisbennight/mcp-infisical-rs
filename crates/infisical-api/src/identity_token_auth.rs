@@ -1,12 +1,13 @@
 use reqwest::Method;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use serde_json::Value;
 use thiserror::Error;
 
 use crate::{
     IdentityId, InfisicalClient, MutationOperation, Page, PageRequest, ReadOperation,
-    ResourceError, SecretValue, TokenAuthTokenId, TrustedIp, TrustedIpRanges,
+    ResourceError, TokenAuthTokenId, TrustedIpRanges,
     client::{ApiVersion, Endpoint, sealed},
+    reply::upstream_page,
 };
 
 /// Maximum offset accepted by the pinned Token Auth token-list route.
@@ -29,32 +30,6 @@ pub enum TokenAuthInputError {
     /// An organization slug was outside the pinned slug contract.
     #[error("organization slug must contain 1 to 64 lowercase words separated by single hyphens")]
     InvalidOrganizationSlug,
-}
-
-/// Non-secret Token Auth configuration for one machine identity.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TokenAuthConfig {
-    /// Opaque Token Auth configuration identifier.
-    pub id: String,
-    /// Machine identity that owns this authentication method.
-    pub identity_id: String,
-    /// Ordinary access-token lifetime in seconds.
-    #[serde(rename = "accessTokenTTL")]
-    pub access_token_ttl: u32,
-    /// Maximum renewable access-token lifetime in seconds; zero means unlimited.
-    #[serde(rename = "accessTokenMaxTTL")]
-    pub access_token_max_ttl: u32,
-    /// Maximum token uses; zero means unlimited.
-    pub access_token_num_uses_limit: u32,
-    /// Periodic-token interval returned by Infisical; the pinned mutation routes do not expose it.
-    pub access_token_period: u32,
-    /// Access-token source ranges.
-    pub access_token_trusted_ips: Vec<TrustedIp>,
-    /// Infisical creation timestamp.
-    pub created_at: String,
-    /// Infisical update timestamp.
-    pub updated_at: String,
 }
 
 /// Complete Token Auth settings used during attachment.
@@ -137,44 +112,6 @@ fn validate_lifetime(
     Ok(())
 }
 
-/// Non-secret metadata for one Token Auth access token.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TokenAuthToken {
-    /// Opaque token identifier; this is not the credential value.
-    pub id: String,
-    /// Owning machine identity.
-    pub identity_id: String,
-    /// Non-secret operator label.
-    pub name: Option<String>,
-    /// Authentication-method label returned by Infisical.
-    pub auth_method: String,
-    /// Token lifetime in seconds.
-    #[serde(rename = "accessTokenTTL")]
-    pub access_token_ttl: u32,
-    /// Maximum renewable token lifetime in seconds.
-    #[serde(rename = "accessTokenMaxTTL")]
-    pub access_token_max_ttl: u32,
-    /// Uses observed by Infisical.
-    pub access_token_num_uses: u32,
-    /// Maximum token uses; zero means unlimited.
-    pub access_token_num_uses_limit: u32,
-    /// Last successful use timestamp, when present.
-    pub access_token_last_used_at: Option<String>,
-    /// Last renewal timestamp, when present.
-    pub access_token_last_renewed_at: Option<String>,
-    /// Whether the token has been revoked.
-    pub is_access_token_revoked: bool,
-    /// Periodic-token interval in seconds.
-    pub access_token_period: u32,
-    /// Optional sub-organization scope.
-    pub sub_organization_id: Option<String>,
-    /// Infisical creation timestamp.
-    pub created_at: String,
-    /// Infisical update timestamp.
-    pub updated_at: String,
-}
-
 /// Validated options for generating one Token Auth credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenAuthTokenCreation {
@@ -223,26 +160,6 @@ fn is_valid_slug(value: &str) -> bool {
         })
 }
 
-/// A newly generated Token Auth credential and its value-free metadata.
-#[derive(Debug)]
-pub struct CreatedTokenAuthToken {
-    /// Bearer credential returned once by Infisical.
-    pub access_token: SecretValue,
-    /// Lifetime of the generated token in seconds.
-    pub expires_in: u32,
-    /// Maximum renewable lifetime of the generated token in seconds.
-    pub access_token_max_ttl: u32,
-    /// Non-secret token metadata.
-    pub metadata: TokenAuthToken,
-}
-
-/// Result returned after revoking one Token Auth token.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema, Deserialize)]
-pub struct TokenAuthTokenRevocation {
-    /// Upstream revocation acknowledgement.
-    pub message: String,
-}
-
 #[derive(Serialize)]
 struct IdentityPathQuery {
     #[serde(skip_serializing)]
@@ -253,12 +170,6 @@ struct IdentityPathQuery {
 struct TokenPathQuery {
     #[serde(skip_serializing)]
     token_id: TokenAuthTokenId,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TokenAuthResponse {
-    identity_token_auth: TokenAuthConfig,
 }
 
 #[derive(Serialize)]
@@ -342,16 +253,6 @@ struct ListTokensQuery {
     limit: usize,
 }
 
-#[derive(Deserialize)]
-struct TokenListResponse {
-    tokens: Vec<TokenAuthToken>,
-}
-
-#[derive(Deserialize)]
-struct TokenResponse {
-    token: TokenAuthToken,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CreateTokenRequest {
@@ -361,16 +262,6 @@ struct CreateTokenRequest {
     name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     organization_slug: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CreatedTokenResponse {
-    access_token: String,
-    expires_in: u32,
-    #[serde(rename = "accessTokenMaxTTL")]
-    access_token_max_ttl: u32,
-    token_data: TokenAuthToken,
 }
 
 #[derive(Serialize)]
@@ -384,7 +275,7 @@ struct GetTokenAuth;
 impl sealed::Sealed for GetTokenAuth {}
 impl ReadOperation for GetTokenAuth {
     type Query = IdentityPathQuery;
-    type Output = TokenAuthResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         token_auth_endpoint(&query.identity_id)
@@ -395,7 +286,7 @@ struct AttachTokenAuth;
 impl sealed::Sealed for AttachTokenAuth {}
 impl MutationOperation for AttachTokenAuth {
     type Input = AttachTokenAuthRequest;
-    type Output = TokenAuthResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -410,7 +301,7 @@ struct UpdateTokenAuth;
 impl sealed::Sealed for UpdateTokenAuth {}
 impl MutationOperation for UpdateTokenAuth {
     type Input = UpdateTokenAuthRequest;
-    type Output = TokenAuthResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -425,7 +316,7 @@ struct RemoveTokenAuth;
 impl sealed::Sealed for RemoveTokenAuth {}
 impl MutationOperation for RemoveTokenAuth {
     type Input = IdentityPathQuery;
-    type Output = TokenAuthResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -440,7 +331,7 @@ struct ListTokens;
 impl sealed::Sealed for ListTokens {}
 impl ReadOperation for ListTokens {
     type Query = ListTokensQuery;
-    type Output = TokenListResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -460,7 +351,7 @@ struct GetToken;
 impl sealed::Sealed for GetToken {}
 impl ReadOperation for GetToken {
     type Query = TokenPathQuery;
-    type Output = TokenResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         token_endpoint(&query.token_id)
@@ -471,7 +362,7 @@ struct CreateToken;
 impl sealed::Sealed for CreateToken {}
 impl MutationOperation for CreateToken {
     type Input = CreateTokenRequest;
-    type Output = CreatedTokenResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -495,7 +386,7 @@ struct UpdateToken;
 impl sealed::Sealed for UpdateToken {}
 impl MutationOperation for UpdateToken {
     type Input = UpdateTokenRequest;
-    type Output = TokenResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -510,7 +401,7 @@ struct RevokeToken;
 impl sealed::Sealed for RevokeToken {}
 impl MutationOperation for RevokeToken {
     type Input = TokenPathQuery;
-    type Output = TokenAuthTokenRevocation;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -550,16 +441,13 @@ impl InfisicalClient {
     /// # Errors
     ///
     /// Returns a typed client error.
-    pub async fn get_token_auth(
-        &self,
-        identity_id: &IdentityId,
-    ) -> Result<TokenAuthConfig, ResourceError> {
+    pub async fn get_token_auth(&self, identity_id: &IdentityId) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<GetTokenAuth>(&IdentityPathQuery {
                 identity_id: identity_id.clone(),
             })
             .await?;
-        Ok(response.identity_token_auth)
+        Ok(response)
     }
 
     /// Attach Token Auth. Omitted trusted IP ranges use Infisical's defaults.
@@ -571,14 +459,14 @@ impl InfisicalClient {
         &self,
         identity_id: &IdentityId,
         settings: TokenAuthSettings,
-    ) -> Result<TokenAuthConfig, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<AttachTokenAuth>(&AttachTokenAuthRequest::new(
                 identity_id,
                 &settings,
             ))
             .await?;
-        Ok(response.identity_token_auth)
+        Ok(response)
     }
 
     /// Apply one exact Token Auth configuration change.
@@ -590,14 +478,14 @@ impl InfisicalClient {
         &self,
         identity_id: &IdentityId,
         change: TokenAuthChange,
-    ) -> Result<TokenAuthConfig, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<UpdateTokenAuth>(&UpdateTokenAuthRequest::change(
                 identity_id,
                 &change,
             ))
             .await?;
-        Ok(response.identity_token_auth)
+        Ok(response)
     }
 
     /// Remove Token Auth and revoke its credentials.
@@ -608,13 +496,13 @@ impl InfisicalClient {
     pub async fn remove_token_auth(
         &self,
         identity_id: &IdentityId,
-    ) -> Result<TokenAuthConfig, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<RemoveTokenAuth>(&IdentityPathQuery {
                 identity_id: identity_id.clone(),
             })
             .await?;
-        Ok(response.identity_token_auth)
+        Ok(response)
     }
 
     /// List one upstream-bounded page of value-free Token Auth metadata.
@@ -627,7 +515,7 @@ impl InfisicalClient {
         &self,
         identity_id: &IdentityId,
         page: PageRequest,
-    ) -> Result<Page<TokenAuthToken>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let page = page.clamped_to(100);
         if page.offset() > MAX_TOKEN_AUTH_LIST_OFFSET {
             return Err(ResourceError::TokenAuthPageOffsetLimit);
@@ -639,14 +527,7 @@ impl InfisicalClient {
                 limit: page.limit(),
             })
             .await?;
-        let result = Page::new(page, response.tokens, None)?;
-        if result
-            .next
-            .is_some_and(|next| next.offset() > MAX_TOKEN_AUTH_LIST_OFFSET)
-        {
-            return Err(ResourceError::CollectionTooLarge);
-        }
-        Ok(result)
+        upstream_page("identityTokenAuth.tokens.list", response, "tokens", page)
     }
 
     /// Get value-free metadata for one exact Token Auth token.
@@ -657,13 +538,13 @@ impl InfisicalClient {
     pub async fn get_token_auth_token(
         &self,
         token_id: &TokenAuthTokenId,
-    ) -> Result<TokenAuthToken, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<GetToken>(&TokenPathQuery {
                 token_id: token_id.clone(),
             })
             .await?;
-        Ok(response.token)
+        Ok(response)
     }
 
     /// Generate a Token Auth credential and return its value exactly once.
@@ -675,7 +556,7 @@ impl InfisicalClient {
         &self,
         identity_id: &IdentityId,
         creation: TokenAuthTokenCreation,
-    ) -> Result<CreatedTokenAuthToken, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<CreateToken>(&CreateTokenRequest {
                 identity_id: identity_id.clone(),
@@ -683,12 +564,7 @@ impl InfisicalClient {
                 organization_slug: creation.organization_slug,
             })
             .await?;
-        Ok(CreatedTokenAuthToken {
-            access_token: SecretValue::new(response.access_token),
-            expires_in: response.expires_in,
-            access_token_max_ttl: response.access_token_max_ttl,
-            metadata: response.token_data,
-        })
+        Ok(response)
     }
 
     /// Replace the non-secret name of one exact Token Auth token.
@@ -700,7 +576,7 @@ impl InfisicalClient {
         &self,
         token_id: &TokenAuthTokenId,
         name: String,
-    ) -> Result<TokenAuthToken, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         if !is_valid_name(&name) {
             return Err(ResourceError::InvalidTokenAuthTokenName);
         }
@@ -710,7 +586,7 @@ impl InfisicalClient {
                 name,
             })
             .await?;
-        Ok(response.token)
+        Ok(response)
     }
 
     /// Revoke one exact Token Auth credential.
@@ -721,7 +597,7 @@ impl InfisicalClient {
     pub async fn revoke_token_auth_token(
         &self,
         token_id: &TokenAuthTokenId,
-    ) -> Result<TokenAuthTokenRevocation, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         Ok(self
             .execute_mutation::<RevokeToken>(&TokenPathQuery {
                 token_id: token_id.clone(),
@@ -863,7 +739,7 @@ mod tests {
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let identity_id = IdentityId::new("identity-1").unwrap();
         let read = client.get_token_auth(&identity_id).await.unwrap();
-        assert_eq!(read.access_token_trusted_ips[1].address_type, "ipv6");
+        assert_eq!(read["identityTokenAuth"], config());
         client
             .attach_token_auth(
                 &identity_id,
@@ -924,7 +800,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn token_list_distinguishes_route_boundary_from_overflow() {
+    async fn token_list_returns_every_page_up_to_the_route_boundary() {
         let identity_id = IdentityId::new("identity-1").unwrap();
 
         let (client, _server) = token_list_client(100, Vec::new()).await;
@@ -946,13 +822,11 @@ mod tests {
 
         let (client, _server) =
             token_list_client(100, vec![token("token-1", "first", false)]).await;
-        assert_eq!(
-            client
-                .list_token_auth_tokens(&identity_id, PageRequest::new(100, 1).unwrap())
-                .await
-                .unwrap_err(),
-            ResourceError::CollectionTooLarge
-        );
+        let last_readable = client
+            .list_token_auth_tokens(&identity_id, PageRequest::new(100, 1).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(last_readable.items, [token("token-1", "first", false)]);
     }
 
     async fn mount_token_lifecycle(server: &MockServer) {
@@ -1017,7 +891,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn credential_lifecycle_keeps_reads_value_free_and_returns_generated_token() {
+    async fn credential_lifecycle_returns_replies_unchanged() {
         let server = MockServer::start().await;
         mount_token_lifecycle(&server).await;
 
@@ -1031,13 +905,8 @@ mod tests {
         assert_eq!(page.items.len(), 2);
         assert_eq!(page.next, Some(PageRequest::new(2, 2).unwrap()));
         assert_eq!(
-            client
-                .get_token_auth_token(&token_id)
-                .await
-                .unwrap()
-                .name
-                .as_deref(),
-            Some("second")
+            client.get_token_auth_token(&token_id).await.unwrap()["token"]["name"],
+            "second"
         );
         let created = client
             .create_token_auth_token(
@@ -1047,26 +916,17 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(
-            created.access_token.expose_secret(),
-            "generated-token-canary"
-        );
-        assert_eq!(created.metadata.id, "token-3");
+        assert_eq!(created["accessToken"], "generated-token-canary");
+        assert_eq!(created["tokenData"]["id"], "token-3");
         assert_eq!(
             client
                 .update_token_auth_token(&token_id, "renamed".into())
                 .await
-                .unwrap()
-                .name
-                .as_deref(),
-            Some("renamed")
+                .unwrap()["token"]["name"],
+            "renamed"
         );
         assert_eq!(
-            client
-                .revoke_token_auth_token(&token_id)
-                .await
-                .unwrap()
-                .message,
+            client.revoke_token_auth_token(&token_id).await.unwrap()["message"],
             "Successfully revoked access token"
         );
     }

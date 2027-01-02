@@ -1,13 +1,15 @@
 use reqwest::Method;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use serde_json::Value;
 use thiserror::Error;
 
 use crate::{
     AdditionalPrivilegeId, IdentityId, InfisicalClient, MutationOperation, Page, PageRequest,
     ProjectId, ProjectSlug, ReadOperation, ResourceError, RolePermission,
     client::{ApiVersion, Endpoint, sealed},
-    resources::{paginate, utc_timestamp_millis},
+    reply::{listed, local_page},
+    resources::utc_timestamp_millis,
 };
 
 // Infisical's own limits (`identity-project-additional-privilege-router.ts`).
@@ -98,46 +100,6 @@ impl AdditionalPrivilegeStartTime {
 
 fn is_canonical_utc_timestamp(value: &str) -> bool {
     value.len() == 20 && utc_timestamp_millis(value).is_some()
-}
-
-fn duration_millis(value: &str) -> Option<u64> {
-    let numeric_end = value
-        .bytes()
-        .position(|byte| !byte.is_ascii_digit() && byte != b'.')
-        .unwrap_or(value.len());
-    let numeric = &value[..numeric_end];
-    let unit = value[numeric_end..].trim_start().to_ascii_lowercase();
-    let (whole, fraction, scale) = match numeric.split_once('.') {
-        Some((whole, fraction)) => {
-            if fraction.contains('.') {
-                return None;
-            }
-            let scale = 10_u128.checked_pow(u32::try_from(fraction.len()).ok()?)?;
-            (
-                whole.parse::<u128>().ok()?,
-                fraction.parse::<u128>().ok()?,
-                scale,
-            )
-        }
-        None => (numeric.parse::<u128>().ok()?, 0, 1),
-    };
-    let unit_millis = match unit.as_str() {
-        "" | "ms" | "msec" | "msecs" | "millisecond" | "milliseconds" => 1_u128,
-        "s" | "sec" | "secs" | "second" | "seconds" => 1_000,
-        "m" | "min" | "mins" | "minute" | "minutes" => 60_000,
-        "h" | "hr" | "hrs" | "hour" | "hours" => 3_600_000,
-        "d" | "day" | "days" => 86_400_000,
-        "w" | "week" | "weeks" => 604_800_000,
-        "y" | "yr" | "yrs" | "year" | "years" => 31_557_600_000,
-        _ => return None,
-    };
-    let numerator = whole.checked_mul(scale)?.checked_add(fraction)?;
-    let scaled_millis = numerator.checked_mul(unit_millis)?;
-    if scaled_millis % scale != 0 {
-        return None;
-    }
-    let millis = u64::try_from(scaled_millis / scale).ok()?;
-    (millis > 0).then_some(millis)
 }
 
 /// Permanent or scheduled temporary lifetime for an additional privilege.
@@ -259,49 +221,6 @@ pub(crate) fn validate_permissions(
     Ok(())
 }
 
-/// Non-secret identity project additional-privilege metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct IdentityProjectAdditionalPrivilegeSummary {
-    /// Opaque additional-privilege identifier.
-    pub id: String,
-    /// Stable privilege slug.
-    pub slug: String,
-    /// Opaque machine-identity identifier receiving the privilege.
-    pub identity_id: String,
-    /// Opaque project identifier owning the privilege.
-    pub project_id: String,
-    /// Whether this privilege is scheduled to expire.
-    pub is_temporary: bool,
-    /// Temporary scheduling mode returned by Infisical.
-    #[serde(default)]
-    pub temporary_mode: Option<String>,
-    /// Upstream human-readable temporary range.
-    #[serde(default)]
-    pub temporary_range: Option<String>,
-    /// Scheduled activation timestamp.
-    #[serde(default)]
-    pub temporary_access_start_time: Option<String>,
-    /// Computed expiration timestamp.
-    #[serde(default)]
-    pub temporary_access_end_time: Option<String>,
-    /// Upstream creation timestamp.
-    pub created_at: String,
-    /// Upstream last-update timestamp.
-    pub updated_at: String,
-}
-
-/// Exact identity project additional privilege with normalized permission rules.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct IdentityProjectAdditionalPrivilege {
-    /// Non-secret privilege metadata.
-    #[serde(flatten)]
-    pub summary: IdentityProjectAdditionalPrivilegeSummary,
-    /// Complete normalized permission rule set.
-    pub permissions: Vec<RolePermission>,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ListPrivilegesQuery {
@@ -401,97 +320,11 @@ struct DeletePrivilegeRequest {
     privilege_id: AdditionalPrivilegeId,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IdentityProjectAdditionalPrivilegeSummaryWire {
-    id: String,
-    slug: String,
-    #[serde(default)]
-    identity_id: Option<String>,
-    #[serde(default)]
-    project_id: Option<String>,
-    is_temporary: bool,
-    #[serde(default)]
-    temporary_mode: Option<String>,
-    #[serde(default)]
-    temporary_range: Option<String>,
-    #[serde(default)]
-    temporary_access_start_time: Option<String>,
-    #[serde(default)]
-    temporary_access_end_time: Option<String>,
-    created_at: String,
-    updated_at: String,
-}
-
-impl IdentityProjectAdditionalPrivilegeSummaryWire {
-    fn bind_scope(
-        self,
-        project_id: &ProjectId,
-        identity_id: &IdentityId,
-    ) -> Result<IdentityProjectAdditionalPrivilegeSummary, ResourceError> {
-        if self
-            .project_id
-            .as_deref()
-            .is_some_and(|actual| actual != project_id.as_str())
-            || self
-                .identity_id
-                .as_deref()
-                .is_some_and(|actual| actual != identity_id.as_str())
-        {
-            return Err(ResourceError::InvalidAdditionalPrivilegeScope);
-        }
-        Ok(IdentityProjectAdditionalPrivilegeSummary {
-            id: self.id,
-            slug: self.slug,
-            identity_id: identity_id.as_str().to_owned(),
-            project_id: project_id.as_str().to_owned(),
-            is_temporary: self.is_temporary,
-            temporary_mode: self.temporary_mode,
-            temporary_range: self.temporary_range,
-            temporary_access_start_time: self.temporary_access_start_time,
-            temporary_access_end_time: self.temporary_access_end_time,
-            created_at: self.created_at,
-            updated_at: self.updated_at,
-        })
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IdentityProjectAdditionalPrivilegeWire {
-    #[serde(flatten)]
-    summary: IdentityProjectAdditionalPrivilegeSummaryWire,
-    permissions: Vec<RolePermission>,
-}
-
-impl IdentityProjectAdditionalPrivilegeWire {
-    fn bind_scope(
-        self,
-        project_id: &ProjectId,
-        identity_id: &IdentityId,
-    ) -> Result<IdentityProjectAdditionalPrivilege, ResourceError> {
-        Ok(IdentityProjectAdditionalPrivilege {
-            summary: self.summary.bind_scope(project_id, identity_id)?,
-            permissions: self.permissions,
-        })
-    }
-}
-
-#[derive(Deserialize)]
-struct ListPrivilegesResponse {
-    privileges: Vec<IdentityProjectAdditionalPrivilegeSummaryWire>,
-}
-
-#[derive(Deserialize)]
-struct PrivilegeResponse {
-    privilege: IdentityProjectAdditionalPrivilegeWire,
-}
-
 struct ListPrivileges;
 impl sealed::Sealed for ListPrivileges {}
 impl ReadOperation for ListPrivileges {
     type Query = ListPrivilegesQuery;
-    type Output = ListPrivilegesResponse;
+    type Output = Value;
 
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V2, "identity-project-additional-privilege")
@@ -502,7 +335,7 @@ struct GetPrivilege;
 impl sealed::Sealed for GetPrivilege {}
 impl ReadOperation for GetPrivilege {
     type Query = GetPrivilegeQuery;
-    type Output = PrivilegeResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -519,7 +352,7 @@ struct GetPrivilegeBySlug;
 impl sealed::Sealed for GetPrivilegeBySlug {}
 impl ReadOperation for GetPrivilegeBySlug {
     type Query = GetPrivilegeBySlugQuery;
-    type Output = PrivilegeResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -537,7 +370,7 @@ struct CreatePrivilege;
 impl sealed::Sealed for CreatePrivilege {}
 impl MutationOperation for CreatePrivilege {
     type Input = CreatePrivilegeRequest;
-    type Output = PrivilegeResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -552,7 +385,7 @@ struct UpdatePrivilege;
 impl sealed::Sealed for UpdatePrivilege {}
 impl MutationOperation for UpdatePrivilege {
     type Input = UpdatePrivilegeRequest;
-    type Output = PrivilegeResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -573,7 +406,7 @@ struct DeletePrivilege;
 impl sealed::Sealed for DeletePrivilege {}
 impl MutationOperation for DeletePrivilege {
     type Input = DeletePrivilegeRequest;
-    type Output = PrivilegeResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -590,136 +423,23 @@ impl MutationOperation for DeletePrivilege {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TemporarySchedule {
-    duration_millis: u64,
-    start_millis: i64,
-}
-
-fn validate_summary(
-    summary: &IdentityProjectAdditionalPrivilegeSummary,
-    project_id: &ProjectId,
-    identity_id: &IdentityId,
-    privilege_id: Option<&AdditionalPrivilegeId>,
-    slug: Option<&AdditionalPrivilegeSlug>,
-) -> Result<Option<TemporarySchedule>, ResourceError> {
-    if summary.project_id != project_id.as_str()
-        || summary.identity_id != identity_id.as_str()
-        || privilege_id.is_some_and(|expected| summary.id != expected.as_str())
-        || slug.is_some_and(|expected| summary.slug != expected.as_str())
-    {
-        return Err(ResourceError::InvalidAdditionalPrivilegeScope);
-    }
-    let has_no_temporary_schedule = summary.temporary_mode.is_none()
-        && summary.temporary_range.is_none()
-        && summary.temporary_access_start_time.is_none()
-        && summary.temporary_access_end_time.is_none();
-    if !summary.is_temporary {
-        return has_no_temporary_schedule
-            .then_some(None)
-            .ok_or(ResourceError::InvalidAdditionalPrivilegeLifetime);
-    }
-    if summary.temporary_mode.as_deref() != Some("relative") {
-        return Err(ResourceError::InvalidAdditionalPrivilegeLifetime);
-    }
-    let duration_millis = summary
-        .temporary_range
-        .as_deref()
-        .and_then(duration_millis)
-        .ok_or(ResourceError::InvalidAdditionalPrivilegeLifetime)?;
-    let start_millis = summary
-        .temporary_access_start_time
-        .as_deref()
-        .and_then(utc_timestamp_millis)
-        .ok_or(ResourceError::InvalidAdditionalPrivilegeLifetime)?;
-    let end_millis = summary
-        .temporary_access_end_time
-        .as_deref()
-        .and_then(utc_timestamp_millis)
-        .ok_or(ResourceError::InvalidAdditionalPrivilegeLifetime)?;
-    let duration_millis_i64 = i64::try_from(duration_millis)
-        .map_err(|_| ResourceError::InvalidAdditionalPrivilegeLifetime)?;
-    if end_millis.checked_sub(start_millis) != Some(duration_millis_i64) {
-        return Err(ResourceError::InvalidAdditionalPrivilegeLifetime);
-    }
-    Ok(Some(TemporarySchedule {
-        duration_millis,
-        start_millis,
-    }))
-}
-
-fn validate_exact(
-    privilege: &IdentityProjectAdditionalPrivilege,
-    project_id: &ProjectId,
-    identity_id: &IdentityId,
-    privilege_id: Option<&AdditionalPrivilegeId>,
-    slug: Option<&AdditionalPrivilegeSlug>,
-    permissions: Option<&[RolePermission]>,
-    lifetime: Option<&AdditionalPrivilegeLifetime>,
-) -> Result<(), ResourceError> {
-    let schedule = validate_summary(
-        &privilege.summary,
-        project_id,
-        identity_id,
-        privilege_id,
-        slug,
-    )?;
-    validate_permissions(&privilege.permissions)
-        .map_err(|_| ResourceError::InvalidAdditionalPrivilegePermissions)?;
-    if permissions.is_some_and(|expected| privilege.permissions != expected) {
-        return Err(ResourceError::InvalidAdditionalPrivilegePermissions);
-    }
-    if let Some(expected) = lifetime {
-        match (expected, schedule) {
-            (AdditionalPrivilegeLifetime::Permanent, None) => {}
-            (
-                AdditionalPrivilegeLifetime::Temporary {
-                    duration_seconds,
-                    start_time,
-                },
-                Some(actual),
-            ) if actual.duration_millis == u64::from(*duration_seconds) * 1_000
-                && utc_timestamp_millis(start_time.as_str()) == Some(actual.start_millis) => {}
-            _ => return Err(ResourceError::InvalidAdditionalPrivilegeLifetime),
-        }
-    }
-    Ok(())
-}
-
 impl InfisicalClient {
-    async fn scoped_identity_project_additional_privileges(
+    /// Check that Infisical lists the privilege for this identity in this project.
+    async fn find_additional_privilege(
         &self,
+        call: &str,
         project_id: &ProjectId,
         identity_id: &IdentityId,
-    ) -> Result<Vec<IdentityProjectAdditionalPrivilegeSummary>, ResourceError> {
-        let response = self
+        field: &str,
+        expected: &str,
+    ) -> Result<(), ResourceError> {
+        let reply = self
             .execute_read::<ListPrivileges>(&ListPrivilegesQuery {
                 identity_id: identity_id.clone(),
                 project_id: project_id.clone(),
             })
             .await?;
-        response
-            .privileges
-            .into_iter()
-            .map(|privilege| {
-                let privilege = privilege.bind_scope(project_id, identity_id)?;
-                let _ = validate_summary(&privilege, project_id, identity_id, None, None)?;
-                Ok(privilege)
-            })
-            .collect()
-    }
-
-    async fn preflight_identity_project_additional_privilege(
-        &self,
-        project_id: &ProjectId,
-        identity_id: &IdentityId,
-        privilege_id: &AdditionalPrivilegeId,
-    ) -> Result<IdentityProjectAdditionalPrivilegeSummary, ResourceError> {
-        self.scoped_identity_project_additional_privileges(project_id, identity_id)
-            .await?
-            .into_iter()
-            .find(|privilege| privilege.id == privilege_id.as_str())
-            .ok_or(ResourceError::InvalidAdditionalPrivilegeScope)
+        listed(call, &reply, "privileges", field, expected).map(drop)
     }
 
     /// List a locally bounded page of additional privileges for one identity in one project.
@@ -732,11 +452,19 @@ impl InfisicalClient {
         project_id: &ProjectId,
         identity_id: &IdentityId,
         page: PageRequest,
-    ) -> Result<Page<IdentityProjectAdditionalPrivilegeSummary>, ResourceError> {
-        let privileges = self
-            .scoped_identity_project_additional_privileges(project_id, identity_id)
+    ) -> Result<Page<Value>, ResourceError> {
+        let reply = self
+            .execute_read::<ListPrivileges>(&ListPrivilegesQuery {
+                identity_id: identity_id.clone(),
+                project_id: project_id.clone(),
+            })
             .await?;
-        paginate(page, privileges)
+        local_page(
+            "identityProjectAdditionalPrivileges.list",
+            reply,
+            "privileges",
+            page,
+        )
     }
 
     /// Get one additional privilege by exact ID and verify its owning scope.
@@ -749,25 +477,20 @@ impl InfisicalClient {
         project_id: &ProjectId,
         identity_id: &IdentityId,
         privilege_id: &AdditionalPrivilegeId,
-    ) -> Result<IdentityProjectAdditionalPrivilege, ResourceError> {
-        self.preflight_identity_project_additional_privilege(project_id, identity_id, privilege_id)
-            .await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.find_additional_privilege(
+            "identityProjectAdditionalPrivileges.get",
+            project_id,
+            identity_id,
+            "id",
+            privilege_id.as_str(),
+        )
+        .await?;
+        Ok(self
             .execute_read::<GetPrivilege>(&GetPrivilegeQuery {
                 privilege_id: privilege_id.clone(),
             })
-            .await?;
-        let privilege = response.privilege.bind_scope(project_id, identity_id)?;
-        validate_exact(
-            &privilege,
-            project_id,
-            identity_id,
-            Some(privilege_id),
-            None,
-            None,
-            None,
-        )?;
-        Ok(privilege)
+            .await?)
     }
 
     /// Get one additional privilege by exact slug and verify its owning scope.
@@ -781,34 +504,22 @@ impl InfisicalClient {
         project_slug: &ProjectSlug,
         identity_id: &IdentityId,
         privilege_slug: &AdditionalPrivilegeSlug,
-    ) -> Result<IdentityProjectAdditionalPrivilege, ResourceError> {
-        let preflight = self
-            .scoped_identity_project_additional_privileges(project_id, identity_id)
-            .await?
-            .into_iter()
-            .find(|privilege| privilege.slug == privilege_slug.as_str())
-            .ok_or(ResourceError::InvalidAdditionalPrivilegeScope)?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.find_additional_privilege(
+            "identityProjectAdditionalPrivileges.getBySlug",
+            project_id,
+            identity_id,
+            "slug",
+            privilege_slug.as_str(),
+        )
+        .await?;
+        Ok(self
             .execute_read::<GetPrivilegeBySlug>(&GetPrivilegeBySlugQuery {
                 identity_id: identity_id.clone(),
                 project_slug: project_slug.clone(),
                 privilege_slug: privilege_slug.clone(),
             })
-            .await?;
-        let privilege = response.privilege.bind_scope(project_id, identity_id)?;
-        if privilege.summary.id != preflight.id {
-            return Err(ResourceError::InvalidAdditionalPrivilegeScope);
-        }
-        validate_exact(
-            &privilege,
-            project_id,
-            identity_id,
-            None,
-            Some(privilege_slug),
-            None,
-            None,
-        )?;
-        Ok(privilege)
+            .await?)
     }
 
     /// Create one permanent or scheduled temporary additional privilege.
@@ -821,11 +532,8 @@ impl InfisicalClient {
         project_id: &ProjectId,
         identity_id: &IdentityId,
         creation: AdditionalPrivilegeCreation,
-    ) -> Result<IdentityProjectAdditionalPrivilege, ResourceError> {
-        let expected_slug = creation.slug.clone();
-        let expected_permissions = creation.permissions.clone();
-        let expected_lifetime = creation.lifetime.clone();
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        Ok(self
             .execute_mutation::<CreatePrivilege>(&CreatePrivilegeRequest {
                 identity_id: identity_id.clone(),
                 project_id: project_id.clone(),
@@ -833,18 +541,7 @@ impl InfisicalClient {
                 permissions: creation.permissions,
                 lifetime: LifetimeRequest::from(&creation.lifetime),
             })
-            .await?;
-        let privilege = response.privilege.bind_scope(project_id, identity_id)?;
-        validate_exact(
-            &privilege,
-            project_id,
-            identity_id,
-            None,
-            expected_slug.as_ref(),
-            Some(&expected_permissions),
-            Some(&expected_lifetime),
-        )?;
-        Ok(privilege)
+            .await?)
     }
 
     /// Replace one privilege's slug and lifetime, optionally replacing all permissions.
@@ -860,31 +557,23 @@ impl InfisicalClient {
         identity_id: &IdentityId,
         privilege_id: &AdditionalPrivilegeId,
         change: AdditionalPrivilegeChange,
-    ) -> Result<IdentityProjectAdditionalPrivilege, ResourceError> {
-        self.preflight_identity_project_additional_privilege(project_id, identity_id, privilege_id)
-            .await?;
-        let expected_slug = change.slug.clone();
-        let expected_permissions = change.permissions.clone();
-        let expected_lifetime = change.lifetime.clone();
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.find_additional_privilege(
+            "identityProjectAdditionalPrivileges.update",
+            project_id,
+            identity_id,
+            "id",
+            privilege_id.as_str(),
+        )
+        .await?;
+        Ok(self
             .execute_mutation::<UpdatePrivilege>(&UpdatePrivilegeRequest {
                 privilege_id: privilege_id.clone(),
                 slug: change.slug,
                 permissions: change.permissions,
                 lifetime: LifetimeRequest::from(&change.lifetime),
             })
-            .await?;
-        let privilege = response.privilege.bind_scope(project_id, identity_id)?;
-        validate_exact(
-            &privilege,
-            project_id,
-            identity_id,
-            Some(privilege_id),
-            Some(&expected_slug),
-            expected_permissions.as_deref(),
-            Some(&expected_lifetime),
-        )?;
-        Ok(privilege)
+            .await?)
     }
 
     /// Delete one exact privilege after a scope-validated preflight.
@@ -897,25 +586,20 @@ impl InfisicalClient {
         project_id: &ProjectId,
         identity_id: &IdentityId,
         privilege_id: &AdditionalPrivilegeId,
-    ) -> Result<IdentityProjectAdditionalPrivilege, ResourceError> {
-        self.preflight_identity_project_additional_privilege(project_id, identity_id, privilege_id)
-            .await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.find_additional_privilege(
+            "identityProjectAdditionalPrivileges.delete",
+            project_id,
+            identity_id,
+            "id",
+            privilege_id.as_str(),
+        )
+        .await?;
+        Ok(self
             .execute_mutation::<DeletePrivilege>(&DeletePrivilegeRequest {
                 privilege_id: privilege_id.clone(),
             })
-            .await?;
-        let privilege = response.privilege.bind_scope(project_id, identity_id)?;
-        validate_exact(
-            &privilege,
-            project_id,
-            identity_id,
-            Some(privilege_id),
-            None,
-            None,
-            None,
-        )?;
-        Ok(privilege)
+            .await?)
     }
 }
 
@@ -931,7 +615,7 @@ mod tests {
         AdditionalPrivilegeChange, AdditionalPrivilegeCreation, AdditionalPrivilegeId,
         AdditionalPrivilegeInputError, AdditionalPrivilegeLifetime, AdditionalPrivilegeSlug,
         AdditionalPrivilegeStartTime, IdentityId, InfisicalClient, PageRequest, ProjectId,
-        ProjectSlug, ResourceError, RolePermission,
+        ProjectSlug, RolePermission,
         test_support::{mount_login, settings},
     };
 
@@ -990,12 +674,6 @@ mod tests {
         privilege["temporaryRange"] = json!("3600s");
         privilege["temporaryAccessStartTime"] = json!("2026-07-20T12:00:00.000Z");
         privilege["temporaryAccessEndTime"] = json!("2026-07-20T13:00:00.000Z");
-        privilege
-    }
-
-    fn with_public_scope(mut privilege: Value) -> Value {
-        privilege["projectId"] = json!("project-1");
-        privilege["identityId"] = json!("identity-1");
         privilege
     }
 
@@ -1078,116 +756,6 @@ mod tests {
         ] {
             assert!(AdditionalPrivilegeStartTime::new(timestamp).is_ok());
         }
-    }
-
-    #[test]
-    fn response_schedule_parsers_enforce_pinned_formats_and_bounds() {
-        for (value, expected_millis) in [
-            ("3600000", 3_600_000),
-            ("3600s", 3_600_000),
-            ("60 min", 3_600_000),
-            ("1h", 3_600_000),
-            ("0.5d", 43_200_000),
-            ("1w", 604_800_000),
-            ("1y", 31_557_600_000),
-            ("315360000s", 315_360_000_000),
-        ] {
-            assert_eq!(super::duration_millis(value), Some(expected_millis));
-        }
-        for value in [
-            "",
-            ".5h",
-            "1.h",
-            "h",
-            "0s",
-            "1.5ms",
-            "1fortnight",
-            " 1h",
-            "1h ",
-        ] {
-            assert_eq!(super::duration_millis(value), None);
-        }
-        assert_eq!(
-            super::utc_timestamp_millis("2026-07-20T12:00:00Z"),
-            super::utc_timestamp_millis("2026-07-20T12:00:00.000Z")
-        );
-        for value in [
-            "2026-07-20T12:00:00.00Z",
-            "2026-07-20T12:00:00.0000Z",
-            "2026-07-20T12:00:00.00XZ",
-            "2026-07-20T12:00:00X000Z",
-            "2026-07-20T12:00:00.000X",
-        ] {
-            assert_eq!(super::utc_timestamp_millis(value), None);
-        }
-    }
-
-    #[test]
-    fn serialized_scope_echoes_are_optional_but_must_match_the_request() {
-        let project_id = ProjectId::new("project-1").unwrap();
-        let identity_id = IdentityId::new("identity-1").unwrap();
-        let without_echoes =
-            serde_json::from_value::<super::IdentityProjectAdditionalPrivilegeSummaryWire>(
-                summary("privilege-1", "auditor", "project-1", "identity-1"),
-            )
-            .unwrap()
-            .bind_scope(&project_id, &identity_id)
-            .unwrap();
-        assert_eq!(without_echoes.project_id, "project-1");
-        assert_eq!(without_echoes.identity_id, "identity-1");
-
-        for (field, value) in [
-            ("projectId", json!("project-other")),
-            ("identityId", json!("identity-other")),
-        ] {
-            let mut mismatched = summary("privilege-1", "auditor", "project-1", "identity-1");
-            mismatched[field] = value;
-            assert_eq!(
-                serde_json::from_value::<super::IdentityProjectAdditionalPrivilegeSummaryWire>(
-                    mismatched
-                )
-                .unwrap()
-                .bind_scope(&project_id, &identity_id)
-                .unwrap_err(),
-                ResourceError::InvalidAdditionalPrivilegeScope
-            );
-        }
-    }
-
-    #[test]
-    fn serialized_issue_fixture_preserves_permission_actions_and_conditions() {
-        let project_id = ProjectId::new("project-1").unwrap();
-        let identity_id = IdentityId::new("identity-1").unwrap();
-        let serialized = serialized_privilege();
-        assert!(serialized.get("projectId").is_none());
-        assert!(serialized.get("identityId").is_none());
-        let privilege =
-            serde_json::from_value::<super::IdentityProjectAdditionalPrivilegeWire>(serialized)
-                .unwrap()
-                .bind_scope(&project_id, &identity_id)
-                .unwrap();
-
-        super::validate_exact(
-            &privilege,
-            &project_id,
-            &identity_id,
-            None,
-            None,
-            None,
-            Some(&AdditionalPrivilegeLifetime::Permanent),
-        )
-        .unwrap();
-        assert_eq!(
-            privilege.permissions[0].action,
-            ["describeSecret", "readValue"]
-        );
-        assert_eq!(
-            privilege.permissions[0].conditions,
-            Some(json!({
-                "environment": "prod",
-                "secretPath": "/shared"
-            }))
-        );
     }
 
     #[test]
@@ -1318,117 +886,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn summaries_require_all_and_only_temporary_schedule_fields() {
-        let project_id = ProjectId::new("project-1").unwrap();
-        let identity_id = IdentityId::new("identity-1").unwrap();
-        for field in [
-            "temporaryMode",
-            "temporaryRange",
-            "temporaryAccessStartTime",
-            "temporaryAccessEndTime",
-        ] {
-            let mut value = temporary_exact(
-                "privilege-1",
-                "temporary-auditor",
-                "project-1",
-                "identity-1",
-            );
-            value[field] = Value::Null;
-            let parsed = serde_json::from_value(with_public_scope(value)).unwrap();
-            assert_eq!(
-                super::validate_summary(&parsed, &project_id, &identity_id, None, None)
-                    .unwrap_err(),
-                ResourceError::InvalidAdditionalPrivilegeLifetime
-            );
-        }
-
-        for (field, value) in [
-            ("temporaryMode", json!("relative")),
-            ("temporaryRange", json!("3600s")),
-            (
-                "temporaryAccessStartTime",
-                json!("2026-07-20T12:00:00.000Z"),
-            ),
-            ("temporaryAccessEndTime", json!("2026-07-20T13:00:00.000Z")),
-        ] {
-            let mut malformed = summary("privilege-1", "auditor", "project-1", "identity-1");
-            malformed[field] = value;
-            let parsed = serde_json::from_value(with_public_scope(malformed)).unwrap();
-            assert_eq!(
-                super::validate_summary(&parsed, &project_id, &identity_id, None, None)
-                    .unwrap_err(),
-                ResourceError::InvalidAdditionalPrivilegeLifetime
-            );
-        }
-
-        for (field, value) in [
-            ("temporaryRange", json!("not-a-duration")),
-            ("temporaryAccessStartTime", json!("not-a-timestamp")),
-            ("temporaryAccessEndTime", json!("2026-07-20T12:30:00.000Z")),
-        ] {
-            let mut malformed = temporary_exact(
-                "privilege-1",
-                "temporary-auditor",
-                "project-1",
-                "identity-1",
-            );
-            malformed[field] = value;
-            let parsed = serde_json::from_value(with_public_scope(malformed)).unwrap();
-            assert_eq!(
-                super::validate_summary(&parsed, &project_id, &identity_id, None, None)
-                    .unwrap_err(),
-                ResourceError::InvalidAdditionalPrivilegeLifetime
-            );
-        }
-    }
-
-    #[test]
-    fn exact_validation_matches_the_requested_temporary_start_and_duration() {
-        let privilege = serde_json::from_value(with_public_scope(temporary_exact(
-            "privilege-1",
-            "temporary-auditor",
-            "project-1",
-            "identity-1",
-        )))
-        .unwrap();
-        let project_id = ProjectId::new("project-1").unwrap();
-        let identity_id = IdentityId::new("identity-1").unwrap();
-        let start = AdditionalPrivilegeStartTime::new("2026-07-20T12:00:00Z").unwrap();
-        let wrong_start = AdditionalPrivilegeStartTime::new("2026-07-20T12:30:00Z").unwrap();
-        assert_eq!(
-            super::validate_exact(
-                &privilege,
-                &project_id,
-                &identity_id,
-                None,
-                None,
-                Some(&[]),
-                None,
-            )
-            .unwrap_err(),
-            ResourceError::InvalidAdditionalPrivilegePermissions
-        );
-        for lifetime in [
-            AdditionalPrivilegeLifetime::temporary(7_200, start).unwrap(),
-            AdditionalPrivilegeLifetime::temporary(3_600, wrong_start).unwrap(),
-        ] {
-            assert_eq!(
-                super::validate_exact(
-                    &privilege,
-                    &project_id,
-                    &identity_id,
-                    None,
-                    None,
-                    None,
-                    Some(&lifetime),
-                )
-                .unwrap_err(),
-                ResourceError::InvalidAdditionalPrivilegeLifetime
-            );
-        }
-    }
-
     #[tokio::test]
     async fn list_and_exact_reads_use_the_scoped_v2_contracts() {
         let server = MockServer::start().await;
@@ -1485,16 +942,16 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(page.items[0].slug, "operator");
+        assert_eq!(page.items[0]["slug"], "operator");
         assert_eq!(page.total, Some(2));
         let by_id = client
             .get_identity_project_additional_privilege(&project_id, &identity_id, &privilege_id)
             .await
             .unwrap();
-        assert_eq!(
-            by_id.permissions,
-            vec![permission(Some("secrets"), &["read"])]
-        );
+        let expected = json!({
+            "privilege": exact("privilege-1", "auditor", "project-1", "identity-1")
+        });
+        assert_eq!(by_id, expected);
         let by_slug = client
             .get_identity_project_additional_privilege_by_slug(
                 &project_id,
@@ -1504,7 +961,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(by_slug.summary.id, "privilege-1");
+        assert_eq!(by_slug, expected);
     }
 
     #[tokio::test]
@@ -1689,7 +1146,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(replaced.permissions, [] as [RolePermission; 0]);
+        assert_eq!(replaced["privilege"]["permissions"], json!([]));
         client
             .update_identity_project_additional_privilege(
                 &project_id,
@@ -1748,99 +1205,9 @@ mod tests {
             )
             .await;
         assert_eq!(
-            result.unwrap_err(),
-            ResourceError::InvalidAdditionalPrivilegeScope
-        );
-    }
-
-    #[tokio::test]
-    async fn exact_reads_reject_incoherent_lifetimes_and_permissions() {
-        let server = MockServer::start().await;
-        mount_login(&server, "privilege-invalid-response-token").await;
-        let mut incoherent = exact(
-            "privilege-lifetime",
-            "temporary-auditor",
-            "project-1",
-            "identity-1",
-        );
-        incoherent["isTemporary"] = json!(true);
-        Mock::given(method("GET"))
-            .and(path(
-                "/api/v2/identity-project-additional-privilege/privilege-lifetime",
-            ))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "privilege": incoherent
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let mut malformed = exact(
-            "privilege-permissions",
-            "auditor",
-            "project-1",
-            "identity-1",
-        );
-        malformed["permissions"][0]["subject"] = Value::Null;
-        Mock::given(method("GET"))
-            .and(path("/api/v2/identity-project-additional-privilege"))
-            .and(query_param("projectId", "project-1"))
-            .and(query_param("identityId", "identity-1"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "privileges": [
-                    summary(
-                        "privilege-lifetime",
-                        "temporary-auditor",
-                        "project-1",
-                        "identity-1"
-                    ),
-                    summary(
-                        "privilege-permissions",
-                        "auditor",
-                        "project-1",
-                        "identity-1"
-                    )
-                ]
-            })))
-            .expect(2)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(
-                "/api/v2/identity-project-additional-privilege/privilege-permissions",
-            ))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "privilege": malformed
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = ProjectId::new("project-1").unwrap();
-        let identity_id = IdentityId::new("identity-1").unwrap();
-        let lifetime_error = client
-            .get_identity_project_additional_privilege(
-                &project_id,
-                &identity_id,
-                &AdditionalPrivilegeId::new("privilege-lifetime").unwrap(),
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(
-            lifetime_error,
-            ResourceError::InvalidAdditionalPrivilegeLifetime
-        );
-        let permission_error = client
-            .get_identity_project_additional_privilege(
-                &project_id,
-                &identity_id,
-                &AdditionalPrivilegeId::new("privilege-permissions").unwrap(),
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(
-            permission_error,
-            ResourceError::InvalidAdditionalPrivilegePermissions
+            result.unwrap_err().to_string(),
+            "identityProjectAdditionalPrivileges.update needs a record with `id` privilege-1 \
+             in `privileges`, got 0 other records"
         );
     }
 }

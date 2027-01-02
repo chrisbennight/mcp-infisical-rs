@@ -893,6 +893,9 @@ pub enum ResourceError {
     },
     #[error(transparent)]
     Client(#[from] ClientError),
+    /// A record read before the request does not fit it, so the request was not sent.
+    #[error("{0}")]
+    Precondition(String),
     #[error(transparent)]
     Pagination(#[from] PaginationError),
     #[error("Infisical collection cannot be represented by the bounded paginator")]
@@ -917,12 +920,6 @@ pub enum ResourceError {
     DuplicateFolderId,
     #[error("{0}")]
     InvalidGroupInput(&'static str),
-    #[error("Infisical additional privilege response mismatched its requested scope")]
-    InvalidAdditionalPrivilegeScope,
-    #[error("Infisical additional privilege response contained an incoherent lifetime")]
-    InvalidAdditionalPrivilegeLifetime,
-    #[error("Infisical additional privilege response contained malformed permission rules")]
-    InvalidAdditionalPrivilegePermissions,
     #[error("Infisical audit-log response violated the requested bounded contract")]
     InvalidAuditLogResponse,
     #[error(

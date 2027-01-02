@@ -58,7 +58,7 @@ pub use app_automations::{
     SecretRotationType, SecretSync, SecretSyncDestination, SecretSyncStatus,
 };
 pub use audit_logs::{
-    AuditLog, AuditLogActorType, AuditLogEventType, AuditLogInputError, AuditLogListRequest,
+    AuditLogActorType, AuditLogEventType, AuditLogInputError, AuditLogListRequest,
     AuditLogTimestamp, AuditLogUserAgentType,
 };
 pub use client::{
@@ -89,39 +89,34 @@ pub use code_signers::{
     CodeSignerStatus, CodeSigningAlgorithm, CodeSigningClientMetadata, CodeSigningData,
 };
 pub use dynamic_secret_sql::{
-    CreatedSqlDynamicSecretLease, SqlDynamicSecretClient, SqlDynamicSecretConnection,
-    SqlDynamicSecretCreation, SqlDynamicSecretInputError, SqlDynamicSecretInputs,
-    SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute, SqlDynamicSecretStatements,
-    SqlDynamicSecretTls,
+    SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
+    SqlDynamicSecretInputError, SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements,
+    SqlDynamicSecretRoute, SqlDynamicSecretStatements, SqlDynamicSecretTls,
 };
 pub use dynamic_secrets::{
-    DynamicSecret, DynamicSecretChange, DynamicSecretInputError, DynamicSecretLease,
-    DynamicSecretLeaseDetails, DynamicSecretLeaseId, DynamicSecretLeaseStatus, DynamicSecretName,
-    DynamicSecretProvider, DynamicSecretScope, DynamicSecretStatus, DynamicSecretTtlSeconds,
+    DynamicSecretChange, DynamicSecretInputError, DynamicSecretLeaseId, DynamicSecretName,
+    DynamicSecretScope, DynamicSecretTtlSeconds,
 };
 pub use folders::{FolderBatchUpdate, FolderCreation, FolderParent, FolderUpdate};
 pub use groups::{GroupChanges, GroupMemberChange, GroupMemberTypeFilter, GroupProjectFilter};
 pub use identities::{IdentityChange, IdentityCreation, OrganizationRole};
 pub use identity_kubernetes_auth::{
-    KubernetesAuthChange, KubernetesAuthConfig, KubernetesAuthInputError, KubernetesAuthSettings,
+    KubernetesAuthChange, KubernetesAuthInputError, KubernetesAuthSettings,
     KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
     KubernetesTokenReviewerJwtChange, MAX_KUBERNETES_AUTH_LIFETIME_SECONDS,
 };
 pub use identity_project_additional_privileges::{
     AdditionalPrivilegeChange, AdditionalPrivilegeCreation, AdditionalPrivilegeInputError,
     AdditionalPrivilegeLifetime, AdditionalPrivilegeSlug, AdditionalPrivilegeStartTime,
-    IdentityProjectAdditionalPrivilege, IdentityProjectAdditionalPrivilegeSummary,
 };
 pub use identity_token_auth::{
-    CreatedTokenAuthToken, MAX_TOKEN_AUTH_LIFETIME_SECONDS, MAX_TOKEN_AUTH_LIST_OFFSET,
-    TokenAuthChange, TokenAuthConfig, TokenAuthInputError, TokenAuthSettings, TokenAuthToken,
-    TokenAuthTokenCreation, TokenAuthTokenRevocation,
+    MAX_TOKEN_AUTH_LIFETIME_SECONDS, MAX_TOKEN_AUTH_LIST_OFFSET, TokenAuthChange,
+    TokenAuthInputError, TokenAuthSettings, TokenAuthTokenCreation,
 };
 pub use identity_universal_auth::{
-    CreatedUniversalAuthClientSecret, MAX_AUTH_LIFETIME_SECONDS, TrustedIp, TrustedIpRanges,
-    UniversalAuthChange, UniversalAuthClientSecret, UniversalAuthClientSecretCreation,
-    UniversalAuthConfig, UniversalAuthInputError, UniversalAuthLockoutClear,
-    UniversalAuthLockoutPolicy, UniversalAuthSettings,
+    MAX_AUTH_LIFETIME_SECONDS, TrustedIpRanges, UniversalAuthChange,
+    UniversalAuthClientSecretCreation, UniversalAuthInputError, UniversalAuthLockoutPolicy,
+    UniversalAuthSettings,
 };
 pub use kms::{
     KmsBulkImportEntry, KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData,

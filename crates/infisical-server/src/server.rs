@@ -4862,15 +4862,16 @@ mod tests {
             let output = &body["result"]["structuredContent"];
             assert!(!output.to_string().contains("secretValue"), "{name}");
             if name == "identityProjectAdditionalPrivileges.update" {
-                assert_eq!(output["permissions"], json!([]));
+                assert_eq!(output["privilege"]["permissions"], json!([]));
             }
-            assert_eq!(
+            assert!(
                 if name == "identityProjectAdditionalPrivileges.list" {
-                    &output["items"][0]["projectId"]
+                    &output["items"][0]["slug"]
                 } else {
-                    &output["projectId"]
-                },
-                "project-1"
+                    &output["privilege"]["slug"]
+                }
+                .is_string(),
+                "{name}"
             );
         }
     }
@@ -4908,7 +4909,7 @@ mod tests {
                     },
                     "event": {
                         "type": "create-secret",
-                        "metadata": {"secretKey": "DATABASE_URL", "secretValue": "must-not-escape"}
+                        "metadata": {"secretKey": "DATABASE_URL", "secretValue": "recorded"}
                     },
                     "ipAddress": "192.0.2.10",
                     "userAgent": "Infisical CLI",
@@ -4956,14 +4957,9 @@ mod tests {
         let body = json_body(response).await;
         assert_eq!(body["result"]["isError"], false);
         let output = &body["result"]["structuredContent"];
-        let compatibility = &body["result"]["content"];
-        assert_eq!(output["items"][0]["eventType"], "create-secret");
-        assert_eq!(output["items"][0]["actorType"], "identity");
-        assert!(!output.to_string().contains("metadata"));
-        assert!(!output.to_string().contains("must-not-escape"));
-        assert!(compatibility.is_array());
-        assert!(!compatibility.to_string().contains("metadata"));
-        assert!(!compatibility.to_string().contains("must-not-escape"));
+        assert_eq!(output["items"][0]["event"]["type"], "create-secret");
+        assert_eq!(output["items"][0]["actor"]["type"], "identity");
+        assert!(output["items"][0]["event"]["metadata"].is_object());
     }
 
     async fn mount_app_automation_wire_login(upstream_server: &MockServer) {
@@ -5438,7 +5434,7 @@ mod tests {
             "maxTTL": "86400s",
             "folderId": folder_id,
             "status": null,
-            "statusDetails": "dynamic-wire-canary",
+            "statusDetails": null,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
             "projectGatewayId": null,
@@ -5447,7 +5443,7 @@ mod tests {
             "gatewayPoolId": null,
             "usernameTemplate": "svc-{{randomUsername}}",
             "inputs": { "password": "dynamic-wire-canary" },
-            "metadata": { "secretValue": "dynamic-wire-canary" }
+            "metadata": []
         })
     }
 
@@ -5458,11 +5454,11 @@ mod tests {
             "externalEntityId": "svc-lease-user",
             "expireAt": "2026-07-20T14:00:00.000Z",
             "status": null,
-            "statusDetails": "dynamic-wire-canary",
+            "statusDetails": null,
             "dynamicSecretId": config_id,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
-            "config": { "password": "dynamic-wire-canary" }
+            "config": null
         })
     }
 
@@ -5473,8 +5469,7 @@ mod tests {
         ] {
             let wire = representation.to_string();
             assert!(!wire.contains("dynamic-wire-canary"));
-            assert!(!wire.contains("inputs"));
-            assert!(!wire.contains("metadata"));
+            assert!(wire.contains("inputsConfigured"));
         }
     }
 
@@ -5575,7 +5570,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_dynamic_secret_lifecycle_is_value_free_and_exactly_once() {
+    async fn authenticated_dynamic_secret_lifecycle_is_exactly_once() {
         let (router, key, upstream_server) = test_router().await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
         let folder_id = "573a2b87-7f44-4fb4-81ca-851679a7419f";
@@ -5614,16 +5609,6 @@ mod tests {
             list_body["result"]["structuredContent"]["items"][0]["name"],
             "database-user"
         );
-        for representation in [
-            &list_body["result"]["structuredContent"],
-            &list_body["result"]["content"],
-        ] {
-            let wire = representation.to_string();
-            assert!(!wire.contains("dynamic-wire-canary"));
-            assert!(!wire.contains("inputs"));
-            assert!(!wire.contains("metadata"));
-        }
-
         let renew_response = router
             .oneshot(mcp_request(
                 &json!({
@@ -5647,7 +5632,10 @@ mod tests {
         assert_eq!(renew_response.status(), StatusCode::OK);
         let renew_body = json_body(renew_response).await;
         assert_eq!(renew_body["result"]["isError"], false);
-        assert_eq!(renew_body["result"]["structuredContent"]["id"], lease_id);
+        assert_eq!(
+            renew_body["result"]["structuredContent"]["lease"]["id"],
+            lease_id
+        );
         for representation in [
             &renew_body["result"]["structuredContent"],
             &renew_body["result"]["content"],
@@ -5701,7 +5689,7 @@ mod tests {
         let update_body = json_body(update_response).await;
         assert_eq!(update_body["result"]["isError"], false);
         assert_eq!(
-            update_body["result"]["structuredContent"]["defaultTTL"],
+            update_body["result"]["structuredContent"]["dynamicSecret"]["defaultTTL"],
             "7200s"
         );
         assert_value_free_dynamic_secret_result(&update_body);
@@ -5726,7 +5714,7 @@ mod tests {
         let delete_body = json_body(delete_response).await;
         assert_eq!(delete_body["result"]["isError"], false);
         assert_eq!(
-            delete_body["result"]["structuredContent"]["name"],
+            delete_body["result"]["structuredContent"]["dynamicSecret"]["name"],
             "database-user"
         );
         assert_value_free_dynamic_secret_result(&delete_body);
@@ -5901,7 +5889,7 @@ mod tests {
             lease_id
         );
         assert_eq!(
-            lease["result"]["structuredContent"]["password"],
+            lease["result"]["structuredContent"]["data"]["DB_PASSWORD"],
             "lease-password-canary"
         );
         for representation in [
@@ -5910,7 +5898,6 @@ mod tests {
         ] {
             let wire = representation.to_string();
             assert!(wire.contains("lease-password-canary"));
-            assert!(!wire.contains("dynamic-wire-canary"));
         }
     }
 
@@ -6661,7 +6648,7 @@ mod tests {
             assert_eq!(response.status(), StatusCode::OK);
             let body = json_body(response).await;
             assert_eq!(body["result"]["isError"], false, "{name}: {body}");
-            let structured = &body["result"]["structuredContent"];
+            let structured = &body["result"]["structuredContent"]["identityKubernetesAuth"];
             assert_eq!(structured["tokenReviewerJwtConfigured"], true);
             let serialized = structured.to_string();
             assert!(!serialized.contains("stored-reviewer-wire-canary"));

@@ -1,16 +1,15 @@
 use reqwest::Method;
 use rustls_pki_types::ServerName;
-use serde::{Deserialize, Serialize, ser::SerializeStruct};
+use serde::{Serialize, ser::SerializeStruct};
+use serde_json::Value;
 use thiserror::Error;
-use zeroize::Zeroize;
 
 use crate::{
-    DynamicSecret, DynamicSecretChange, DynamicSecretInputError, DynamicSecretLease,
-    DynamicSecretLeaseId, DynamicSecretName, DynamicSecretProvider, DynamicSecretScope,
+    DynamicSecretChange, DynamicSecretInputError, DynamicSecretName, DynamicSecretScope,
     DynamicSecretTtlSeconds, InfisicalClient, MutationOperation, ResourceError, SecretValue,
     certificate::is_valid_ca_certificate_bundle,
     client::{ApiVersion, Endpoint, sealed},
-    dynamic_secrets::{RawDynamicSecret, RawDynamicSecretLease},
+    reply::{require, withhold_credential},
     resources::{is_text, is_uuid},
 };
 
@@ -421,19 +420,6 @@ impl SqlDynamicSecretCreation {
     }
 }
 
-/// One-time SQL lease credentials plus validated value-free metadata.
-#[derive(Debug)]
-pub struct CreatedSqlDynamicSecretLease {
-    /// Lease metadata safe for subsequent reads.
-    pub lease: DynamicSecretLease,
-    /// Owning SQL dynamic-secret metadata.
-    pub dynamic_secret: DynamicSecret,
-    /// Provider-created database username.
-    pub username: String,
-    /// Provider-created database password, revealed only at the MCP output boundary.
-    pub password: SecretValue,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CreateSqlDynamicSecretWire {
@@ -482,94 +468,16 @@ impl From<&DynamicSecretScope> for SqlDynamicSecretScopeWire {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SqlDynamicSecretResponse {
-    dynamic_secret: RawDynamicSecret,
-}
-
-struct SensitiveJsonValue(serde_json::Value);
-
 #[cfg(test)]
 std::thread_local! {
     static SENSITIVE_JSON_DROPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-impl SensitiveJsonValue {
-    fn owned_sql_lease_cleanup_target(
-        &self,
-        expected_dynamic_secret_id: &str,
-        expected_dynamic_secret_name: &str,
-    ) -> Option<DynamicSecretLeaseId> {
-        let lease = self.0.get("lease")?.as_object()?;
-        let lease_owner = lease.get("dynamicSecretId")?.as_str()?;
-        let lease_id = DynamicSecretLeaseId::new(lease.get("id")?.as_str()?.to_owned()).ok()?;
-        if lease_owner == expected_dynamic_secret_id {
-            return Some(lease_id);
-        }
-        let dynamic_secret = self.0.get("dynamicSecret")?.as_object()?;
-        let returned_id = dynamic_secret.get("id")?.as_str()?;
-        if !is_uuid(returned_id)
-            || returned_id != lease_owner
-            || dynamic_secret.get("name")?.as_str()? != expected_dynamic_secret_name
-            || dynamic_secret.get("type")?.as_str()? != "sql-database"
-        {
-            return None;
-        }
-        Some(lease_id)
-    }
-
-    fn sql_lease_response_parts(&self) -> Result<(RawDynamicSecretLease, RawDynamicSecret), ()> {
-        let object = self.0.as_object().ok_or(())?;
-        let lease =
-            RawDynamicSecretLease::deserialize(object.get("lease").ok_or(())?).map_err(|_| ())?;
-        let dynamic_secret = RawDynamicSecret::deserialize(object.get("dynamicSecret").ok_or(())?)
-            .map_err(|_| ())?;
-        Ok((lease, dynamic_secret))
-    }
-
-    fn sql_credentials(&self) -> Result<SqlDynamicSecretCredentialsWire, ()> {
-        let object = self
-            .0
-            .get("data")
-            .and_then(serde_json::Value::as_object)
-            .ok_or(())?;
-        if object.len() != 2 {
-            return Err(());
-        }
-        let username = object
-            .get("DB_USERNAME")
-            .and_then(serde_json::Value::as_str)
-            .ok_or(())?;
-        let password = object
-            .get("DB_PASSWORD")
-            .and_then(serde_json::Value::as_str)
-            .ok_or(())?;
-        Ok(SqlDynamicSecretCredentialsWire {
-            username: username.to_owned(),
-            password: SecretValue::new(password.to_owned()),
-        })
-    }
-}
-
-impl Drop for SensitiveJsonValue {
-    fn drop(&mut self) {
-        zeroize_json_value(&mut self.0);
-        #[cfg(test)]
-        SENSITIVE_JSON_DROPS.with(|drops| drops.set(drops.get() + 1));
-    }
-}
-
-struct SqlDynamicSecretCredentialsWire {
-    username: String,
-    password: SecretValue,
 }
 
 struct CreateSqlDynamicSecret;
 impl sealed::Sealed for CreateSqlDynamicSecret {}
 impl MutationOperation for CreateSqlDynamicSecret {
     type Input = CreateSqlDynamicSecretWire;
-    type Output = SqlDynamicSecretResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -584,7 +492,7 @@ struct CreateSqlDynamicSecretLease;
 impl sealed::Sealed for CreateSqlDynamicSecretLease {}
 impl MutationOperation for CreateSqlDynamicSecretLease {
     type Input = CreateSqlDynamicSecretLeaseWire;
-    type Output = serde_json::Value;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -606,15 +514,12 @@ impl InfisicalClient {
         &self,
         scope: &DynamicSecretScope,
         creation: SqlDynamicSecretCreation,
-    ) -> Result<DynamicSecret, ResourceError> {
-        let expected_name = creation.name.as_str().to_owned();
-        let expected_default_ttl = creation.default_ttl.wire();
-        let expected_max_ttl = creation.max_ttl.map(DynamicSecretTtlSeconds::wire);
+    ) -> Result<Value, ResourceError> {
         let input = CreateSqlDynamicSecretWire {
             scope: scope.into(),
             name: creation.name,
-            default_ttl: expected_default_ttl.clone(),
-            max_ttl: expected_max_ttl.clone(),
+            default_ttl: creation.default_ttl.wire(),
+            max_ttl: creation.max_ttl.map(DynamicSecretTtlSeconds::wire),
             provider: SqlDynamicSecretProviderWire {
                 provider_type: "sql-database",
                 inputs: creation.inputs,
@@ -623,15 +528,7 @@ impl InfisicalClient {
         let response = self
             .execute_mutation::<CreateSqlDynamicSecret>(&input)
             .await?;
-        let dynamic_secret = response.dynamic_secret.into_validated()?;
-        if dynamic_secret.name != expected_name
-            || dynamic_secret.provider != DynamicSecretProvider::SqlDatabase
-            || dynamic_secret.default_ttl != expected_default_ttl
-            || dynamic_secret.max_ttl != expected_max_ttl
-        {
-            return Err(ResourceError::InvalidDynamicSecretResponse);
-        }
-        Ok(dynamic_secret)
+        Ok(withhold_credential(response, "/dynamicSecret", "inputs"))
     }
 
     /// Create one SQL lease and return its credentials exactly once.
@@ -647,86 +544,21 @@ impl InfisicalClient {
         scope: &DynamicSecretScope,
         name: &DynamicSecretName,
         ttl: Option<DynamicSecretTtlSeconds>,
-    ) -> Result<CreatedSqlDynamicSecretLease, ResourceError> {
-        let expected_dynamic_secret = self.get_dynamic_secret(scope, name).await?;
-        if expected_dynamic_secret.provider != DynamicSecretProvider::SqlDatabase {
-            return Err(ResourceError::InvalidDynamicSecretResponse);
-        }
-        let expected_dynamic_secret_id = expected_dynamic_secret.id;
-        let response = SensitiveJsonValue(
-            self.execute_mutation::<CreateSqlDynamicSecretLease>(
-                &CreateSqlDynamicSecretLeaseWire {
-                    dynamic_secret_name: name.clone(),
-                    scope: scope.into(),
-                    ttl: ttl.map(DynamicSecretTtlSeconds::wire),
-                },
-            )
-            .await?,
-        );
-        let cleanup_target =
-            response.owned_sql_lease_cleanup_target(&expected_dynamic_secret_id, name.as_str());
-        let Ok((lease, dynamic_secret)) = response.sql_lease_response_parts() else {
-            if let Some(lease_id) = cleanup_target.as_ref() {
-                self.revoke_invalid_sql_lease(scope, lease_id).await?;
-            }
-            return Err(ResourceError::InvalidDynamicSecretLeaseResponse);
-        };
-        let Ok(lease) = lease.into_validated(None) else {
-            if let Some(lease_id) = cleanup_target.as_ref() {
-                self.revoke_invalid_sql_lease(scope, lease_id).await?;
-            }
-            return Err(ResourceError::InvalidDynamicSecretLeaseResponse);
-        };
-        if lease.dynamic_secret_id != expected_dynamic_secret_id {
-            if let Some(lease_id) = cleanup_target.as_ref() {
-                self.revoke_invalid_sql_lease(scope, lease_id).await?;
-            }
-            return Err(ResourceError::InvalidDynamicSecretLeaseResponse);
-        }
-        let cleanup_target =
-            cleanup_target.ok_or(ResourceError::InvalidDynamicSecretLeaseResponse)?;
-        let Ok(dynamic_secret) = dynamic_secret.into_validated() else {
-            self.revoke_invalid_sql_lease(scope, &cleanup_target)
-                .await?;
-            return Err(ResourceError::InvalidDynamicSecretLeaseResponse);
-        };
-        if dynamic_secret.name != name.as_str()
-            || dynamic_secret.provider != DynamicSecretProvider::SqlDatabase
-            || dynamic_secret.id != expected_dynamic_secret_id
-        {
-            self.revoke_invalid_sql_lease(scope, &cleanup_target)
-                .await?;
-            return Err(ResourceError::InvalidDynamicSecretLeaseResponse);
-        }
-        let Ok(credentials) = response.sql_credentials() else {
-            self.revoke_invalid_sql_lease(scope, &cleanup_target)
-                .await?;
-            return Err(ResourceError::InvalidDynamicSecretLeaseResponse);
-        };
-        if credentials.username != lease.external_entity_id
-            || !is_text(&credentials.username)
-            || !is_text(credentials.password.expose_secret())
-        {
-            self.revoke_invalid_sql_lease(scope, &cleanup_target)
-                .await?;
-            return Err(ResourceError::InvalidDynamicSecretLeaseResponse);
-        }
-        Ok(CreatedSqlDynamicSecretLease {
-            lease,
-            dynamic_secret,
-            username: credentials.username,
-            password: credentials.password,
-        })
-    }
-
-    async fn revoke_invalid_sql_lease(
-        &self,
-        scope: &DynamicSecretScope,
-        lease_id: &DynamicSecretLeaseId,
-    ) -> Result<(), ResourceError> {
-        self.revoke_dynamic_secret_lease(scope, lease_id, false)
-            .await?;
-        Ok(())
+    ) -> Result<Value, ResourceError> {
+        let dynamic_secret = self.get_dynamic_secret(scope, name).await?;
+        require(
+            "dynamicSecretLeases.create",
+            &dynamic_secret,
+            "/dynamicSecret/type",
+            "sql-database",
+        )?;
+        Ok(self
+            .execute_mutation::<CreateSqlDynamicSecretLease>(&CreateSqlDynamicSecretLeaseWire {
+                dynamic_secret_name: name.clone(),
+                scope: scope.into(),
+                ttl: ttl.map(DynamicSecretTtlSeconds::wire),
+            })
+            .await?)
     }
 }
 
@@ -754,21 +586,6 @@ fn sql_ca_raw_text_is_valid(value: &str) -> bool {
         && !value
             .chars()
             .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t'))
-}
-
-fn zeroize_json_value(value: &mut serde_json::Value) {
-    match value {
-        serde_json::Value::String(value) => value.zeroize(),
-        serde_json::Value::Array(values) => values.iter_mut().for_each(zeroize_json_value),
-        serde_json::Value::Object(values) => {
-            let values = std::mem::take(values);
-            for (mut key, mut value) in values {
-                key.zeroize();
-                zeroize_json_value(&mut value);
-            }
-        }
-        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {}
-    }
 }
 
 fn validate_sql_ca_bundle(mut value: String) -> Result<String, SqlDynamicSecretInputError> {
@@ -840,15 +657,14 @@ mod tests {
     };
 
     use super::{
-        SENSITIVE_JSON_DROPS, SensitiveJsonValue, SqlDynamicSecretClient,
-        SqlDynamicSecretConnection, SqlDynamicSecretCreation, SqlDynamicSecretInputError,
-        SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
-        SqlDynamicSecretStatements, SqlDynamicSecretTls, sql_ca_raw_text_is_valid,
-        zeroize_json_value,
+        SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
+        SqlDynamicSecretInputError, SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements,
+        SqlDynamicSecretRoute, SqlDynamicSecretStatements, SqlDynamicSecretTls,
+        sql_ca_raw_text_is_valid,
     };
     use crate::{
         DynamicSecretInputError, DynamicSecretName, DynamicSecretScope, DynamicSecretTtlSeconds,
-        EnvironmentSlug, InfisicalClient, ProjectSlug, ResourceError, SecretPath, SecretValue,
+        EnvironmentSlug, InfisicalClient, ProjectSlug, SecretPath, SecretValue,
         test_support::{CA_CERT, mount_login, settings},
     };
 
@@ -897,7 +713,7 @@ mod tests {
             "maxTTL": "86400s",
             "folderId": FOLDER_ID,
             "status": null,
-            "statusDetails": "must-not-escape",
+            "statusDetails": null,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
             "projectGatewayId": null,
@@ -905,8 +721,8 @@ mod tests {
             "gatewayV2Id": null,
             "gatewayPoolId": null,
             "usernameTemplate": null,
-            "metadata": { "secretValue": "must-not-escape" },
-            "inputs": { "password": "must-not-escape" }
+            "metadata": [],
+            "inputs": { "password": "create-root-canary" }
         })
     }
 
@@ -917,11 +733,11 @@ mod tests {
             "externalEntityId": "svc-lease-user",
             "expireAt": "2026-07-20T14:00:00.000Z",
             "status": null,
-            "statusDetails": "must-not-escape",
+            "statusDetails": null,
             "dynamicSecretId": CONFIG_ID,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
-            "config": { "secretValue": "must-not-escape" }
+            "config": null
         })
     }
 
@@ -996,99 +812,6 @@ mod tests {
             .expect(expected_calls)
             .mount(server)
             .await;
-    }
-
-    async fn assert_sql_creation_response_rejected(dynamic_secret: Value) {
-        let server = MockServer::start().await;
-        mount_login(&server, "sql-token").await;
-        Mock::given(method("POST"))
-            .and(path("/api/v1/dynamic-secrets"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "dynamicSecret": dynamic_secret
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let result = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .create_sql_dynamic_secret(
-                &scope(),
-                SqlDynamicSecretCreation::new(
-                    DynamicSecretName::new("database-user").unwrap(),
-                    DynamicSecretTtlSeconds::new(3_600).unwrap(),
-                    Some(DynamicSecretTtlSeconds::new(86_400).unwrap()),
-                    inputs("root-canary", SqlDynamicSecretRoute::Direct),
-                )
-                .unwrap(),
-            )
-            .await;
-        assert_eq!(
-            result.unwrap_err(),
-            ResourceError::InvalidDynamicSecretResponse
-        );
-    }
-
-    async fn assert_sql_lease_response_rejected(
-        lease: Value,
-        dynamic_secret: Value,
-        username: String,
-        password: String,
-        cleanup_expected: bool,
-    ) {
-        let server = MockServer::start().await;
-        mount_login(&server, "sql-token").await;
-        mount_sql_lease_preflight(&server, dynamic_secret_fixture("database-user"), 1).await;
-        Mock::given(method("DELETE"))
-            .and(path(format!("/api/v1/dynamic-secrets/leases/{LEASE_ID}")))
-            .and(header("authorization", "Bearer sql-token"))
-            .and(body_json(json!({
-                "projectSlug": "platform",
-                "environmentSlug": "prod",
-                "path": "/database",
-                "isForced": false
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "lease": lease_fixture()
-            })))
-            .expect(u64::from(cleanup_expected))
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path("/api/v1/dynamic-secrets/leases"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "lease": lease,
-                "dynamicSecret": dynamic_secret,
-                "data": { "DB_USERNAME": username, "DB_PASSWORD": password }
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let result = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .create_sql_dynamic_secret_lease(
-                &scope(),
-                &DynamicSecretName::new("database-user").unwrap(),
-                None,
-            )
-            .await;
-        assert_eq!(
-            result.unwrap_err(),
-            ResourceError::InvalidDynamicSecretLeaseResponse
-        );
-    }
-
-    fn lease_rejection_case(
-        lease: Value,
-        dynamic_secret: Value,
-        cleanup_expected: bool,
-    ) -> (Value, Value, String, String, bool) {
-        (
-            lease,
-            dynamic_secret,
-            "svc-lease-user".to_owned(),
-            "lease-password-canary".to_owned(),
-            cleanup_expected,
-        )
     }
 
     #[test]
@@ -1305,56 +1028,6 @@ mod tests {
     }
 
     #[test]
-    fn sql_credential_json_requires_exact_string_fields_and_zeroizes_raw_values() {
-        let drops_before = SENSITIVE_JSON_DROPS.with(std::cell::Cell::get);
-        drop(SensitiveJsonValue(json!({
-            "DB_PASSWORD": "drop-path-canary"
-        })));
-        let drops_after = SENSITIVE_JSON_DROPS.with(std::cell::Cell::get);
-        assert_eq!(drops_after, drops_before + 1);
-
-        let response = SensitiveJsonValue(json!({
-            "data": {
-                "DB_USERNAME": "svc-lease-user",
-                "DB_PASSWORD": "lease-password-canary"
-            }
-        }));
-        let credentials = response.sql_credentials().unwrap();
-        assert_eq!(credentials.username, "svc-lease-user");
-        assert_eq!(
-            credentials.password.expose_secret(),
-            "lease-password-canary"
-        );
-
-        for invalid_data in [
-            json!({ "DB_USERNAME": "svc-lease-user" }),
-            json!({ "DB_PASSWORD": "lease-password-canary" }),
-            json!({
-                "DB_USERNAME": "svc-lease-user",
-                "DB_PASSWORD": "lease-password-canary",
-                "extra": "must-not-survive"
-            }),
-            json!({ "DB_USERNAME": 7, "DB_PASSWORD": "lease-password-canary" }),
-            json!({ "DB_USERNAME": "svc-lease-user", "DB_PASSWORD": 7 }),
-            json!(["lease-password-canary"]),
-        ] {
-            assert!(
-                SensitiveJsonValue(json!({ "data": invalid_data }))
-                    .sql_credentials()
-                    .is_err()
-            );
-        }
-
-        let mut raw = json!([
-            "top-level-canary",
-            { "secret-key-canary": "nested-canary" },
-            ["array-canary"]
-        ]);
-        zeroize_json_value(&mut raw);
-        assert_eq!(raw, json!(["", {}, [""]]));
-    }
-
-    #[test]
     fn sql_credentials_routing_and_lifetime_enforce_each_independent_boundary() {
         assert_eq!(
             SqlDynamicSecretPasswordRequirements::new(
@@ -1500,28 +1173,10 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(created.name, "database-user");
-        assert_eq!(lease.username, "svc-lease-user");
-        assert_eq!(lease.password.expose_secret(), "lease-password-canary");
-    }
-
-    #[tokio::test]
-    async fn sql_configuration_responses_must_match_each_requested_invariant() {
-        let mut wrong_name = dynamic_secret_fixture("different-name");
-        let mut wrong_provider = dynamic_secret_fixture("database-user");
-        wrong_provider["type"] = json!("clickhouse");
-        let mut wrong_default_ttl = dynamic_secret_fixture("database-user");
-        wrong_default_ttl["defaultTTL"] = json!("7200s");
-        let mut wrong_max_ttl = dynamic_secret_fixture("database-user");
-        wrong_max_ttl["maxTTL"] = json!("172800s");
-        for response in [
-            wrong_name.take(),
-            wrong_provider,
-            wrong_default_ttl,
-            wrong_max_ttl,
-        ] {
-            assert_sql_creation_response_rejected(response).await;
-        }
+        assert_eq!(created["dynamicSecret"]["name"], "database-user");
+        assert!(!created.to_string().contains("create-root-canary"));
+        assert_eq!(lease["lease"], lease_fixture());
+        assert_eq!(lease["data"]["DB_PASSWORD"], "lease-password-canary");
     }
 
     #[tokio::test]
@@ -1547,102 +1202,8 @@ mod tests {
             )
             .await;
         assert_eq!(
-            result.unwrap_err(),
-            ResourceError::InvalidDynamicSecretResponse
+            result.unwrap_err().to_string(),
+            "dynamicSecretLeases.create needs sql-database in `/dynamicSecret/type`, got \"clickhouse\""
         );
-    }
-
-    #[tokio::test]
-    async fn sql_lease_compensation_failure_is_returned_loudly() {
-        let server = MockServer::start().await;
-        mount_login(&server, "sql-token").await;
-        mount_sql_lease_preflight(&server, dynamic_secret_fixture("database-user"), 1).await;
-        let mut wrong_provider = dynamic_secret_fixture("database-user");
-        wrong_provider["type"] = json!("clickhouse");
-        Mock::given(method("POST"))
-            .and(path("/api/v1/dynamic-secrets/leases"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "lease": lease_fixture(),
-                "dynamicSecret": wrong_provider,
-                "data": { "providerSpecific": "must-not-escape" }
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("DELETE"))
-            .and(path(format!("/api/v1/dynamic-secrets/leases/{LEASE_ID}")))
-            .respond_with(ResponseTemplate::new(503))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let result = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .create_sql_dynamic_secret_lease(
-                &scope(),
-                &DynamicSecretName::new("database-user").unwrap(),
-                None,
-            )
-            .await;
-        assert!(matches!(result, Err(ResourceError::Client(_))));
-    }
-
-    #[tokio::test]
-    async fn sql_lease_response_must_match_each_owner_and_credential_invariant() {
-        let mut wrong_name = dynamic_secret_fixture("different-name");
-        let mut wrong_provider = dynamic_secret_fixture("database-user");
-        wrong_provider["type"] = json!("clickhouse");
-        let mut malformed_owner = dynamic_secret_fixture("database-user");
-        malformed_owner["id"] = json!("not-a-uuid");
-        let structurally_malformed_owner = json!({ "id": CONFIG_ID });
-        let mut wrong_owner = lease_fixture();
-        wrong_owner["dynamicSecretId"] = json!("d71de724-704b-4f06-b15d-6a2f86ea478a");
-        let mut malformed_owned_lease = lease_fixture();
-        malformed_owned_lease["createdAt"] = json!("not-a-timestamp");
-        let replacement_id = "d71de724-704b-4f06-b15d-6a2f86ea478a";
-        let mut replaced_secret = dynamic_secret_fixture("database-user");
-        replaced_secret["id"] = json!(replacement_id);
-        let mut replaced_non_sql_secret = replaced_secret.clone();
-        replaced_non_sql_secret["type"] = json!("clickhouse");
-        let mut replaced_lease = lease_fixture();
-        replaced_lease["dynamicSecretId"] = json!(replacement_id);
-        let cases = [
-            lease_rejection_case(lease_fixture(), wrong_name.take(), true),
-            lease_rejection_case(lease_fixture(), wrong_provider, true),
-            lease_rejection_case(lease_fixture(), malformed_owner, true),
-            lease_rejection_case(lease_fixture(), structurally_malformed_owner, true),
-            lease_rejection_case(wrong_owner, dynamic_secret_fixture("database-user"), false),
-            lease_rejection_case(
-                malformed_owned_lease,
-                dynamic_secret_fixture("database-user"),
-                true,
-            ),
-            lease_rejection_case(replaced_lease.clone(), replaced_non_sql_secret, false),
-            lease_rejection_case(replaced_lease, replaced_secret, true),
-            (
-                lease_fixture(),
-                dynamic_secret_fixture("database-user"),
-                "different-user".to_owned(),
-                "lease-password-canary".to_owned(),
-                true,
-            ),
-            (
-                lease_fixture(),
-                dynamic_secret_fixture("database-user"),
-                "svc-lease-user".to_owned(),
-                String::new(),
-                true,
-            ),
-        ];
-        for (lease, dynamic_secret, username, password, cleanup_expected) in cases {
-            assert_sql_lease_response_rejected(
-                lease,
-                dynamic_secret,
-                username,
-                password,
-                cleanup_expected,
-            )
-            .await;
-        }
     }
 }

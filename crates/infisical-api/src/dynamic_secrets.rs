@@ -1,21 +1,20 @@
 use reqwest::Method;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde::Serialize;
+use serde_json::Value;
 use thiserror::Error;
 
 use crate::{
     EnvironmentSlug, InfisicalClient, MutationOperation, ObservableReadOperation, Page,
     PageRequest, ProjectSlug, ResourceError, SecretPath, SensitiveObject,
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_bounded_text, is_text, is_uuid, paginate, utc_timestamp_millis},
+    reply::{local_page, withhold_credential},
+    resources::is_uuid,
 };
 
 // Infisical's own limits (`dynamic-secret-router.ts`).
 const MAX_DYNAMIC_SECRET_NAME_BYTES: usize = 64;
 const MAX_DYNAMIC_TTL_SECONDS: u32 = 315_576_000;
-const MIN_DYNAMIC_TTL_MILLIS: f64 = 60_000.0;
-const MAX_DYNAMIC_TTL_MILLIS: f64 = 315_576_000_000.0;
-const MAX_USERNAME_TEMPLATE_BYTES: usize = 255;
 
 /// Validation failures for dynamic-secret coordinates and lease lifetimes.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -224,149 +223,6 @@ impl DynamicSecretScope {
     }
 }
 
-/// Provider families defined by Infisical v0.160.12.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub enum DynamicSecretProvider {
-    #[serde(rename = "sql-database")]
-    SqlDatabase,
-    #[serde(rename = "clickhouse")]
-    Clickhouse,
-    #[serde(rename = "cassandra")]
-    Cassandra,
-    #[serde(rename = "aws-iam")]
-    AwsIam,
-    #[serde(rename = "redis")]
-    Redis,
-    #[serde(rename = "aws-elasticache")]
-    AwsElastiCache,
-    #[serde(rename = "aws-memorydb")]
-    AwsMemoryDb,
-    #[serde(rename = "mongo-db-atlas")]
-    MongoDbAtlas,
-    #[serde(rename = "elastic-search")]
-    ElasticSearch,
-    #[serde(rename = "mongo-db")]
-    MongoDb,
-    #[serde(rename = "rabbit-mq")]
-    RabbitMq,
-    #[serde(rename = "azure-entra-id")]
-    AzureEntraId,
-    #[serde(rename = "azure-sql-database")]
-    AzureSqlDatabase,
-    #[serde(rename = "ldap")]
-    Ldap,
-    #[serde(rename = "sap-hana")]
-    SapHana,
-    #[serde(rename = "snowflake")]
-    Snowflake,
-    #[serde(rename = "totp")]
-    Totp,
-    #[serde(rename = "sap-ase")]
-    SapAse,
-    #[serde(rename = "kubernetes")]
-    Kubernetes,
-    #[serde(rename = "vertica")]
-    Vertica,
-    #[serde(rename = "gcp-iam")]
-    GcpIam,
-    #[serde(rename = "github")]
-    Github,
-    #[serde(rename = "couchbase")]
-    Couchbase,
-    #[serde(rename = "milvus")]
-    Milvus,
-    #[serde(rename = "ssh")]
-    Ssh,
-    #[serde(rename = "ibm-api-connect")]
-    IbmApiConnect,
-}
-
-/// Background state reported for a dynamic-secret configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub enum DynamicSecretStatus {
-    #[serde(rename = "Revocation in process")]
-    RevocationInProcess,
-    #[serde(rename = "Failed to delete")]
-    FailedToDelete,
-}
-
-/// Failure state reported for a dynamic-secret lease.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub enum DynamicSecretLeaseStatus {
-    #[serde(rename = "Failed to delete")]
-    FailedToDelete,
-}
-
-/// Value-free metadata for one configured dynamic secret.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct DynamicSecret {
-    /// Opaque dynamic-secret UUID.
-    pub id: String,
-    /// Stable name under the exact scope.
-    pub name: String,
-    /// Pinned provider family.
-    pub provider: DynamicSecretProvider,
-    /// Upstream record version.
-    pub version: u64,
-    /// Upstream default TTL expression.
-    #[serde(rename = "defaultTTL")]
-    pub default_ttl: String,
-    /// Optional upstream maximum TTL expression.
-    #[serde(rename = "maxTTL")]
-    pub max_ttl: Option<String>,
-    /// Opaque owning-folder UUID.
-    pub folder_id: String,
-    /// Optional background operation status.
-    pub status: Option<DynamicSecretStatus>,
-    /// Infisical creation timestamp.
-    pub created_at: String,
-    /// Infisical update timestamp.
-    pub updated_at: String,
-    /// Legacy project-gateway UUID, when configured.
-    pub project_gateway_id: Option<String>,
-    /// Legacy gateway UUID, when configured.
-    pub gateway_id: Option<String>,
-    /// Current gateway UUID, when configured.
-    pub gateway_v2_id: Option<String>,
-    /// Gateway-pool UUID, when configured.
-    pub gateway_pool_id: Option<String>,
-    /// Bounded username template, when configured.
-    pub username_template: Option<String>,
-}
-
-/// Value-free metadata for one issued dynamic-secret lease.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct DynamicSecretLease {
-    /// Opaque lease UUID.
-    pub id: String,
-    /// Upstream record version.
-    pub version: u64,
-    /// Provider-side principal or resource identifier.
-    pub external_entity_id: String,
-    /// Canonical lease expiration timestamp.
-    pub expires_at: String,
-    /// Optional failed-revocation state.
-    pub status: Option<DynamicSecretLeaseStatus>,
-    /// Owning dynamic-secret UUID.
-    pub dynamic_secret_id: String,
-    /// Infisical creation timestamp.
-    pub created_at: String,
-    /// Infisical update timestamp.
-    pub updated_at: String,
-}
-
-/// Exact lease details with its value-free dynamic-secret owner.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct DynamicSecretLeaseDetails {
-    /// Lease metadata.
-    pub lease: DynamicSecretLease,
-    /// Owning dynamic-secret configuration metadata.
-    pub dynamic_secret: DynamicSecret,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DynamicSecretScopeWire {
@@ -484,24 +340,6 @@ impl DynamicSecretChangeWire {
             DynamicSecretChangeKind::ProviderInputs(inputs) => Ok(Self::ProviderInputs { inputs }),
         }
     }
-
-    fn expected_name<'a>(&'a self, current_name: &'a DynamicSecretName) -> &'a str {
-        match self {
-            Self::Rename { new_name } => new_name,
-            Self::Lifetime { .. } | Self::ProviderInputs { .. } => current_name.as_str(),
-        }
-    }
-
-    fn response_matches(&self, resource: &DynamicSecret) -> bool {
-        match self {
-            Self::Rename { new_name } => resource.name == *new_name,
-            Self::Lifetime {
-                default_ttl,
-                max_ttl,
-            } => resource.default_ttl == *default_ttl && resource.max_ttl == *max_ttl,
-            Self::ProviderInputs { .. } => true,
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -514,224 +352,11 @@ struct DeleteDynamicSecretWire {
     is_forced: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RawDynamicSecret {
-    id: String,
-    name: String,
-    version: u64,
-    #[serde(rename = "type")]
-    provider: DynamicSecretProvider,
-    #[serde(rename = "defaultTTL")]
-    default_ttl: String,
-    #[serde(rename = "maxTTL")]
-    max_ttl: Option<String>,
-    folder_id: String,
-    status: Option<DynamicSecretStatus>,
-    #[serde(default)]
-    _status_details: Option<IgnoredAny>,
-    created_at: String,
-    updated_at: String,
-    project_gateway_id: Option<String>,
-    gateway_id: Option<String>,
-    gateway_v2_id: Option<String>,
-    gateway_pool_id: Option<String>,
-    username_template: Option<String>,
-    #[serde(default)]
-    _metadata: Option<IgnoredAny>,
-    #[serde(default)]
-    _inputs: Option<IgnoredAny>,
-}
-
-impl RawDynamicSecret {
-    pub(crate) fn into_validated(self) -> Result<DynamicSecret, ResourceError> {
-        let created = utc_timestamp_millis(&self.created_at)
-            .ok_or(ResourceError::InvalidDynamicSecretResponse)?;
-        let updated = utc_timestamp_millis(&self.updated_at)
-            .ok_or(ResourceError::InvalidDynamicSecretResponse)?;
-        if self.version == 0
-            || !is_uuid(&self.id)
-            || !is_uuid(&self.folder_id)
-            || DynamicSecretName::new(&self.name).is_err()
-            || !dynamic_secret_ttls_are_valid(&self.default_ttl, self.max_ttl.as_deref())
-            || updated < created
-            || optional_uuid_is_invalid(self.project_gateway_id.as_deref())
-            || optional_uuid_is_invalid(self.gateway_id.as_deref())
-            || optional_uuid_is_invalid(self.gateway_v2_id.as_deref())
-            || optional_uuid_is_invalid(self.gateway_pool_id.as_deref())
-            || self
-                .username_template
-                .as_deref()
-                .is_some_and(|value| !is_bounded_text(value, MAX_USERNAME_TEMPLATE_BYTES))
-        {
-            return Err(ResourceError::InvalidDynamicSecretResponse);
-        }
-        Ok(DynamicSecret {
-            id: self.id,
-            name: self.name,
-            provider: self.provider,
-            version: self.version,
-            default_ttl: self.default_ttl,
-            max_ttl: self.max_ttl,
-            folder_id: self.folder_id,
-            status: self.status,
-            created_at: self.created_at,
-            updated_at: self.updated_at,
-            project_gateway_id: self.project_gateway_id,
-            gateway_id: self.gateway_id,
-            gateway_v2_id: self.gateway_v2_id,
-            gateway_pool_id: self.gateway_pool_id,
-            username_template: self.username_template,
-        })
-    }
-}
-
-fn dynamic_secret_ttls_are_valid(default_ttl: &str, max_ttl: Option<&str>) -> bool {
-    let Some(default_millis) = parse_dynamic_ttl_millis(default_ttl) else {
-        return false;
-    };
-    if !(MIN_DYNAMIC_TTL_MILLIS..=MAX_DYNAMIC_TTL_MILLIS).contains(&default_millis) {
-        return false;
-    }
-    max_ttl.is_none_or(|value| {
-        parse_dynamic_ttl_millis(value).is_some_and(|max_millis| {
-            (MIN_DYNAMIC_TTL_MILLIS..=MAX_DYNAMIC_TTL_MILLIS).contains(&max_millis)
-                && max_millis >= default_millis
-        })
-    })
-}
-
-fn parse_dynamic_ttl_millis(value: &str) -> Option<f64> {
-    let number_end = value
-        .find(|character: char| !character.is_ascii_digit() && character != '.')
-        .unwrap_or(value.len());
-    let number_text = &value[..number_end];
-    let number_shape_is_valid = match number_text.split_once('.') {
-        None => !number_text.is_empty(),
-        Some((_, fraction)) => !fraction.is_empty() && !fraction.contains('.'),
-    };
-    if !number_shape_is_valid {
-        return None;
-    }
-    let unit_text = &value[number_end..];
-    if !unit_text
-        .bytes()
-        .all(|byte| byte == b' ' || byte.is_ascii_alphabetic())
-    {
-        return None;
-    }
-    let factor = match unit_text.trim_matches(' ').to_ascii_lowercase().as_str() {
-        "" | "ms" | "msec" | "msecs" | "millisecond" | "milliseconds" => 1.0,
-        "s" | "sec" | "secs" | "second" | "seconds" => 1_000.0,
-        "m" | "min" | "mins" | "minute" | "minutes" => 60_000.0,
-        "h" | "hr" | "hrs" | "hour" | "hours" => 3_600_000.0,
-        "d" | "day" | "days" => 86_400_000.0,
-        "w" | "week" | "weeks" => 604_800_000.0,
-        "y" | "yr" | "yrs" | "year" | "years" => 31_557_600_000.0,
-        _ => return None,
-    };
-    let millis = number_text.parse::<f64>().ok()? * factor;
-    Some(millis)
-}
-
-fn optional_uuid_is_invalid(value: Option<&str>) -> bool {
-    value.is_some_and(|value| !is_uuid(value))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RawDynamicSecretLease {
-    id: String,
-    version: u64,
-    external_entity_id: String,
-    expire_at: String,
-    status: Option<DynamicSecretLeaseStatus>,
-    #[serde(default)]
-    _status_details: Option<IgnoredAny>,
-    dynamic_secret_id: String,
-    created_at: String,
-    updated_at: String,
-    #[serde(default)]
-    _config: Option<IgnoredAny>,
-}
-
-impl RawDynamicSecretLease {
-    pub(crate) fn into_validated(
-        self,
-        expected_id: Option<&DynamicSecretLeaseId>,
-    ) -> Result<DynamicSecretLease, ResourceError> {
-        let created = utc_timestamp_millis(&self.created_at)
-            .ok_or(ResourceError::InvalidDynamicSecretLeaseResponse)?;
-        let updated = utc_timestamp_millis(&self.updated_at)
-            .ok_or(ResourceError::InvalidDynamicSecretLeaseResponse)?;
-        let expires = utc_timestamp_millis(&self.expire_at)
-            .ok_or(ResourceError::InvalidDynamicSecretLeaseResponse)?;
-        if self.version == 0
-            || !is_uuid(&self.id)
-            || expected_id.is_some_and(|expected| self.id != expected.as_str())
-            || !is_uuid(&self.dynamic_secret_id)
-            || !is_text(&self.external_entity_id)
-            || updated < created
-            || expires < created
-        {
-            return Err(ResourceError::InvalidDynamicSecretLeaseResponse);
-        }
-        Ok(DynamicSecretLease {
-            id: self.id,
-            version: self.version,
-            external_entity_id: self.external_entity_id,
-            expires_at: self.expire_at,
-            status: self.status,
-            dynamic_secret_id: self.dynamic_secret_id,
-            created_at: self.created_at,
-            updated_at: self.updated_at,
-        })
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ListDynamicSecretsResponse {
-    dynamic_secrets: Vec<RawDynamicSecret>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DynamicSecretResponse {
-    dynamic_secret: RawDynamicSecret,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ListDynamicSecretLeasesResponse {
-    leases: Vec<RawDynamicSecretLease>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DynamicSecretLeaseResponse {
-    lease: RawDynamicSecretLease,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawDynamicSecretLeaseDetails {
-    #[serde(flatten)]
-    lease: RawDynamicSecretLease,
-    dynamic_secret: RawDynamicSecret,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DynamicSecretLeaseDetailsResponse {
-    lease: RawDynamicSecretLeaseDetails,
-}
-
 struct ListDynamicSecrets;
 impl sealed::Sealed for ListDynamicSecrets {}
 impl ObservableReadOperation for ListDynamicSecrets {
     type Query = DynamicSecretScopeWire;
-    type Output = ListDynamicSecretsResponse;
+    type Output = Value;
 
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V1, "dynamic-secrets")
@@ -742,7 +367,7 @@ struct GetDynamicSecret;
 impl sealed::Sealed for GetDynamicSecret {}
 impl ObservableReadOperation for GetDynamicSecret {
     type Query = DynamicSecretTargetWire;
-    type Output = DynamicSecretResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(ApiVersion::V1, ["dynamic-secrets", query.name.as_str()])
@@ -753,7 +378,7 @@ struct ListDynamicSecretLeases;
 impl sealed::Sealed for ListDynamicSecretLeases {}
 impl ObservableReadOperation for ListDynamicSecretLeases {
     type Query = DynamicSecretLeaseListWire;
-    type Output = ListDynamicSecretLeasesResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -767,7 +392,7 @@ struct GetDynamicSecretLease;
 impl sealed::Sealed for GetDynamicSecretLease {}
 impl ObservableReadOperation for GetDynamicSecretLease {
     type Query = DynamicSecretLeaseTargetWire;
-    type Output = DynamicSecretLeaseDetailsResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -781,7 +406,7 @@ struct RenewDynamicSecretLease;
 impl sealed::Sealed for RenewDynamicSecretLease {}
 impl MutationOperation for RenewDynamicSecretLease {
     type Input = RenewDynamicSecretLeaseWire;
-    type Output = DynamicSecretLeaseResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -804,7 +429,7 @@ struct RevokeDynamicSecretLease;
 impl sealed::Sealed for RevokeDynamicSecretLease {}
 impl MutationOperation for RevokeDynamicSecretLease {
     type Input = RevokeDynamicSecretLeaseWire;
-    type Output = DynamicSecretLeaseResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -822,7 +447,7 @@ struct UpdateDynamicSecret;
 impl sealed::Sealed for UpdateDynamicSecret {}
 impl MutationOperation for UpdateDynamicSecret {
     type Input = UpdateDynamicSecretWire;
-    type Output = DynamicSecretResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -837,7 +462,7 @@ struct DeleteDynamicSecret;
 impl sealed::Sealed for DeleteDynamicSecret {}
 impl MutationOperation for DeleteDynamicSecret {
     type Input = DeleteDynamicSecretWire;
-    type Output = DynamicSecretResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -861,16 +486,11 @@ impl InfisicalClient {
         &self,
         scope: &DynamicSecretScope,
         page: PageRequest,
-    ) -> Result<Page<DynamicSecret>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let response = self
             .execute_observable_read::<ListDynamicSecrets>(&scope.into())
             .await?;
-        let records = response
-            .dynamic_secrets
-            .into_iter()
-            .map(RawDynamicSecret::into_validated)
-            .collect::<Result<Vec<_>, _>>()?;
-        paginate(page, records)
+        local_page("dynamicSecrets.list", response, "dynamicSecrets", page)
     }
 
     /// Get one value-free dynamic-secret configuration by exact scoped name.
@@ -882,18 +502,14 @@ impl InfisicalClient {
         &self,
         scope: &DynamicSecretScope,
         name: &DynamicSecretName,
-    ) -> Result<DynamicSecret, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_observable_read::<GetDynamicSecret>(&DynamicSecretTargetWire {
                 name: name.clone(),
                 scope: scope.into(),
             })
             .await?;
-        let resource = response.dynamic_secret.into_validated()?;
-        if resource.name != name.as_str() {
-            return Err(ResourceError::InvalidDynamicSecretResponse);
-        }
-        Ok(resource)
+        Ok(withhold_credential(response, "/dynamicSecret", "inputs"))
     }
 
     /// Apply one provider-neutral configuration change by exact scoped name.
@@ -911,20 +527,15 @@ impl InfisicalClient {
         scope: &DynamicSecretScope,
         name: &DynamicSecretName,
         change: DynamicSecretChange,
-    ) -> Result<DynamicSecret, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let data = DynamicSecretChangeWire::from_change(name, change)?;
-        let expected_name = data.expected_name(name).to_owned();
         let input = UpdateDynamicSecretWire {
             name: name.clone(),
             scope: scope.into(),
             data,
         };
         let response = self.execute_mutation::<UpdateDynamicSecret>(&input).await?;
-        let resource = response.dynamic_secret.into_validated()?;
-        if resource.name != expected_name || !input.data.response_matches(&resource) {
-            return Err(ResourceError::InvalidDynamicSecretResponse);
-        }
-        Ok(resource)
+        Ok(withhold_credential(response, "/dynamicSecret", "inputs"))
     }
 
     /// Delete one scoped dynamic-secret configuration.
@@ -941,7 +552,7 @@ impl InfisicalClient {
         scope: &DynamicSecretScope,
         name: &DynamicSecretName,
         force: bool,
-    ) -> Result<DynamicSecret, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<DeleteDynamicSecret>(&DeleteDynamicSecretWire {
                 name: name.clone(),
@@ -949,11 +560,7 @@ impl InfisicalClient {
                 is_forced: force,
             })
             .await?;
-        let resource = response.dynamic_secret.into_validated()?;
-        if resource.name != name.as_str() {
-            return Err(ResourceError::InvalidDynamicSecretResponse);
-        }
-        Ok(resource)
+        Ok(withhold_credential(response, "/dynamicSecret", "inputs"))
     }
 
     /// List one locally bounded page of value-free leases for a scoped configuration.
@@ -966,19 +573,14 @@ impl InfisicalClient {
         scope: &DynamicSecretScope,
         name: &DynamicSecretName,
         page: PageRequest,
-    ) -> Result<Page<DynamicSecretLease>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let response = self
             .execute_observable_read::<ListDynamicSecretLeases>(&DynamicSecretLeaseListWire {
                 name: name.clone(),
                 scope: scope.into(),
             })
             .await?;
-        let records = response
-            .leases
-            .into_iter()
-            .map(|lease| lease.into_validated(None))
-            .collect::<Result<Vec<_>, _>>()?;
-        paginate(page, records)
+        local_page("dynamicSecretLeases.list", response, "leases", page)
     }
 
     /// Get one value-free lease and its owning configuration metadata.
@@ -990,22 +592,14 @@ impl InfisicalClient {
         &self,
         scope: &DynamicSecretScope,
         lease_id: &DynamicSecretLeaseId,
-    ) -> Result<DynamicSecretLeaseDetails, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_observable_read::<GetDynamicSecretLease>(&DynamicSecretLeaseTargetWire {
                 lease_id: lease_id.clone(),
                 scope: scope.into(),
             })
             .await?;
-        let lease = response.lease.lease.into_validated(Some(lease_id))?;
-        let dynamic_secret = response.lease.dynamic_secret.into_validated()?;
-        if lease.dynamic_secret_id != dynamic_secret.id {
-            return Err(ResourceError::InvalidDynamicSecretLeaseResponse);
-        }
-        Ok(DynamicSecretLeaseDetails {
-            lease,
-            dynamic_secret,
-        })
+        Ok(response)
     }
 
     /// Renew one exact lease for an explicit whole-second lifetime.
@@ -1018,7 +612,7 @@ impl InfisicalClient {
         scope: &DynamicSecretScope,
         lease_id: &DynamicSecretLeaseId,
         ttl: DynamicSecretTtlSeconds,
-    ) -> Result<DynamicSecretLease, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<RenewDynamicSecretLease>(&RenewDynamicSecretLeaseWire {
                 lease_id: lease_id.clone(),
@@ -1026,7 +620,7 @@ impl InfisicalClient {
                 ttl: ttl.wire(),
             })
             .await?;
-        response.lease.into_validated(Some(lease_id))
+        Ok(response)
     }
 
     /// Revoke one exact lease.
@@ -1040,7 +634,7 @@ impl InfisicalClient {
         scope: &DynamicSecretScope,
         lease_id: &DynamicSecretLeaseId,
         force: bool,
-    ) -> Result<DynamicSecretLease, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<RevokeDynamicSecretLease>(&RevokeDynamicSecretLeaseWire {
                 lease_id: lease_id.clone(),
@@ -1048,7 +642,7 @@ impl InfisicalClient {
                 is_forced: force,
             })
             .await?;
-        response.lease.into_validated(Some(lease_id))
+        Ok(response)
     }
 }
 
@@ -1089,7 +683,7 @@ mod tests {
             "maxTTL": "86400s",
             "folderId": FOLDER_ID,
             "status": null,
-            "statusDetails": "must-not-escape",
+            "statusDetails": "connection refused",
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
             "projectGatewayId": null,
@@ -1097,9 +691,16 @@ mod tests {
             "gatewayV2Id": null,
             "gatewayPoolId": null,
             "usernameTemplate": "svc-{{randomUsername}}",
-            "metadata": { "secretValue": "must-not-escape" },
-            "inputs": { "password": "must-not-escape" }
+            "metadata": [{ "key": "team", "value": "storage" }],
+            "inputs": { "password": "stored-password-canary" }
         })
+    }
+
+    /// A list entry, which Infisical sends without the provider inputs.
+    fn listed_fixture(name: &str) -> Value {
+        let mut secret = dynamic_secret_fixture(name);
+        secret.as_object_mut().unwrap().remove("inputs");
+        secret
     }
 
     fn lease_fixture(id: &str) -> Value {
@@ -1109,11 +710,11 @@ mod tests {
             "externalEntityId": "svc-lease-user",
             "expireAt": "2026-07-20T14:00:00.000Z",
             "status": null,
-            "statusDetails": "must-not-escape",
+            "statusDetails": "connection refused",
             "dynamicSecretId": CONFIG_ID,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
-            "config": { "secretValue": "must-not-escape" }
+            "config": { "namespace": "storage" }
         })
     }
 
@@ -1161,7 +762,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn configuration_reads_use_exact_observable_routes_and_drop_sensitive_maps() {
+    async fn configuration_reads_use_exact_observable_routes_and_keep_the_provider_password_out() {
         let server = MockServer::start().await;
         mount_login(&server, "dynamic-token").await;
         for (route, body) in [
@@ -1169,8 +770,8 @@ mod tests {
                 "/api/v1/dynamic-secrets",
                 json!({
                     "dynamicSecrets": [
-                        dynamic_secret_fixture("database-user"),
-                        dynamic_secret_fixture("database-reader")
+                        listed_fixture("database-user"),
+                        listed_fixture("database-reader")
                     ]
                 }),
             ),
@@ -1201,13 +802,12 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(page.items, vec![exact.clone()]);
+        assert_eq!(page.items, [listed_fixture("database-user")]);
         assert!(page.next.is_some());
-        let serialized = serde_json::to_string(&exact).unwrap();
-        assert!(!serialized.contains("statusDetails"));
-        assert!(!serialized.contains("metadata"));
-        assert!(!serialized.contains("inputs"));
-        assert!(!serialized.contains("must-not-escape"));
+        let mut expected = dynamic_secret_fixture("database-user");
+        expected.as_object_mut().unwrap().remove("inputs");
+        expected["inputsConfigured"] = json!(true);
+        assert_eq!(exact, json!({ "dynamicSecret": expected }));
     }
 
     #[tokio::test]
@@ -1279,7 +879,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let renamed_name = DynamicSecretName::new(renamed.name.clone()).unwrap();
+        let renamed_name = DynamicSecretName::new("database-writer").unwrap();
         let lifetime = client
             .update_dynamic_secret(
                 &scope(),
@@ -1297,10 +897,10 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(renamed.name, "database-writer");
-        assert_eq!(lifetime.default_ttl, "7200s");
-        assert_eq!(lifetime.max_ttl.as_deref(), Some("86400s"));
-        assert_eq!(deleted.name, "database-writer");
+        assert_eq!(renamed["dynamicSecret"]["name"], "database-writer");
+        assert_eq!(lifetime["dynamicSecret"]["defaultTTL"], "7200s");
+        assert_eq!(lifetime["dynamicSecret"]["maxTTL"], "86400s");
+        assert_eq!(deleted["dynamicSecret"]["name"], "database-writer");
     }
 
     #[tokio::test]
@@ -1320,38 +920,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lifetime_update_rejects_a_response_that_does_not_match_the_request() {
-        let server = MockServer::start().await;
-        mount_login(&server, "dynamic-token").await;
-        Mock::given(method("PATCH"))
-            .and(path("/api/v1/dynamic-secrets/database-user"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "dynamicSecret": dynamic_secret_fixture("database-user")
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
-            client
-                .update_dynamic_secret(
-                    &scope(),
-                    &DynamicSecretName::new("database-user").unwrap(),
-                    DynamicSecretChange::lifetime(
-                        DynamicSecretTtlSeconds::new(7_200).unwrap(),
-                        Some(DynamicSecretTtlSeconds::new(86_400).unwrap()),
-                    )
-                    .unwrap(),
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidDynamicSecretResponse
-        );
-    }
-
-    #[tokio::test]
-    async fn lease_reads_and_mutations_use_exact_routes_and_value_free_outputs() {
+    async fn lease_reads_and_mutations_use_exact_routes_and_return_whole_records() {
         let server = MockServer::start().await;
         mount_login(&server, "dynamic-token").await;
         Mock::given(method("GET"))
@@ -1367,7 +936,8 @@ mod tests {
             .mount(&server)
             .await;
         let mut details = lease_fixture(LEASE_ID);
-        details["dynamicSecret"] = dynamic_secret_fixture("database-user");
+        details["dynamicSecret"] = listed_fixture("database-user");
+        let expected_details = json!({ "lease": details.clone() });
         Mock::given(method("GET"))
             .and(path(format!("/api/v1/dynamic-secrets/leases/{LEASE_ID}")))
             .and(header("authorization", "Bearer dynamic-token"))
@@ -1435,159 +1005,9 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(leases.items[0], details.lease);
-        assert_eq!(renewed.id, LEASE_ID);
-        assert_eq!(revoked.id, LEASE_ID);
-        assert!(
-            !serde_json::to_string(&details)
-                .unwrap()
-                .contains("must-not-escape")
-        );
-    }
-
-    #[test]
-    fn response_validation_rejects_scope_and_lifetime_drift() {
-        let mut wrong_name = dynamic_secret_fixture("other-name");
-        let raw: super::RawDynamicSecret = serde_json::from_value(wrong_name.clone()).unwrap();
-        assert_eq!(raw.into_validated().unwrap().name, "other-name");
-        wrong_name["id"] = json!("not-a-uuid");
-        let raw: super::RawDynamicSecret = serde_json::from_value(wrong_name).unwrap();
-        assert_eq!(
-            raw.into_validated().unwrap_err(),
-            ResourceError::InvalidDynamicSecretResponse
-        );
-
-        let mut expired_before_creation = lease_fixture(LEASE_ID);
-        expired_before_creation["expireAt"] = json!("2026-07-20T11:59:59.000Z");
-        let raw: super::RawDynamicSecretLease =
-            serde_json::from_value(expired_before_creation).unwrap();
-        assert_eq!(
-            raw.into_validated(None).unwrap_err(),
-            ResourceError::InvalidDynamicSecretLeaseResponse
-        );
-    }
-
-    fn assert_configuration_field_rejected(field: &str, value: Value) {
-        let mut fixture = dynamic_secret_fixture("database-user");
-        fixture[field] = value;
-        let raw: super::RawDynamicSecret = serde_json::from_value(fixture).unwrap();
-        assert_eq!(
-            raw.into_validated().unwrap_err(),
-            ResourceError::InvalidDynamicSecretResponse,
-            "{field} must be validated independently"
-        );
-    }
-
-    #[test]
-    fn configuration_response_validates_each_independent_invariant() {
-        for (field, value) in [
-            ("version", json!(0)),
-            ("id", json!("not-a-uuid")),
-            ("folderId", json!("not-a-uuid")),
-            ("name", json!("Not Canonical")),
-            ("defaultTTL", json!("")),
-            ("maxTTL", json!("")),
-            ("maxTTL", json!("59m")),
-            ("updatedAt", json!("2026-07-20T11:59:59.000Z")),
-            ("projectGatewayId", json!("not-a-uuid")),
-            ("gatewayId", json!("not-a-uuid")),
-            ("gatewayV2Id", json!("not-a-uuid")),
-            ("gatewayPoolId", json!("not-a-uuid")),
-            ("usernameTemplate", json!("")),
-        ] {
-            assert_configuration_field_rejected(field, value);
-        }
-
-        let mut equal_timestamps = dynamic_secret_fixture("database-user");
-        equal_timestamps["updatedAt"] = equal_timestamps["createdAt"].clone();
-        let raw: super::RawDynamicSecret = serde_json::from_value(equal_timestamps).unwrap();
-        assert!(raw.into_validated().is_ok());
-    }
-
-    #[test]
-    fn configuration_ttls_match_the_pinned_duration_grammar_and_ordering() {
-        for (value, expected_millis) in [
-            ("60000", 60_000.0),
-            ("60000 ms", 60_000.0),
-            ("60 seconds", 60_000.0),
-            ("1m", 60_000.0),
-            (".5 H", 1_800_000.0),
-            ("1 day", 86_400_000.0),
-            ("1w", 604_800_000.0),
-            ("1y", 31_557_600_000.0),
-        ] {
-            assert_eq!(
-                super::parse_dynamic_ttl_millis(value),
-                Some(expected_millis),
-                "{value} must match Infisical's pinned ms grammar"
-            );
-        }
-        for malformed in [
-            "",
-            " 1h",
-            "1h\n",
-            "1..0h",
-            "1.h",
-            ".h",
-            "1e3s",
-            "-1h",
-            "+1h",
-            "1 lightyear",
-            "1 h h",
-        ] {
-            assert_eq!(
-                super::parse_dynamic_ttl_millis(malformed),
-                None,
-                "{malformed:?} must be rejected"
-            );
-        }
-        assert!(super::dynamic_secret_ttls_are_valid("1h", None));
-        assert!(super::dynamic_secret_ttls_are_valid("1h", Some("1h")));
-        assert!(super::dynamic_secret_ttls_are_valid("1h", Some("2h")));
-        assert!(!super::dynamic_secret_ttls_are_valid("59s", None));
-        assert!(!super::dynamic_secret_ttls_are_valid("11y", None));
-        assert!(!super::dynamic_secret_ttls_are_valid("1h", Some("11y")));
-        assert!(!super::dynamic_secret_ttls_are_valid("2h", Some("1h")));
-        assert!(!super::dynamic_secret_ttls_are_valid("forever", None));
-    }
-
-    fn assert_lease_field_rejected(field: &str, value: Value) {
-        let mut fixture = lease_fixture(LEASE_ID);
-        fixture[field] = value;
-        let raw: super::RawDynamicSecretLease = serde_json::from_value(fixture).unwrap();
-        assert_eq!(
-            raw.into_validated(None).unwrap_err(),
-            ResourceError::InvalidDynamicSecretLeaseResponse,
-            "{field} must be validated independently"
-        );
-    }
-
-    #[test]
-    fn lease_response_validates_each_independent_invariant() {
-        for (field, value) in [
-            ("version", json!(0)),
-            ("id", json!("not-a-uuid")),
-            ("dynamicSecretId", json!("not-a-uuid")),
-            ("externalEntityId", json!("")),
-            ("updatedAt", json!("2026-07-20T11:59:59.000Z")),
-            ("expireAt", json!("2026-07-20T11:59:59.000Z")),
-        ] {
-            assert_lease_field_rejected(field, value);
-        }
-
-        let different_id = "db27f5c0-c104-43eb-9318-3c218ef27933";
-        let raw: super::RawDynamicSecretLease =
-            serde_json::from_value(lease_fixture(different_id)).unwrap();
-        assert_eq!(
-            raw.into_validated(Some(&DynamicSecretLeaseId::new(LEASE_ID).unwrap()))
-                .unwrap_err(),
-            ResourceError::InvalidDynamicSecretLeaseResponse
-        );
-
-        let mut equal_timestamps = lease_fixture(LEASE_ID);
-        equal_timestamps["updatedAt"] = equal_timestamps["createdAt"].clone();
-        equal_timestamps["expireAt"] = equal_timestamps["createdAt"].clone();
-        let raw: super::RawDynamicSecretLease = serde_json::from_value(equal_timestamps).unwrap();
-        assert!(raw.into_validated(None).is_ok());
+        assert_eq!(leases.items, [lease_fixture(LEASE_ID)]);
+        assert_eq!(details, expected_details);
+        assert_eq!(renewed["lease"], lease_fixture(LEASE_ID));
+        assert_eq!(revoked["lease"], lease_fixture(LEASE_ID));
     }
 }

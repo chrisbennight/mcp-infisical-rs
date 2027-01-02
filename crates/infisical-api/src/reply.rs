@@ -34,6 +34,61 @@ pub(crate) fn upstream_page(
     ))
 }
 
+/// Find, before a change, the record of a reply list whose `field` holds `expected`.
+///
+/// The error names the call, the list, the field and the value it needs.
+pub(crate) fn listed<'a>(
+    call: &str,
+    reply: &'a Value,
+    list: &str,
+    field: &str,
+    expected: &str,
+) -> Result<&'a Value, ResourceError> {
+    let records = reply.get(list);
+    let records = records
+        .and_then(Value::as_array)
+        .ok_or_else(|| unexpected(call, list, "a list", records))?;
+    records
+        .iter()
+        .find(|record| record.get(field).and_then(Value::as_str) == Some(expected))
+        .ok_or_else(|| {
+            ResourceError::Precondition(format!(
+                "{call} needs a record with `{field}` {expected} in `{list}`, got {} other records",
+                records.len()
+            ))
+        })
+}
+
+/// Check, before a change, that the field at the JSON pointer `field` holds `expected`.
+pub(crate) fn require(
+    call: &str,
+    reply: &Value,
+    field: &str,
+    expected: &str,
+) -> Result<(), ResourceError> {
+    match reply.pointer(field) {
+        Some(Value::String(got)) if got == expected => Ok(()),
+        got => Err(ResourceError::Precondition(format!(
+            "{call} needs {expected} in `{field}`, got {}",
+            got.map_or_else(|| "nothing".to_owned(), Value::to_string)
+        ))),
+    }
+}
+
+/// Say whether a stored credential is set instead of returning it.
+///
+/// Used for credentials that no operation hands out; every other field is passed on
+/// unchanged. `holder` is the JSON pointer of the object that carries `field`.
+pub(crate) fn withhold_credential(mut reply: Value, holder: &str, field: &str) -> Value {
+    if let Some(Value::Object(fields)) = reply.pointer_mut(holder)
+        && let Some(stored) = fields.remove(field)
+    {
+        let configured = !stored.is_null() && stored != "";
+        fields.insert(format!("{field}Configured"), configured.into());
+    }
+    reply
+}
+
 fn take_records(call: &str, reply: &mut Value, field: &str) -> Result<Vec<Value>, ResourceError> {
     match reply
         .as_object_mut()
@@ -68,7 +123,7 @@ fn unexpected(call: &str, field: &str, expected: &str, got: Option<&Value>) -> R
 mod tests {
     use serde_json::json;
 
-    use super::{local_page, upstream_page};
+    use super::{listed, local_page, require, upstream_page};
     use crate::PageRequest;
 
     #[test]
@@ -95,6 +150,28 @@ mod tests {
         assert!(
             error.contains("things.list needs a list in `things`, got null"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn a_failed_precondition_names_what_was_needed_and_found() {
+        let reply = json!({"things": [{"id": "one"}]});
+        assert_eq!(
+            listed("things.delete", &reply, "things", "id", "one").unwrap(),
+            &json!({"id": "one"})
+        );
+        assert_eq!(
+            listed("things.delete", &reply, "things", "id", "two")
+                .unwrap_err()
+                .to_string(),
+            "things.delete needs a record with `id` two in `things`, got 1 other records"
+        );
+        require("things.delete", &reply, "/things/0/id", "one").unwrap();
+        assert_eq!(
+            require("things.delete", &reply, "/things/0/id", "two")
+                .unwrap_err()
+                .to_string(),
+            "things.delete needs two in `/things/0/id`, got \"one\""
         );
     }
 }

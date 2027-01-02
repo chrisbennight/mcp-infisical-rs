@@ -345,24 +345,20 @@ hashes, client metadata, and upstream error text before serialization.
 Dynamic-secret configuration and lease discovery is a separate observable-read
 boundary. Infisical writes an audit event for each corresponding GET, so these
 operations use the same non-replaying client path as first-page audit-log
-discovery rather than the retryable read path. Typed outputs discard provider
-inputs, arbitrary metadata, lease configuration maps, and status details before
-MCP serialization. Configuration TTL metadata is parsed with the pinned
-duration grammar and must form a bounded, coherent default/maximum pair.
+discovery rather than the retryable read path. Results are Infisical's JSON
+reply unchanged, except that `inputsConfigured` stands for the stored provider
+inputs, which hold the provider's credentials and which no operation returns.
 Renewal accepts only a bounded whole-second lifetime; revocation validates the
 exact scope and lease UUID. SQL-database configuration creation uses an opaque
 typed model; every connection, password-policy, template, TLS, and route field
 is validated before authentication. Statement templates admit only the pinned
 provider's plain placeholders, while the root password is held in the same
-zeroizing secret type used elsewhere. SQL lease creation returns the
-generated username and password through its declared one-time sensitive output
-only. It first performs the audited exact-configuration GET to prove the
-provider and binds the result to that configuration ID. It revokes an invalid
-returned lease only after proving ownership by that configuration or by a
-coherent direct response for the same named SQL replacement configuration.
-Unrelated leases are never touched and cleanup errors fail loudly. Provider
-inputs can be changed as a JSON object that Infisical merges with the stored
-values and validates. Other provider families remain capability-marked
+zeroizing secret type used elsewhere. SQL lease creation returns Infisical's
+reply with the generated username and password in `data`. It first performs
+the audited configuration GET to check that the configuration uses the SQL
+provider. Unrelated leases are never touched and cleanup errors fail loudly.
+Provider inputs can be changed as a JSON object that Infisical merges with the
+stored values and validates. Other provider families remain capability-marked
 unavailable until their tagged contracts can be exposed without a generic JSON
 escape hatch.
 
@@ -417,51 +413,43 @@ membership routes accept identity tokens for reads and require a user JWT for
 writes.
 
 Identity project additional privileges use the pinned v2
-identity-token-compatible router for their complete lifecycle. The public model
-separates locally bounded list summaries from exact resources with normalized
-permission rules. Every public result contains the stated project and identity
-scope. The pinned serializer omits those fields from the upstream wire
-response, so list binds them from its scoped query; exact reads, update, and
-delete first prove the resource ID or slug in that scoped collection; and
-create binds the coordinates sent in its body. Optional upstream scope echoes
-are validated when present. Temporary responses must contain a bounded
-parseable relative duration and UTC timestamps whose end equals start plus
-duration. Create and update responses must also match the requested temporary
-start, duration, and any complete permission set. Create validates all
-coordinates, permission bounds, and the permanent-or-temporary lifetime. Update
-and delete perform a scoped-list preflight before their one mutation so a
-caller cannot use an opaque ID to affect another project or identity. Mutations
-are never replayed after authentication failure. A successful mutation with an
-undecodable response reports an unknown outcome and tells the caller to
-reconcile state before retrying. User-specific additional privileges are
-capability-gated because their pinned route requires a user JWT.
+identity-token-compatible router for their complete lifecycle. Results are
+Infisical's JSON reply unchanged; the pinned serializer leaves the project and
+identity fields out of it. Exact reads, update, and delete first find the
+resource ID or slug in the collection of the stated project and identity.
+Create validates all coordinates, permission bounds, and the
+permanent-or-temporary lifetime. Update and delete perform a scoped-list
+preflight before their one mutation so a caller cannot use an opaque ID to
+affect another project or identity. Mutations are never replayed after
+authentication failure. A successful mutation with an undecodable response
+reports an unknown outcome and tells the caller to reconcile state before
+retrying. User-specific additional privileges are capability-gated because
+their pinned route requires a user JWT.
 
 All three authentication methods accept access token IP ranges. Universal
 Auth also accepts a separate client secret IP list. The client validates the
 addresses and prefix lengths and sends each range as an `ipAddress` object.
 A change to one list leaves other fields untouched.
 
-Universal Auth updates replace token lifetimes, the use limit, lockout settings
-or a trusted IP list in a single request. Client-secret reads expose sanitized
-metadata only. Creation temporarily owns the one-time secret in a zeroizing,
-non-cloneable type and serializes it only in that tool's declared
-sensitive output. Removal, credential revocation, and lockout clearing are each
-attempted once after target validation.
+Universal Auth updates replace token lifetimes, the use limit, lockout
+settings or a trusted IP list in a single request. Results are Infisical's
+JSON reply unchanged; only creation returns the secret. Removal, credential
+revocation, and lockout clearing are each attempted once after target
+validation.
 
 Token Auth administration follows the same typed boundary on its pinned v1
 routes. Attach requires explicit lifetime and use-limit settings. Updates
-replace one lifetime pair, use limit or trusted IP list. Token list and get are
-value-free. Creation temporarily owns the generated bearer in the zeroizing
-secret type and serializes it only through its declared one-time output. Token
-names are bounded non-secret metadata. Authentication method removal and
-exact-token revocation are never replayed.
+replace one lifetime pair, use limit or trusted IP list. Results are
+Infisical's JSON reply unchanged; only creation returns the token.
+Authentication method removal and exact-token revocation are never replayed.
 
 Kubernetes Auth can use a gateway service account for token review or call an
 HTTPS Kubernetes endpoint directly or through a gateway. API review requires
 explicit TLS settings. A route change sends both selectors together, clearing
 the unused gateway or pool. The client omits both selectors for unrelated
-changes. Responses expose only whether a reviewer JWT or CA bundle is
-configured. Removal is attempted once.
+changes. Results are Infisical's JSON reply unchanged, except that
+`tokenReviewerJwtConfigured` stands for the stored reviewer JWT, which no
+operation returns. Removal is attempted once.
 
 All other machine-identity provider and federated authentication families are
 closed at the MCP boundary and capability-marked unavailable: AWS IAM, GCP,

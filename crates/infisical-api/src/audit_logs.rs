@@ -1,14 +1,16 @@
-use std::{collections::HashSet, net::IpAddr};
+use std::collections::HashSet;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use thiserror::Error;
 
 use crate::{
     EnvironmentSlug, InfisicalClient, ObservableReadOperation, Page, PageRequest, ProjectId,
     ResourceError, SecretName, SecretPath,
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_text, is_uuid, utc_timestamp_millis},
+    reply::upstream_page,
+    resources::utc_timestamp_millis,
 };
 
 /// Validation failures for bounded audit-log filters.
@@ -296,34 +298,6 @@ fn is_filterable_secret_event(event_type: &str) -> bool {
     )
 }
 
-/// Value-free audit event metadata returned by the MCP-safe client boundary.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AuditLog {
-    /// Opaque Infisical audit-event identifier.
-    pub id: String,
-    /// Principal family responsible for the event.
-    pub actor_type: AuditLogActorType,
-    /// Stable event type, without arbitrary event metadata.
-    pub event_type: String,
-    /// Source IP address, when recorded.
-    pub ip_address: Option<String>,
-    /// Bounded user-agent string, when recorded.
-    pub user_agent: Option<String>,
-    /// Bounded upstream user-agent classification, when recorded.
-    pub user_agent_type: Option<AuditLogUserAgentType>,
-    /// Owning organization identifier, when recorded.
-    pub organization_id: Option<String>,
-    /// Project identifier, when the event belongs to a project.
-    pub project_id: Option<String>,
-    /// Project display name, when recorded.
-    pub project_name: Option<String>,
-    /// Canonical creation timestamp.
-    pub created_at: String,
-    /// Optional event expiration timestamp.
-    pub expires_at: Option<String>,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ListAuditLogsQuery {
@@ -396,185 +370,16 @@ impl From<&AuditLogListRequest> for ListAuditLogsQuery {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawAuditLog {
-    id: String,
-    ip_address: Option<String>,
-    user_agent: Option<String>,
-    user_agent_type: Option<AuditLogUserAgentType>,
-    expires_at: Option<String>,
-    created_at: String,
-    updated_at: String,
-    org_id: Option<String>,
-    project_id: Option<String>,
-    project_name: Option<String>,
-    event: RawAuditEvent,
-    actor: RawAuditActor,
-}
-
-#[derive(Deserialize)]
-struct RawAuditEvent {
-    #[serde(rename = "type")]
-    event_type: String,
-    #[serde(rename = "metadata")]
-    metadata: RawAuditEventMetadata,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawAuditEventMetadata {
-    Filterable(RawAuditFilterMetadata),
-    Other(IgnoredAny),
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawAuditFilterMetadata {
-    environment: Option<String>,
-    secret_path: Option<String>,
-    secret_key: Option<String>,
-    #[serde(default)]
-    secrets: Vec<RawAuditSecretMetadata>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawAuditSecretMetadata {
-    secret_key: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct RawAuditActor {
-    #[serde(rename = "type")]
-    actor_type: AuditLogActorType,
-    #[serde(rename = "metadata")]
-    _metadata: IgnoredAny,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ListAuditLogsResponse {
-    audit_logs: Vec<RawAuditLog>,
-}
-
 struct ListAuditLogs;
 
 impl sealed::Sealed for ListAuditLogs {}
 
 impl ObservableReadOperation for ListAuditLogs {
     type Query = ListAuditLogsQuery;
-    type Output = ListAuditLogsResponse;
+    type Output = Value;
 
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V1, "organization/audit-logs")
-    }
-}
-
-impl RawAuditLog {
-    fn into_validated(self, request: &AuditLogListRequest) -> Result<AuditLog, ResourceError> {
-        let created_millis =
-            utc_timestamp_millis(&self.created_at).ok_or(ResourceError::InvalidAuditLogResponse)?;
-        if self.updated_at != self.created_at
-            || utc_timestamp_millis(&self.updated_at) != Some(created_millis)
-            || self
-                .expires_at
-                .as_deref()
-                .is_some_and(|value| utc_timestamp_millis(value).is_none())
-            || !is_event_type(&self.event.event_type)
-            || !is_uuid(&self.id)
-            || self
-                .ip_address
-                .as_deref()
-                .is_some_and(|value| value.parse::<IpAddr>().is_err())
-            || self
-                .user_agent
-                .as_deref()
-                .is_some_and(|value| !is_text(value))
-            || self.org_id.as_deref().is_some_and(|value| !is_uuid(value))
-            || self
-                .project_id
-                .as_deref()
-                .is_some_and(|value| ProjectId::new(value).is_err())
-            || self
-                .project_name
-                .as_deref()
-                .is_some_and(|value| !is_text(value))
-        {
-            return Err(ResourceError::InvalidAuditLogResponse);
-        }
-        if request
-            .project_id
-            .as_ref()
-            .is_some_and(|expected| self.project_id.as_deref() != Some(expected.as_str()))
-            || request
-                .actor_type
-                .is_some_and(|expected| self.actor.actor_type != expected)
-            || request
-                .user_agent_type
-                .is_some_and(|expected| self.user_agent_type != Some(expected))
-            || (!request.event_types.is_empty()
-                && !request
-                    .event_types
-                    .iter()
-                    .any(|event_type| event_type.as_str() == self.event.event_type))
-            || !self.event.metadata.matches_filters(request)
-        {
-            return Err(ResourceError::InvalidAuditLogResponse);
-        }
-        if let Some((start, end)) = &request.time_range {
-            let (Some(start), Some(end)) = (
-                utc_timestamp_millis(start.as_str()),
-                utc_timestamp_millis(end.as_str()),
-            ) else {
-                return Err(ResourceError::InvalidAuditLogResponse);
-            };
-            if !(start..=end).contains(&created_millis) {
-                return Err(ResourceError::InvalidAuditLogResponse);
-            }
-        }
-        Ok(AuditLog {
-            id: self.id,
-            actor_type: self.actor.actor_type,
-            event_type: self.event.event_type,
-            ip_address: self.ip_address,
-            user_agent: self.user_agent,
-            user_agent_type: self.user_agent_type,
-            organization_id: self.org_id,
-            project_id: self.project_id,
-            project_name: self.project_name,
-            created_at: self.created_at,
-            expires_at: self.expires_at,
-        })
-    }
-}
-
-impl RawAuditEventMetadata {
-    fn matches_filters(&self, request: &AuditLogListRequest) -> bool {
-        if !request.has_metadata_filters() {
-            return true;
-        }
-        let Self::Filterable(metadata) = self else {
-            return false;
-        };
-        if request
-            .environment
-            .as_ref()
-            .is_some_and(|expected| metadata.environment.as_deref() != Some(expected.as_str()))
-            || request
-                .secret_path
-                .as_ref()
-                .is_some_and(|expected| metadata.secret_path.as_deref() != Some(expected.as_str()))
-        {
-            return false;
-        }
-        request.secret_key.as_ref().is_none_or(|expected| {
-            metadata.secret_key.as_deref() == Some(expected.as_str())
-                || metadata
-                    .secrets
-                    .iter()
-                    .any(|secret| secret.secret_key.as_deref() == Some(expected.as_str()))
-        })
     }
 }
 
@@ -590,7 +395,7 @@ impl InfisicalClient {
     pub async fn list_audit_logs(
         &self,
         request: &AuditLogListRequest,
-    ) -> Result<Page<AuditLog>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let mut request = request.clone();
         request.page = request.page.clamped_to(1000);
         let request = &request;
@@ -598,12 +403,7 @@ impl InfisicalClient {
         let response = self
             .execute_observable_read::<ListAuditLogs>(&ListAuditLogsQuery::from(request))
             .await?;
-        let audit_logs = response
-            .audit_logs
-            .into_iter()
-            .map(|audit_log| audit_log.into_validated(request))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Page::new(request.page, audit_logs, None)?)
+        upstream_page("auditLogs.list", response, "auditLogs", request.page)
     }
 }
 
@@ -617,7 +417,7 @@ mod tests {
 
     use super::{
         AuditLogActorType, AuditLogEventType, AuditLogInputError, AuditLogListRequest,
-        AuditLogTimestamp, AuditLogUserAgentType, RawAuditLog,
+        AuditLogTimestamp, AuditLogUserAgentType,
     };
     use crate::{
         EnvironmentSlug, InfisicalClient, PageRequest, ProjectId, ResourceError, SecretName,
@@ -720,7 +520,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn audit_log_listing_uses_the_pinned_wire_contract_and_omits_arbitrary_metadata() {
+    async fn audit_log_listing_uses_the_pinned_wire_contract_and_returns_whole_records() {
         let server = MockServer::start().await;
         mount_login(&server, "audit-token").await;
         Mock::given(method("GET"))
@@ -767,171 +567,16 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(page.items.len(), 1);
-        assert_eq!(page.items[0].event_type, "create-secret");
-        assert_eq!(page.items[0].actor_type, AuditLogActorType::Identity);
+        assert_eq!(
+            page.items,
+            [audit_fixture(
+                "project-1",
+                "create-secret",
+                "identity",
+                "cli"
+            )]
+        );
         assert!(page.next.is_some());
-        let serialized = serde_json::to_value(&page.items[0]).unwrap();
-        assert!(serialized.get("eventMetadata").is_none());
-        assert!(serialized.get("actorMetadata").is_none());
-    }
-
-    #[tokio::test]
-    async fn audit_log_listing_rejects_scope_drift_and_malformed_records() {
-        for fixture in [
-            audit_fixture("project-other", "create-secret", "identity", "cli"),
-            audit_fixture("project-1", "CREATE SECRET", "identity", "cli"),
-        ] {
-            let server = MockServer::start().await;
-            mount_login(&server, "audit-token").await;
-            Mock::given(method("GET"))
-                .and(path("/api/v1/organization/audit-logs"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "auditLogs": [fixture]
-                })))
-                .mount(&server)
-                .await;
-            let request = AuditLogListRequest::new(PageRequest::new(0, 20).unwrap())
-                .with_project(ProjectId::new("project-1").unwrap());
-            assert_eq!(
-                InfisicalClient::new(settings(&server))
-                    .unwrap()
-                    .list_audit_logs(&request)
-                    .await
-                    .unwrap_err(),
-                ResourceError::InvalidAuditLogResponse
-            );
-        }
-    }
-
-    #[test]
-    fn audit_log_response_validation_checks_each_bounded_field_and_event_filter() {
-        let mut invalid_records = Vec::new();
-
-        let mut invalid_expiry = audit_fixture("project-1", "create-secret", "identity", "cli");
-        invalid_expiry["expiresAt"] = json!("not-a-timestamp");
-        invalid_records.push(invalid_expiry);
-
-        let mut mismatched_update = audit_fixture("project-1", "create-secret", "identity", "cli");
-        mismatched_update["updatedAt"] = json!("2026-07-10T12:30:00Z");
-        invalid_records.push(mismatched_update);
-
-        let mut invalid_ip = audit_fixture("project-1", "create-secret", "identity", "cli");
-        invalid_ip["ipAddress"] = json!("not-an-ip-address");
-        invalid_records.push(invalid_ip);
-
-        let mut invalid_user_agent = audit_fixture("project-1", "create-secret", "identity", "cli");
-        invalid_user_agent["userAgent"] = json!("bad\nagent");
-        invalid_records.push(invalid_user_agent);
-
-        let mut invalid_organization =
-            audit_fixture("project-1", "create-secret", "identity", "cli");
-        invalid_organization["orgId"] = json!("not-a-uuid");
-        invalid_records.push(invalid_organization);
-
-        let mut invalid_project = audit_fixture("project-1", "create-secret", "identity", "cli");
-        invalid_project["projectId"] = json!("project/escape");
-        invalid_records.push(invalid_project);
-
-        let mut invalid_project_name =
-            audit_fixture("project-1", "create-secret", "identity", "cli");
-        invalid_project_name["projectName"] = json!("bad\nname");
-        invalid_records.push(invalid_project_name);
-
-        let request = AuditLogListRequest::new(PageRequest::new(0, 20).unwrap());
-        for fixture in invalid_records {
-            let raw: RawAuditLog = serde_json::from_value(fixture).unwrap();
-            assert_eq!(
-                raw.into_validated(&request).unwrap_err(),
-                ResourceError::InvalidAuditLogResponse
-            );
-        }
-
-        let filtered_request = AuditLogListRequest::new(PageRequest::new(0, 20).unwrap())
-            .with_event_types(vec![AuditLogEventType::new("update-secret").unwrap()])
-            .unwrap();
-        let raw: RawAuditLog = serde_json::from_value(audit_fixture(
-            "project-1",
-            "create-secret",
-            "identity",
-            "cli",
-        ))
-        .unwrap();
-        assert_eq!(
-            raw.into_validated(&filtered_request).unwrap_err(),
-            ResourceError::InvalidAuditLogResponse
-        );
-
-        let client_filtered_request = AuditLogListRequest::new(PageRequest::new(0, 20).unwrap())
-            .with_actor_type(AuditLogActorType::Identity)
-            .with_user_agent_type(AuditLogUserAgentType::Web);
-        let raw: RawAuditLog = serde_json::from_value(audit_fixture(
-            "project-1",
-            "create-secret",
-            "identity",
-            "cli",
-        ))
-        .unwrap();
-        assert_eq!(
-            raw.into_validated(&client_filtered_request).unwrap_err(),
-            ResourceError::InvalidAuditLogResponse
-        );
-    }
-
-    #[test]
-    fn audit_log_response_proves_each_metadata_backed_filter() {
-        let request = AuditLogListRequest::new(PageRequest::new(0, 20).unwrap())
-            .with_project(ProjectId::new("project-1").unwrap())
-            .with_environment(EnvironmentSlug::new("prod").unwrap())
-            .with_secret_path(SecretPath::new("/apps").unwrap())
-            .with_secret_key(SecretName::new("DATABASE_URL").unwrap());
-
-        for (field, mismatched) in [
-            ("environment", json!("staging")),
-            ("secretPath", json!("/other")),
-            ("secretKey", json!("OTHER_KEY")),
-        ] {
-            let mut fixture = audit_fixture("project-1", "create-secret", "identity", "cli");
-            fixture["event"]["metadata"][field] = mismatched;
-            let raw: RawAuditLog = serde_json::from_value(fixture).unwrap();
-            assert_eq!(
-                raw.into_validated(&request).unwrap_err(),
-                ResourceError::InvalidAuditLogResponse
-            );
-        }
-
-        let mut nested_match = audit_fixture("project-1", "create-secret", "identity", "cli");
-        nested_match["event"]["metadata"]["secretKey"] = serde_json::Value::Null;
-        nested_match["event"]["metadata"]["secrets"] =
-            json!([{ "secretKey": "DATABASE_URL", "secretValue": "must-not-escape" }]);
-        let raw: RawAuditLog = serde_json::from_value(nested_match).unwrap();
-        assert!(raw.into_validated(&request).is_ok());
-
-        let mut nested_mismatch = audit_fixture("project-1", "create-secret", "identity", "cli");
-        nested_mismatch["event"]["metadata"]["secretKey"] = serde_json::Value::Null;
-        nested_mismatch["event"]["metadata"]["secrets"] =
-            json!([{ "secretKey": "OTHER_KEY", "secretValue": "must-not-escape" }]);
-        let raw: RawAuditLog = serde_json::from_value(nested_mismatch).unwrap();
-        assert_eq!(
-            raw.into_validated(&request).unwrap_err(),
-            ResourceError::InvalidAuditLogResponse
-        );
-
-        let mut missing = audit_fixture("project-1", "create-secret", "identity", "cli");
-        missing["event"]["metadata"] = serde_json::Value::Null;
-        let raw: RawAuditLog = serde_json::from_value(missing).unwrap();
-        assert_eq!(
-            raw.into_validated(&request).unwrap_err(),
-            ResourceError::InvalidAuditLogResponse
-        );
-    }
-
-    #[test]
-    fn audit_log_text_and_uuid_helpers_enforce_every_boundary() {
-        let valid = "e94e92dc-494f-4c06-bbd3-bf75c5011d62";
-        assert!(super::is_uuid(valid));
-        assert!(!super::is_uuid(&valid[..35]));
-        assert!(!super::is_uuid("e94e92dc_494f-4c06-bbd3-bf75c5011d62"));
     }
 
     fn audit_fixture(
@@ -948,8 +593,7 @@ mod tests {
                 "metadata": {
                     "environment": "prod",
                     "secretPath": "/apps",
-                    "secretKey": "DATABASE_URL",
-                    "secretValue": "must-not-escape"
+                    "secretKey": "DATABASE_URL"
                 }
             },
             "ipAddress": "192.0.2.10",

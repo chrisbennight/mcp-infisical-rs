@@ -945,14 +945,8 @@ secret-key filters require an exact project and either no event filter or at
 least one of the pinned secret-event types for which Infisical applies those
 metadata filters.
 
-Results include the event and actor types, project coordinates, source IP,
-bounded user agent and classification, and timestamps. Arbitrary actor and
-event metadata are consumed without entering the typed output, preventing
-secret-adjacent event payloads and unconstrained actor records from crossing
-the MCP boundary. The environment, secret path, and top-level or batch secret
-key are retained only long enough to validate the requested filters. Returned
-records are rejected if any project, metadata, actor, client, event, or time
-coordinate contradicts the request.
+Each item is Infisical's audit record unchanged, including the actor and event
+metadata.
 
 Infisical creates a `view-audit-logs` event whenever offset zero is requested.
 The tool therefore advertises `readOnlyHint: false`, `idempotentHint: false`,
@@ -974,15 +968,11 @@ audit event. All four discovery tools therefore advertise `readOnlyHint:
 false`, `idempotentHint: false`, and `destructiveHint: false`, send the upstream
 GET once, and never replay it after authentication rejection.
 
-Configuration outputs retain typed provider family, TTL expressions, gateway
-coordinates, status, and timestamps. TTL expressions must match Infisical's
-pinned duration grammar, remain between one minute and ten years, and keep an
-optional maximum greater than or equal to the default. Lease outputs retain identity,
-expiration, owner, status, and timestamps. Provider input objects, arbitrary
-metadata, lease configuration maps, and free-form status details are consumed
-without crossing the MCP boundary. The two unpaginated upstream collection
-routes return validated local pages honoring positive requested counts, within
-the upstream response byte bound.
+Results are Infisical's JSON reply unchanged, with one exception: Infisical
+sends the stored provider inputs, including the provider password, with a
+single configuration. No operation returns them; `inputsConfigured` stands in
+their place. The two unpaginated upstream collection routes return local pages
+honoring positive requested counts, within the upstream response byte bound.
 These operations are reached through executors the manifest classifies high
 risk; lease external-entity identifiers are PII-bearing.
 
@@ -1022,19 +1012,12 @@ Infisical addresses a configuration by name only. If someone deletes and
 recreates it during a `providerInputs` change, the change applies to the new
 one.
 
-`dynamicSecretLeases.create` optionally accepts a bounded
-TTL and returns exactly one generated database username and password; the
-password exists only in this declared sensitive output and is not retained or
-logged by the server. Before the irreversible lease POST, the server performs
-the pinned observable configuration GET and proves that the exact target is a
-SQL configuration. It also binds the response to that configuration ID. If the
-target is replaced between those calls or the returned credential contract is
-invalid, a returned lease is revoked only when it belongs to the preflighted
-configuration or the direct response coherently identifies the same named SQL
-replacement configuration as its owner. An unrelated returned lease is never
-touched; owned-resource cleanup failure is returned rather than hidden. Because
-lease creation executes the configured privileged SQL, it advertises
-`destructiveHint: true`.
+`dynamicSecretLeases.create` optionally accepts a bounded TTL and returns
+Infisical's reply: the lease, its configuration, and the generated credential
+in `data` (`DB_USERNAME` and `DB_PASSWORD`). Before the irreversible lease
+POST, the server performs the pinned observable configuration GET and checks
+that the target is a SQL configuration. Because lease creation executes the
+configured privileged SQL, it advertises `destructiveHint: true`.
 
 `server_capabilities` reports configuration/lease reads, provider-neutral
 settings updates, SQL-database creation, configuration deletion, SQL lease
@@ -1247,24 +1230,18 @@ writes to this membership resource.
 ## Identity project additional privileges
 
 The six `identityProjectAdditionalPrivileges` tools use the pinned v2 route
-family, which accepts Universal Auth identity tokens for list, get by ID, get by
-slug, create, update, and delete. Each call states the owning project and target
-machine identity. The pinned response serializer omits project and identity
-fields even though the route handler attaches them. List results therefore bind
-those coordinates from the scoped query. Exact-ID and slug reads first prove the
-resource in that collection, then require the exact response to preserve its ID
-or slug. Slug reads also require the stable project slug used by the upstream
-route. Optional scope fields are validated if a future response includes them.
+family, which accepts Universal Auth identity tokens for list, get by ID, get
+by slug, create, update, and delete. Each call states the owning project and
+target machine identity. Results are Infisical's JSON reply unchanged; the
+pinned response serializer leaves the project and identity fields out of it.
+Exact-ID and slug reads first find the resource in the collection of the
+stated project and identity. Slug reads also require the stable project slug
+used by the upstream route.
 
 Permission inputs require a subject and at least one action. Infisical v2
 remains authoritative for the subject-specific action and condition union, so
 new pinned permission subjects remain representable without an arbitrary HTTP
-or request-body escape hatch. Outputs expose normalized permission rules and
-scheduling metadata but no credential or secret values. Temporary responses
-require a bounded duration and parseable UTC start/end timestamps with an exact
-start-plus-duration relationship. Create and update additionally reject a
-response whose start, duration, or supplied complete permission set differs
-from the request.
+or request-body escape hatch.
 
 Creation supports permanent grants and temporary relative grants with a
 positive duration and a validated UTC activation timestamp in
@@ -1283,10 +1260,10 @@ the absent tools can be reached through another surface.
 ## Universal Auth administration
 
 The Universal Auth family uses the pinned v1 routes under
-`/api/v1/auth/universal-auth/identities/{identityId}`. Get returns non-secret
-configuration, including the public client ID and current trusted-IP metadata.
-Attach sends token and lockout settings. Update changes lifetimes, the
-use limit, lockout policy or one list of trusted IP addresses at a time.
+`/api/v1/auth/universal-auth/identities/{identityId}`. Results are Infisical's
+JSON reply unchanged. Attach sends token and lockout settings. Update changes
+lifetimes, the use limit, lockout policy or one list of trusted IP addresses
+at a time.
 
 Universal Auth, Token Auth and Kubernetes Auth accept `accessTokenTrustedIps`
 on attachment. Universal Auth also accepts `clientSecretTrustedIps`. Each field
@@ -1305,15 +1282,11 @@ Removing Universal Auth is destructive because it revokes the method's
 credentials and derived tokens. Clearing lockouts changes an authentication
 security control.
 
-Client-secret list and get are locally bounded and return metadata only: ID,
-safe prefix, description, lifetime, usage counts, revocation state, and
-timestamps. Create is the sole credential-bearing operation in this family and
-returns the generated client secret exactly once in an explicitly sensitive
-field. The value is held in the same zeroizing type as other secrets
-until that narrow serialization boundary. Creation requires the caller to state
-both TTL and use-limit settings explicitly, including when intentionally
-selecting zero for no limit. Revoke requires exact identity and credential IDs;
-it never returns the secret value.
+Client-secret lists are locally paged. Create is the only operation in this
+family that returns the generated client secret, in `clientSecret`. Creation
+requires the caller to state both TTL and use-limit settings explicitly,
+including when intentionally selecting zero for no limit. Revoke requires
+exact identity and credential IDs.
 
 ## Token Auth administration
 
@@ -1324,23 +1297,19 @@ TTL, and use-limit settings explicitly, including intentional zero values.
 Update changes the two lifetime fields together, the use limit or the
 access token trusted IP list. A zero maximum TTL means unlimited.
 
-Token list and get expose only non-secret identifiers, labels, usage and
-lifetime counters, revocation state, scope, and timestamps. The pinned list
-route accepts offsets only through 100, so its schema narrows that bound and
-rejects a full terminal page rather than emitting an unusable continuation.
-Create is the sole credential-bearing Token Auth operation and returns the
-generated bearer exactly once from the same zeroizing secret type.
-Later reads never return it. Update replaces one bounded non-secret token name.
-Token revocation and authentication-method removal are sent exactly once.
+Results are Infisical's JSON reply unchanged. The pinned list route accepts
+offsets only through 100, so a longer token list cannot be read past that
+offset. Create is the only Token Auth operation that returns the generated
+bearer, in `accessToken`. Update replaces one token name. Token revocation and
+authentication-method removal are sent exactly once.
 
 ## Kubernetes Auth administration
 
 The Kubernetes Auth family uses the pinned v1 routes under
-`/api/v1/auth/kubernetes-auth/identities/{identityId}`. Get consumes the
-upstream response into a value-free model: it returns workload policy, token
-settings, TLS and credential-presence booleans, and current gateway/trusted-IP
-metadata, but never the stored token-reviewer JWT or CA bundle. The reviewer
-JWT is held in the zeroizing secret type until it is discarded.
+`/api/v1/auth/kubernetes-auth/identities/{identityId}`. Results are
+Infisical's JSON reply unchanged, with one exception: Infisical also sends the
+stored token-reviewer JWT. No operation returns it;
+`tokenReviewerJwtConfigured` stands in its place.
 
 Attach requires namespace and service-account names or patterns, an exact
 token audience, and explicit token lifetimes and use limit. Supply `*` only
