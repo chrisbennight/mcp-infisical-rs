@@ -1,6 +1,6 @@
 use std::{
     sync::Arc,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -29,14 +29,12 @@ pub(crate) const IDENTITY_HEADER: &str = "x-mcp-identity";
 /// The one caller name for every request that sends only the shared key.
 const SHARED_KEY_CALLER: &str = "shared-key";
 const MINIMUM_BEARER_BYTES: usize = 32;
-const MAXIMUM_JWKS_BYTES: usize = 64 * 1024;
-const CLOCK_SKEW_SECONDS: i64 = 30;
-const MAXIMUM_IDENTITY_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-const MAXIMUM_JWKS_CACHE_TTL: Duration = Duration::from_hours(1);
+const CLOCK_SKEW_SECONDS: u64 = 30;
 const UNKNOWN_KEY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
 const FAILED_KEY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
 
 /// Current and optional previous HTTP connection credentials.
+#[derive(Debug)]
 pub struct GatewayBearers {
     current: SecretValue,
     previous: Option<SecretValue>,
@@ -48,15 +46,11 @@ impl GatewayBearers {
     ///
     /// # Errors
     ///
-    /// Returns an error when either value is too short or the rotation values
-    /// are identical.
+    /// Returns an error when either value is too short or contains whitespace.
     pub fn new(current: String, previous: Option<String>) -> Result<Self, BearerConfigError> {
         validate_bearer("INFISICAL_MCP_BEARER_CURRENT", &current)?;
         if let Some(previous) = previous.as_deref() {
             validate_bearer("INFISICAL_MCP_BEARER_PREVIOUS", previous)?;
-            if constant_time_equal(current.as_bytes(), previous.as_bytes()).into() {
-                return Err(BearerConfigError::DuplicateRotationValues);
-            }
         }
 
         Ok(Self {
@@ -74,22 +68,10 @@ impl GatewayBearers {
     }
 }
 
-impl std::fmt::Debug for GatewayBearers {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("GatewayBearers")
-            .field("current", &"[REDACTED]")
-            .field("previous", &self.previous.as_ref().map(|_| "[REDACTED]"))
-            .finish()
-    }
-}
-
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum BearerConfigError {
     #[error("{variable} must contain at least 32 bytes")]
     TooShort { variable: &'static str },
-    #[error("current and previous MCP bearer values must differ")]
-    DuplicateRotationValues,
     #[error("{variable} must not contain whitespace")]
     ContainsWhitespace { variable: &'static str },
 }
@@ -132,7 +114,7 @@ pub struct IdentityVerifier {
     settings: Arc<IdentityVerifierSettings>,
     client: reqwest::Client,
     cache: Arc<RwLock<KeyCache>>,
-    refresh: Arc<Mutex<Option<Instant>>>,
+    refresh: Arc<Mutex<Option<(Instant, String)>>>,
 }
 
 #[derive(Debug, Default)]
@@ -183,8 +165,6 @@ struct ActClaim {
 #[derive(Debug, Clone, Deserialize)]
 struct IdentityClaims {
     sub: String,
-    iat: i64,
-    exp: i64,
     #[serde(default)]
     groups: Vec<String>,
     act: ActClaim,
@@ -210,35 +190,36 @@ pub enum IdentityVerifierError {
     EmptyIssuer,
     #[error("identity verifier audience must be non-empty")]
     EmptyAudience,
-    #[error("identity verifier timeouts must be non-zero and within supported bounds")]
-    InvalidBounds,
-    #[error("failed to construct bounded identity HTTP client")]
-    Client,
-    #[error("identity token is not a valid JWT signed with the expected algorithm")]
-    InvalidHeader,
-    #[error("identity JWT has no key identifier")]
+    #[error("failed to construct identity HTTP client: {0}")]
+    Client(reqwest::Error),
+    #[error("identity token header is invalid: {0}")]
+    InvalidHeader(String),
+    #[error("identity token names no signing key")]
     MissingKeyId,
-    #[error("identity key is unavailable")]
-    KeyUnavailable,
-    #[error("identity key refresh is cooling down; retry after {retry_after_seconds} seconds")]
-    KeyRefreshCooldown { retry_after_seconds: u64 },
-    #[error("identity JWKS response is invalid")]
-    InvalidJwks,
-    #[error("identity JWKS response exceeds the configured bound")]
-    JwksTooLarge,
-    #[error("identity JWT validation failed")]
-    InvalidToken,
-    #[error("identity JWT claims are inconsistent")]
-    InvalidClaims,
+    #[error("identity signing key is unavailable: {0}")]
+    KeyUnavailable(String),
+    #[error(
+        "identity key refresh is cooling down; retry after {retry_after_seconds} seconds: {cause}"
+    )]
+    KeyRefreshCooldown {
+        retry_after_seconds: u64,
+        cause: String,
+    },
+    #[error("identity signing key is unusable: {0}")]
+    InvalidJwks(String),
+    #[error("identity token is invalid: {0}")]
+    InvalidToken(jsonwebtoken::errors::Error),
+    #[error("identity token claims are invalid: {0}")]
+    InvalidClaims(String),
 }
 
 impl IdentityVerifier {
-    /// Construct a verifier with a bounded, redirect-free JWKS client.
+    /// Construct a verifier with a redirect-free JWKS client.
     ///
     /// # Errors
     ///
-    /// Returns an error for an unsafe JWKS URL, empty validation constraints,
-    /// unbounded timing settings, or an HTTP client construction failure.
+    /// Returns an error for an unsafe JWKS URL, empty validation constraints, or
+    /// an HTTP client construction failure.
     pub fn new(settings: IdentityVerifierSettings) -> Result<Self, IdentityVerifierError> {
         Self::new_with_system_resolver(settings, SystemResolver)
     }
@@ -257,13 +238,6 @@ impl IdentityVerifier {
         if settings.audience.is_empty() {
             return Err(IdentityVerifierError::EmptyAudience);
         }
-        if settings.request_timeout.is_zero()
-            || settings.request_timeout > MAXIMUM_IDENTITY_REQUEST_TIMEOUT
-            || settings.cache_ttl.is_zero()
-            || settings.cache_ttl > MAXIMUM_JWKS_CACHE_TTL
-        {
-            return Err(IdentityVerifierError::InvalidBounds);
-        }
         let mut client_builder = reqwest::Client::builder()
             .timeout(settings.request_timeout)
             .redirect(reqwest::redirect::Policy::none())
@@ -275,7 +249,7 @@ impl IdentityVerifier {
         }
         let client = client_builder
             .build()
-            .map_err(|_| IdentityVerifierError::Client)?;
+            .map_err(IdentityVerifierError::Client)?;
 
         Ok(Self {
             settings: Arc::new(settings),
@@ -297,9 +271,13 @@ impl IdentityVerifier {
         } else {
             Algorithm::EdDSA
         };
-        let header = decode_header(token).map_err(|_| IdentityVerifierError::InvalidHeader)?;
+        let header = decode_header(token)
+            .map_err(|error| IdentityVerifierError::InvalidHeader(error.to_string()))?;
         if header.alg != algorithm {
-            return Err(IdentityVerifierError::InvalidHeader);
+            return Err(IdentityVerifierError::InvalidHeader(format!(
+                "signed with {:?}, expected {algorithm:?}",
+                header.alg
+            )));
         }
         let key_id = header.kid.ok_or(IdentityVerifierError::MissingKeyId)?;
         let jwk = self.key_for(&key_id).await?;
@@ -307,26 +285,35 @@ impl IdentityVerifier {
             validate_jwk(&jwk)?;
         } else if jwk.common.public_key_use != Some(PublicKeyUse::Signature) {
             // Authentik can publish an encryption key in the same key set.
-            return Err(IdentityVerifierError::InvalidJwks);
+            return Err(IdentityVerifierError::InvalidJwks(
+                "it is not a signature key".into(),
+            ));
         }
-        let key = DecodingKey::from_jwk(&jwk).map_err(|_| IdentityVerifierError::InvalidJwks)?;
+        let key = DecodingKey::from_jwk(&jwk)
+            .map_err(|error| IdentityVerifierError::InvalidJwks(error.to_string()))?;
 
         let mut validation = Validation::new(algorithm);
         validation.set_issuer(&[self.settings.issuer.as_str()]);
         validation.set_audience(&[self.settings.audience.as_str()]);
-        validation.set_required_spec_claims(&["exp", "iss", "aud", "sub", "iat"]);
-        validation.validate_nbf = algorithm == Algorithm::RS256;
-        validation.leeway = CLOCK_SKEW_SECONDS.unsigned_abs();
+        validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+        validation.validate_nbf = true;
+        validation.leeway = CLOCK_SKEW_SECONDS;
         let claims = decode::<IdentityClaims>(token, &key, &validation)
-            .map_err(|_| IdentityVerifierError::InvalidToken)?
+            .map_err(IdentityVerifierError::InvalidToken)?
             .claims;
 
-        let now = unix_timestamp()?;
-        validate_claim_invariants(&claims, now)?;
+        if claims.sub.is_empty() || claims.act.sub.is_empty() {
+            return Err(IdentityVerifierError::InvalidClaims(
+                "sub and act.sub must name the user and the gateway".into(),
+            ));
+        }
         if let Some(actor) = &self.settings.actor
             && claims.act.sub != *actor
         {
-            return Err(IdentityVerifierError::InvalidClaims);
+            return Err(IdentityVerifierError::InvalidClaims(format!(
+                "act.sub is {:?}, expected {actor:?}",
+                claims.act.sub
+            )));
         }
 
         Ok(IdentityPrincipal {
@@ -348,12 +335,13 @@ impl IdentityVerifier {
         if let KeyLookup::Hit(key) = self.cache.read().await.lookup(key_id, now) {
             return Ok(key.clone());
         }
-        if let Some(deadline) = *retry_at {
+        if let Some((deadline, cause)) = &*retry_at {
             let remaining = deadline.saturating_duration_since(now);
             if !remaining.is_zero() {
                 return Err(IdentityVerifierError::KeyRefreshCooldown {
                     retry_after_seconds: remaining.as_secs()
                         + u64::from(remaining.subsec_nanos() != 0),
+                    cause: cause.clone(),
                 });
             }
         }
@@ -361,7 +349,7 @@ impl IdentityVerifier {
             KeyLookup::Hit(key) => return Ok(key.clone()),
             KeyLookup::Miss {
                 refresh_allowed: false,
-            } => return Err(IdentityVerifierError::KeyUnavailable),
+            } => return Err(unknown_key(key_id)),
             KeyLookup::Miss {
                 refresh_allowed: true,
             } => true,
@@ -374,11 +362,17 @@ impl IdentityVerifier {
 
         // Reserve a bounded retry window before awaiting: cancellation releases the
         // lock, but must not let another caller immediately restart the failed fetch.
-        *retry_at = Some(now + self.settings.request_timeout + FAILED_KEY_REFRESH_COOLDOWN);
+        *retry_at = Some((
+            now + self.settings.request_timeout + FAILED_KEY_REFRESH_COOLDOWN,
+            "the previous key download did not finish".into(),
+        ));
         let set = match self.fetch_jwks().await {
             Ok(set) => set,
             Err(error) => {
-                *retry_at = Some(Instant::now() + FAILED_KEY_REFRESH_COOLDOWN);
+                *retry_at = Some((
+                    Instant::now() + FAILED_KEY_REFRESH_COOLDOWN,
+                    error.to_string(),
+                ));
                 return Err(error);
             }
         };
@@ -391,68 +385,48 @@ impl IdentityVerifier {
                 .then_some(now + UNKNOWN_KEY_REFRESH_COOLDOWN),
         };
         *retry_at = None;
-        key.ok_or(IdentityVerifierError::KeyUnavailable)
+        key.ok_or_else(|| unknown_key(key_id))
     }
 
     async fn fetch_jwks(&self) -> Result<JwkSet, IdentityVerifierError> {
-        let mut response = self
+        let unavailable = |error: reqwest::Error| {
+            IdentityVerifierError::KeyUnavailable(infisical_api::error_chain(&error))
+        };
+        let url = &self.settings.jwks_url;
+        let response = self
             .client
-            .get(self.settings.jwks_url.clone())
+            .get(url.clone())
             .header(header::ACCEPT, "application/json")
             .send()
             .await
-            .map_err(|_| IdentityVerifierError::KeyUnavailable)?;
-        if !response.status().is_success() {
-            return Err(IdentityVerifierError::KeyUnavailable);
+            .map_err(unavailable)?;
+        let status = response.status();
+        let answer = response.bytes().await;
+        if !status.is_success() {
+            // An answer that cannot be read must not replace the status.
+            let answer = match answer {
+                Ok(body) => String::from_utf8_lossy(&body).into_owned(),
+                Err(error) => format!(
+                    "answer not received: {}",
+                    infisical_api::error_chain(&error)
+                ),
+            };
+            return Err(IdentityVerifierError::KeyUnavailable(format!(
+                "{url} answered {status}: {answer}"
+            )));
         }
-        let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| IdentityVerifierError::KeyUnavailable)?
-        {
-            extend_bounded_jwks_body(&mut body, &chunk)?;
-        }
-        serde_json::from_slice(&body).map_err(|_| IdentityVerifierError::InvalidJwks)
+        let body = answer.map_err(unavailable)?;
+        serde_json::from_slice(&body).map_err(|error| {
+            IdentityVerifierError::InvalidJwks(format!(
+                "{url} sent no readable key set: {error}: {}",
+                String::from_utf8_lossy(&body)
+            ))
+        })
     }
 }
 
-fn extend_bounded_jwks_body(body: &mut Vec<u8>, chunk: &[u8]) -> Result<(), IdentityVerifierError> {
-    let new_length = body
-        .len()
-        .checked_add(chunk.len())
-        .ok_or(IdentityVerifierError::JwksTooLarge)?;
-    if new_length > MAXIMUM_JWKS_BYTES {
-        return Err(IdentityVerifierError::JwksTooLarge);
-    }
-    body.extend_from_slice(chunk);
-    Ok(())
-}
-
-fn validate_claim_invariants(
-    claims: &IdentityClaims,
-    now: i64,
-) -> Result<(), IdentityVerifierError> {
-    if claims.sub.is_empty() {
-        return Err(IdentityVerifierError::InvalidClaims);
-    }
-    if claims.act.sub.is_empty() {
-        return Err(IdentityVerifierError::InvalidClaims);
-    }
-    if claims.exp <= claims.iat {
-        return Err(IdentityVerifierError::InvalidClaims);
-    }
-    if claims.iat > now.saturating_add(CLOCK_SKEW_SECONDS) {
-        return Err(IdentityVerifierError::InvalidClaims);
-    }
-    Ok(())
-}
-
-fn unix_timestamp() -> Result<i64, IdentityVerifierError> {
-    let duration = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| IdentityVerifierError::InvalidClaims)?;
-    i64::try_from(duration.as_secs()).map_err(|_| IdentityVerifierError::InvalidClaims)
+fn unknown_key(key_id: &str) -> IdentityVerifierError {
+    IdentityVerifierError::KeyUnavailable(format!("the key set has no key {key_id:?}"))
 }
 
 fn validate_jwks_url(
@@ -464,17 +438,23 @@ fn validate_jwks_url(
 
 fn validate_jwk(jwk: &Jwk) -> Result<(), IdentityVerifierError> {
     if jwk.common.public_key_use != Some(PublicKeyUse::Signature) {
-        return Err(IdentityVerifierError::InvalidJwks);
+        return Err(IdentityVerifierError::InvalidJwks(
+            "it is not a signature key".into(),
+        ));
     }
     if jwk.common.key_algorithm != Some(KeyAlgorithm::EdDSA) {
-        return Err(IdentityVerifierError::InvalidJwks);
+        return Err(IdentityVerifierError::InvalidJwks(
+            "it is not an Ed25519 EdDSA key".into(),
+        ));
     }
     if !matches!(
         &jwk.algorithm,
         AlgorithmParameters::OctetKeyPair(parameters)
             if parameters.curve == EllipticCurve::Ed25519
     ) {
-        return Err(IdentityVerifierError::InvalidJwks);
+        return Err(IdentityVerifierError::InvalidJwks(
+            "it is not an Ed25519 EdDSA key".into(),
+        ));
     }
     Ok(())
 }
@@ -513,6 +493,7 @@ impl IngressAuth {
 #[derive(Debug, Serialize)]
 struct AuthErrorBody {
     error: &'static str,
+    reason: String,
 }
 
 /// # Panics
@@ -523,19 +504,27 @@ pub async fn require_mcp_authentication(
     next: Next,
 ) -> Response {
     if !allowed_host(request.headers(), &auth.allowed_hosts) {
-        return auth_error(StatusCode::FORBIDDEN, "host_not_allowed");
+        return auth_error(
+            StatusCode::FORBIDDEN,
+            "host_not_allowed",
+            "the Host header is not in INFISICAL_MCP_ALLOWED_HOSTS",
+        );
     }
     if !allowed_origin(request.headers(), &auth.allowed_origins) {
-        return auth_error(StatusCode::FORBIDDEN, "origin_not_allowed");
+        return auth_error(
+            StatusCode::FORBIDDEN,
+            "origin_not_allowed",
+            "the Origin header is not in INFISICAL_MCP_ALLOWED_ORIGINS",
+        );
     }
     let Some(bearer) = bearer_token(request.headers()) else {
-        return unauthorized();
+        return unauthorized("send exactly one Authorization header with a bearer token");
     };
     let (verifier, identity) = if auth.bearers.accepts(bearer.as_bytes()) {
         // The shared key alone is enough; an identity sent with it must be valid.
         let identity_sent = request.headers().contains_key(IDENTITY_HEADER);
         if identity_sent && auth.verifier.is_none() && auth.profile == HttpProfile::Gateway {
-            return unauthorized();
+            return unauthorized("X-MCP-Identity is not configured on this server");
         }
         (
             auth.verifier.as_ref().filter(|_| identity_sent),
@@ -545,24 +534,27 @@ pub async fn require_mcp_authentication(
         // Any other bearer must itself be an Authentik token naming the caller.
         (auth.authentik.as_ref(), Some(bearer))
     } else {
-        return unauthorized();
+        return unauthorized("the bearer is not the shared key");
     };
     if let Some(verifier) = verifier {
         let Some(identity) = identity else {
-            return unauthorized();
+            return unauthorized("X-MCP-Identity must be one readable header");
         };
         let principal = match verifier.verify(identity).await {
             Ok(principal) => principal,
-            Err(IdentityVerifierError::KeyRefreshCooldown {
-                retry_after_seconds,
-            }) => {
-                let mut response = unauthorized();
-                response
-                    .headers_mut()
-                    .insert(header::RETRY_AFTER, retry_after_seconds.into());
+            Err(error) => {
+                let mut response = unauthorized(&error.to_string());
+                if let IdentityVerifierError::KeyRefreshCooldown {
+                    retry_after_seconds,
+                    ..
+                } = error
+                {
+                    response
+                        .headers_mut()
+                        .insert(header::RETRY_AFTER, retry_after_seconds.into());
+                }
                 return response;
             }
-            Err(_) => return unauthorized(),
         };
         tracing::info!(
             user = principal.subject,
@@ -628,8 +620,12 @@ fn allowed_origin(headers: &HeaderMap, allowed: &[String]) -> bool {
     allowed.iter().any(|candidate| candidate == origin)
 }
 
-fn unauthorized() -> Response {
-    let mut response = auth_error(StatusCode::UNAUTHORIZED, "mcp_authentication_failed");
+fn unauthorized(reason: &str) -> Response {
+    let mut response = auth_error(
+        StatusCode::UNAUTHORIZED,
+        "mcp_authentication_failed",
+        reason,
+    );
     response.headers_mut().insert(
         header::WWW_AUTHENTICATE,
         header::HeaderValue::from_static("Bearer"),
@@ -637,8 +633,13 @@ fn unauthorized() -> Response {
     response
 }
 
-fn auth_error(status: StatusCode, code: &'static str) -> Response {
-    (status, Json(AuthErrorBody { error: code })).into_response()
+fn auth_error(status: StatusCode, code: &'static str, reason: &str) -> Response {
+    tracing::warn!(code, reason, "gateway login refused");
+    let body = AuthErrorBody {
+        error: code,
+        reason: reason.to_owned(),
+    };
+    (status, Json(body)).into_response()
 }
 
 #[cfg(test)]
@@ -653,12 +654,9 @@ mod tests {
     };
 
     use super::{
-        ActClaim, BearerConfigError, GatewayBearers, IdentityClaims, IdentityVerifier,
-        IdentityVerifierError, IdentityVerifierSettings, KeyCache, KeyLookup,
-        MAXIMUM_IDENTITY_REQUEST_TIMEOUT, MAXIMUM_JWKS_BYTES, MAXIMUM_JWKS_CACHE_TTL,
-        UNKNOWN_KEY_REFRESH_COOLDOWN, allowed_host, allowed_origin, bearer_token,
-        constant_time_equal, extend_bounded_jwks_body, validate_claim_invariants, validate_jwk,
-        validate_jwks_url,
+        BearerConfigError, GatewayBearers, IdentityVerifier, IdentityVerifierError,
+        IdentityVerifierSettings, KeyCache, KeyLookup, UNKNOWN_KEY_REFRESH_COOLDOWN, allowed_host,
+        allowed_origin, bearer_token, constant_time_equal, validate_jwk, validate_jwks_url,
     };
     use axum::{
         Json, Router,
@@ -696,28 +694,12 @@ mod tests {
             }
         );
         assert_eq!(
-            GatewayBearers::new(CURRENT.into(), Some(CURRENT.into()))
-                .expect_err("duplicate rotation values must fail"),
-            BearerConfigError::DuplicateRotationValues
-        );
-        assert_eq!(
             GatewayBearers::new(format!("{CURRENT} "), None)
                 .expect_err("unusable whitespace-bearing value must fail"),
             BearerConfigError::ContainsWhitespace {
                 variable: "INFISICAL_MCP_BEARER_CURRENT"
             }
         );
-    }
-
-    #[test]
-    fn bearer_debug_format_is_redacted() {
-        let bearers = GatewayBearers::new(CURRENT.into(), Some(PREVIOUS.into()))
-            .expect("valid bearer configuration");
-
-        let rendered = format!("{bearers:?}");
-        assert!(!rendered.contains(CURRENT));
-        assert!(!rendered.contains(PREVIOUS));
-        assert!(rendered.contains("[REDACTED]"));
     }
 
     #[test]
@@ -878,7 +860,7 @@ mod tests {
 
         assert!(matches!(
             verifier.fetch_jwks().await,
-            Err(IdentityVerifierError::KeyUnavailable)
+            Err(IdentityVerifierError::KeyUnavailable(_))
         ));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert!(
@@ -932,7 +914,7 @@ mod tests {
             }
             assert!(matches!(
                 verifier.key_for("gateway-main").await,
-                Err(IdentityVerifierError::KeyUnavailable)
+                Err(IdentityVerifierError::KeyUnavailable(_))
             ));
             for _ in 0..3 {
                 let mut callers = tokio::task::JoinSet::new();
@@ -943,18 +925,69 @@ mod tests {
                 while let Some(result) = callers.join_next().await {
                     assert!(matches!(
                         result.unwrap(),
-                        Err(IdentityVerifierError::KeyRefreshCooldown { .. })
+                        Err(IdentityVerifierError::KeyRefreshCooldown { cause, .. })
+                            if cause.contains("503")
                     ));
                 }
             }
             assert_eq!(attempts.load(Ordering::SeqCst), 1);
-            *verifier.refresh.lock().await = Some(Instant::now());
+            *verifier.refresh.lock().await = Some((Instant::now(), String::new()));
             assert_eq!(
                 verifier.key_for("gateway-main").await.unwrap(),
                 signature_jwk()
             );
             assert_eq!(attempts.load(Ordering::SeqCst), 2);
             assert!(verifier.refresh.lock().await.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_bad_key_answer_is_named_whole_now_and_during_the_cooldown() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        for (answer, expected) in [
+            (
+                "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nnot a keyset",
+                ["no readable key set", "line 1 column", "not a keyset"],
+            ),
+            (
+                "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 9\r\n\r\nproxy say",
+                ["answered 502", "proxy say", "/jwks"],
+            ),
+            // The connection closes before the announced body has arrived.
+            (
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 99\r\n\r\ncut",
+                ["answered 503", "answer not received", "/jwks"],
+            ),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let _ = stream.read(&mut [0; 4096]).await.unwrap();
+                stream.write_all(answer.as_bytes()).await.unwrap();
+            });
+            let verifier = IdentityVerifier::new(IdentityVerifierSettings {
+                jwks_url: Url::parse(&format!("http://{address}/jwks")).unwrap(),
+                issuer: "https://gateway.example".into(),
+                audience: "infisical".into(),
+                actor: None,
+                allow_private_http: false,
+                request_timeout: Duration::from_secs(1),
+                cache_ttl: Duration::from_secs(60),
+            })
+            .unwrap();
+            let first = verifier.key_for("gateway-main").await.unwrap_err();
+            let repeated = verifier.key_for("gateway-main").await.unwrap_err();
+            for text in expected {
+                assert!(first.to_string().contains(text), "{first}");
+            }
+            assert!(first.to_string().contains(&address.to_string()), "{first}");
+            assert!(
+                matches!(&repeated, IdentityVerifierError::KeyRefreshCooldown { cause, .. }
+                    if *cause == first.to_string()),
+                "{repeated}"
+            );
         }
     }
 
@@ -994,46 +1027,9 @@ mod tests {
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
         assert!(matches!(verifier.key_for("gateway-main").await,
-            Err(IdentityVerifierError::KeyRefreshCooldown { retry_after_seconds }) if retry_after_seconds <= 6));
-        assert!(verifier.refresh.lock().await.unwrap() <= Instant::now() + Duration::from_secs(6));
-    }
-
-    #[test]
-    fn identity_verifier_rejects_unbounded_timing_configuration() {
-        let settings = |request_timeout, cache_ttl| IdentityVerifierSettings {
-            jwks_url: Url::parse("https://gateway.internal/jwks").unwrap(),
-            issuer: "https://gateway.internal".into(),
-            audience: "infisical".into(),
-            actor: None,
-            allow_private_http: false,
-            request_timeout,
-            cache_ttl,
-        };
-
-        for (request_timeout, cache_ttl) in [
-            (Duration::ZERO, Duration::from_mins(5)),
-            (
-                MAXIMUM_IDENTITY_REQUEST_TIMEOUT + Duration::from_secs(1),
-                Duration::from_mins(5),
-            ),
-            (Duration::from_secs(3), Duration::ZERO),
-            (
-                Duration::from_secs(3),
-                MAXIMUM_JWKS_CACHE_TTL + Duration::from_secs(1),
-            ),
-        ] {
-            assert!(matches!(
-                IdentityVerifier::new(settings(request_timeout, cache_ttl)),
-                Err(IdentityVerifierError::InvalidBounds)
-            ));
-        }
-
-        for (request_timeout, cache_ttl) in [
-            (Duration::from_secs(1), Duration::from_secs(1)),
-            (MAXIMUM_IDENTITY_REQUEST_TIMEOUT, MAXIMUM_JWKS_CACHE_TTL),
-        ] {
-            assert!(IdentityVerifier::new(settings(request_timeout, cache_ttl)).is_ok());
-        }
+            Err(IdentityVerifierError::KeyRefreshCooldown { retry_after_seconds, .. }) if retry_after_seconds <= 6));
+        let (deadline, _) = verifier.refresh.lock().await.clone().unwrap();
+        assert!(deadline <= Instant::now() + Duration::from_secs(6));
     }
 
     #[test]
@@ -1048,16 +1044,6 @@ mod tests {
             cache_ttl: Duration::from_mins(5),
         });
         assert!(matches!(result, Err(IdentityVerifierError::EmptyAudience)));
-    }
-
-    #[test]
-    fn jwks_body_bound_accepts_the_limit_and_rejects_one_more_byte() {
-        assert_eq!(MAXIMUM_JWKS_BYTES, 65_536);
-        let mut body = vec![0; 65_535];
-
-        assert!(extend_bounded_jwks_body(&mut body, &[0]).is_ok());
-        assert_eq!(body.len(), 65_536);
-        assert!(extend_bounded_jwks_body(&mut body, &[0]).is_err());
     }
 
     #[test]
@@ -1100,28 +1086,6 @@ mod tests {
             cache.lookup("gateway-main", now),
             KeyLookup::Stale
         ));
-    }
-
-    #[test]
-    fn claim_invariants_reject_empty_subjects_and_invalid_time_ordering() {
-        let now = 1_000;
-        let mut claims = valid_claims(now);
-        assert!(validate_claim_invariants(&claims, now).is_ok());
-
-        claims.sub.clear();
-        assert!(validate_claim_invariants(&claims, now).is_err());
-        claims = valid_claims(now);
-        claims.act.sub.clear();
-        assert!(validate_claim_invariants(&claims, now).is_err());
-        claims = valid_claims(now);
-        claims.exp = claims.iat;
-        assert!(validate_claim_invariants(&claims, now).is_err());
-        claims = valid_claims(now);
-        claims.iat = now + 31;
-        assert!(validate_claim_invariants(&claims, now).is_err());
-        claims.iat = now + 30;
-        claims.exp = claims.iat + 1;
-        assert!(validate_claim_invariants(&claims, now).is_ok());
     }
 
     #[test]
@@ -1193,19 +1157,6 @@ mod tests {
             "kid": "gateway-main"
         }))
         .expect("valid Ed25519 JWK fixture")
-    }
-
-    fn valid_claims(now: i64) -> IdentityClaims {
-        IdentityClaims {
-            sub: "user-123".into(),
-            iat: now,
-            exp: now + 60,
-            groups: vec!["infisical-admin".into()],
-            act: ActClaim {
-                sub: "mcp-gateway".into(),
-                act: serde_json::Value::Null,
-            },
-        }
     }
 
     fn authorization(value: &'static str) -> HeaderMap {

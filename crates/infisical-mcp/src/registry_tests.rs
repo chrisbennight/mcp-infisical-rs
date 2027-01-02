@@ -1,5 +1,4 @@
 use super::*;
-use serde_json::json;
 
 #[test]
 fn metadata_lookup_and_search_do_not_construct_schemas() {
@@ -32,27 +31,4 @@ fn metadata_lookup_and_search_do_not_construct_schemas() {
         tool.output_schema.as_ref().unwrap(),
         selected.output_schema()
     ));
-}
-
-#[test]
-fn counting_results_matches_wire_serialization_for_unicode_and_escapes() {
-    for text in ["ordinary", "é🔒\n\"\\\u{0000}", ""] {
-        let result = CallToolResult::structured(json!({"value": text}));
-        assert_eq!(
-            tool_result_bytes(&result).unwrap(),
-            serde_json::to_vec(&result).unwrap().len()
-        );
-    }
-    let result = CallToolResult::structured(json!({
-        "value": "é\"\\".repeat(MAX_TOOL_RESULT_BYTES)
-    }));
-    assert_eq!(
-        tool_result_bytes(&result).unwrap(),
-        serde_json::to_vec(&result).unwrap().len()
-    );
-    let refused = enforce_result_budget("identityTokenAuth.tokens.create", None, result);
-    let text = serde_json::to_string(&refused).unwrap();
-    assert_eq!(refused.is_error, Some(true));
-    assert!(text.contains("must not be repeated"));
-    assert!(!text.contains("Retry with a smaller limit"));
 }

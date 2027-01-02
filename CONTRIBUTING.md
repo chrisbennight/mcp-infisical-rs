@@ -31,7 +31,7 @@ For GitHub workflow changes, run actionlint 1.7.12; CI downloads the official
 release and verifies its checksum. The image and release jobs inspect and
 qualify the actual executable and image before release-tag promotion.
 
-`infisical-api` owns REST requests and redaction; `infisical-mcp` owns schemas,
+`infisical-api` owns REST requests; `infisical-mcp` owns schemas,
 operation dispatch, and classifications; `infisical-server` owns transports,
 configuration, authentication, and lifecycle. Read the
 [architecture](docs/architecture.md) and [repository rules](AGENTS.md).

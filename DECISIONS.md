@@ -3,8 +3,8 @@
 ## Typed REST client instead of CLI execution
 
 The server will call Infisical’s REST API with typed request and response models.
-Spawning the CLI would add shell and environment exposure, complicate
-cancellation and error typing, and make secret redaction harder to prove. The
+Spawning the CLI would add shell and environment exposure and complicate
+cancellation and error typing. The
 CLI remains the preferred mechanism for injecting runtime secrets into existing
 repositories.
 
@@ -28,13 +28,13 @@ The published surface is now local discovery plus one executor per operation
 tier. An executor names an operation and carries that operation's arguments.
 
 This is not an arbitrary request tool. The operation comes from a closed set,
-each executor accepts only its own tier's names, and an operation this build does
-not serve is rejected before the server authenticates to Infisical, so it
-reaches no upstream route. The typed inputs, ownership
-preflights, confirmation gates, non-replay guarantees, and redaction boundaries
-are the same code they were, reached by name instead of by tool listing. An
-operation cannot be called by name directly, because it would then carry none of
-the annotations its executor exists to attach.
+each executor accepts only its own tier's names, and an operation this build
+does not serve is rejected before the server authenticates to Infisical, so it
+reaches no upstream route. The typed inputs, ownership preflights, and non-replay
+guarantees are the same code they were, reached by
+name instead of by tool listing. An operation cannot be called by name
+directly, because it would then carry none of the annotations its executor
+exists to attach.
 
 The cost is borne at the gateway, which authorizes on the tool name and can no
 longer see the operation. Each executor is therefore classified for the most

@@ -1,12 +1,13 @@
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     IdentityId, IdentityName, InfisicalClient, MutationOperation, OrganizationId, Page,
     PageRequest, ReadOperation, ResourceError,
     client::{ApiVersion, Endpoint, sealed},
-    resources::paginate,
+    reply::local_page,
 };
 
 /// Built-in or custom organization role assigned by slug.
@@ -22,47 +23,6 @@ pub enum OrganizationRole {
     /// Existing custom role slug.
     #[serde(untagged)]
     Custom(crate::RoleSlug),
-}
-
-/// A bounded page of organization machine identities.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct MachineIdentityPage {
-    /// Listed identities with continuation coordinates over the listed collection.
-    #[serde(flatten)]
-    pub page: Page<MachineIdentity>,
-    /// Identities Infisical counted for the organization but left out of its list.
-    /// Infisical does not list identities that were created inside a project; find
-    /// those with `projectIdentityMemberships.list` or read one by exact identity ID.
-    pub unlisted_count: u64,
-}
-
-/// Concise, non-secret machine-identity metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct MachineIdentity {
-    /// Opaque identity identifier.
-    pub id: String,
-    /// Identity display name.
-    pub name: String,
-    /// Owning organization identifier.
-    pub organization_id: String,
-    /// Optional legacy project association.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<String>,
-    /// Whether Infisical prevents deletion.
-    pub has_delete_protection: bool,
-    /// Configured authentication method names; no credentials are returned.
-    pub auth_methods: Vec<String>,
-    /// Organization membership identifier when returned by a membership read.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub organization_membership_id: Option<String>,
-    /// Organization role slug, including existing custom roles.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub organization_role: Option<String>,
-    /// Custom organization-role identifier when one is already assigned.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub organization_role_id: Option<String>,
 }
 
 /// Validated settings for a machine identity creation.
@@ -89,107 +49,16 @@ pub enum IdentityChange {
     DeleteProtection(bool),
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DirectIdentity {
-    id: String,
-    name: String,
-    #[serde(default)]
-    org_id: Option<String>,
-    #[serde(default)]
-    project_id: Option<String>,
-    has_delete_protection: bool,
-    #[serde(default)]
-    auth_methods: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IdentityMembership {
-    id: String,
-    role: String,
-    #[serde(default)]
-    role_id: Option<String>,
-    custom_role: Option<CustomRoleReference>,
-    org_id: String,
-    identity: DirectIdentity,
-}
-
-#[derive(Debug, Deserialize)]
-struct CustomRoleReference {
-    id: String,
-    slug: String,
-}
-
-impl TryFrom<DirectIdentity> for MachineIdentity {
-    type Error = ResourceError;
-
-    fn try_from(identity: DirectIdentity) -> Result<Self, Self::Error> {
-        Ok(Self {
-            id: identity.id,
-            name: identity.name,
-            organization_id: identity
-                .org_id
-                .ok_or(ResourceError::MissingMutationResource)?,
-            project_id: identity.project_id,
-            has_delete_protection: identity.has_delete_protection,
-            auth_methods: identity.auth_methods,
-            organization_membership_id: None,
-            organization_role: None,
-            organization_role_id: None,
-        })
-    }
-}
-
-impl From<IdentityMembership> for MachineIdentity {
-    fn from(membership: IdentityMembership) -> Self {
-        let identity = membership.identity;
-        let (role, role_id) = membership
-            .custom_role
-            .map_or((membership.role, membership.role_id), |custom| {
-                (custom.slug, Some(custom.id))
-            });
-        Self {
-            id: identity.id,
-            name: identity.name,
-            organization_id: membership.org_id,
-            project_id: identity.project_id,
-            has_delete_protection: identity.has_delete_protection,
-            auth_methods: identity.auth_methods,
-            organization_membership_id: Some(membership.id),
-            organization_role: Some(role),
-            organization_role_id: role_id,
-        }
-    }
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ListIdentitiesQuery {
     org_id: OrganizationId,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ListIdentitiesResponse {
-    identities: Vec<IdentityMembership>,
-    total_count: u64,
-}
-
 #[derive(Serialize)]
 struct GetIdentityQuery {
     #[serde(skip_serializing)]
     identity_id: IdentityId,
-}
-
-#[derive(Deserialize)]
-struct MembershipResponse {
-    identity: IdentityMembership,
-}
-
-#[derive(Deserialize)]
-struct DirectIdentityResponse {
-    identity: DirectIdentity,
 }
 
 #[derive(Serialize)]
@@ -256,7 +125,7 @@ impl sealed::Sealed for ListIdentities {}
 
 impl ReadOperation for ListIdentities {
     type Query = ListIdentitiesQuery;
-    type Output = ListIdentitiesResponse;
+    type Output = Value;
 
     fn endpoint(_: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V1, "identities")
@@ -269,7 +138,7 @@ impl sealed::Sealed for GetIdentity {}
 
 impl ReadOperation for GetIdentity {
     type Query = GetIdentityQuery;
-    type Output = MembershipResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(ApiVersion::V1, ["identities", query.identity_id.as_str()])
@@ -282,7 +151,7 @@ impl sealed::Sealed for CreateIdentity {}
 
 impl MutationOperation for CreateIdentity {
     type Input = CreateIdentityRequest;
-    type Output = DirectIdentityResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -299,7 +168,7 @@ impl sealed::Sealed for UpdateIdentity {}
 
 impl MutationOperation for UpdateIdentity {
     type Input = UpdateIdentityRequest;
-    type Output = DirectIdentityResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -316,7 +185,7 @@ impl sealed::Sealed for DeleteIdentity {}
 
 impl MutationOperation for DeleteIdentity {
     type Input = DeleteIdentityRequest;
-    type Output = DirectIdentityResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -332,11 +201,8 @@ impl InfisicalClient {
     ///
     /// Infisical's pinned endpoint returns every listable organization identity
     /// in one response; the HTTP response-size limit and local paginator bound
-    /// its exposure here. Its reported total also counts identities created
-    /// inside a project, which the list itself leaves out, so the total may
-    /// exceed the returned records. The difference is reported as
-    /// `unlisted_count`, and a total smaller than the returned records is
-    /// rejected as an inconsistent response.
+    /// its exposure here. Its `totalCount` also counts identities created inside
+    /// a project, which the list itself leaves out, so it may exceed `total`.
     ///
     /// # Errors
     ///
@@ -345,27 +211,13 @@ impl InfisicalClient {
         &self,
         organization_id: OrganizationId,
         page: PageRequest,
-    ) -> Result<MachineIdentityPage, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let response = self
             .execute_read::<ListIdentities>(&ListIdentitiesQuery {
                 org_id: organization_id,
             })
             .await?;
-        let identities: Vec<MachineIdentity> = response
-            .identities
-            .into_iter()
-            .map(MachineIdentity::from)
-            .collect();
-        let returned_count =
-            u64::try_from(identities.len()).map_err(|_| ResourceError::CollectionTooLarge)?;
-        let unlisted_count = response
-            .total_count
-            .checked_sub(returned_count)
-            .ok_or(ResourceError::CollectionCountMismatch)?;
-        Ok(MachineIdentityPage {
-            page: paginate(page, identities)?,
-            unlisted_count,
-        })
+        local_page("identities.list", response, "identities", page)
     }
 
     /// Get one exact machine identity with its organization membership.
@@ -373,16 +225,13 @@ impl InfisicalClient {
     /// # Errors
     ///
     /// Returns a typed client error.
-    pub async fn get_identity(
-        &self,
-        identity_id: &IdentityId,
-    ) -> Result<MachineIdentity, ResourceError> {
+    pub async fn get_identity(&self, identity_id: &IdentityId) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<GetIdentity>(&GetIdentityQuery {
                 identity_id: identity_id.clone(),
             })
             .await?;
-        Ok(response.identity.into())
+        Ok(response)
     }
 
     /// Create one machine identity with a built-in or custom organization role.
@@ -393,11 +242,11 @@ impl InfisicalClient {
     pub async fn create_identity(
         &self,
         creation: IdentityCreation,
-    ) -> Result<MachineIdentity, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<CreateIdentity>(&creation.into())
             .await?;
-        response.identity.try_into()
+        Ok(response)
     }
 
     /// Apply one exact machine-identity metadata change.
@@ -409,32 +258,25 @@ impl InfisicalClient {
         &self,
         identity_id: &IdentityId,
         change: IdentityChange,
-    ) -> Result<MachineIdentity, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<UpdateIdentity>(&UpdateIdentityRequest::change(identity_id, change))
             .await?;
-        response.identity.try_into()
+        Ok(response)
     }
 
-    /// Delete one exact machine identity after explicit confirmation.
+    /// Delete one exact machine identity.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
-    pub async fn delete_identity(
-        &self,
-        identity_id: &IdentityId,
-        confirm: bool,
-    ) -> Result<MachineIdentity, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::IdentityDeletionNotConfirmed);
-        }
+    /// Returns a typed client error. The mutation is sent once.
+    pub async fn delete_identity(&self, identity_id: &IdentityId) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<DeleteIdentity>(&DeleteIdentityRequest {
                 identity_id: identity_id.clone(),
             })
             .await?;
-        response.identity.try_into()
+        Ok(response)
     }
 }
 
@@ -448,7 +290,7 @@ mod tests {
 
     use crate::{
         IdentityChange, IdentityCreation, IdentityId, IdentityName, InfisicalClient,
-        MachineIdentityPage, OrganizationId, OrganizationRole, PageRequest, ResourceError,
+        OrganizationId, OrganizationRole, Page, PageRequest, ResourceError,
         test_support::{mount_login, settings},
     };
 
@@ -515,26 +357,19 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(page.page.items[0].id, "identity-2");
-        assert_eq!(
-            page.page.items[0].organization_role.as_deref(),
-            Some("custom")
-        );
-        assert_eq!(page.page.total, Some(2));
-        assert_eq!(page.unlisted_count, 0);
+        assert_eq!(page.items[0]["identity"]["id"], "identity-2");
+        assert_eq!(page.items[0]["role"], "custom");
+        assert_eq!(page.total, Some(2));
         let identity = client
             .get_identity(&IdentityId::new("identity-2").unwrap())
             .await
             .unwrap();
-        assert_eq!(
-            identity.organization_membership_id.as_deref(),
-            Some("membership-identity-2")
-        );
+        assert_eq!(identity["identity"]["id"], "membership-identity-2");
     }
 
     async fn list_with_reported_total(
         total_count: u64,
-    ) -> Result<MachineIdentityPage, ResourceError> {
+    ) -> Result<Page<serde_json::Value>, ResourceError> {
         let server = MockServer::start().await;
         mount_login(&server, "identity-read-token").await;
         Mock::given(method("GET"))
@@ -564,18 +399,10 @@ mod tests {
         // Infisical counts project-created identities in totalCount but leaves
         // them out of the list, so a larger total is a valid response.
         let page = list_with_reported_total(5).await.unwrap();
-        assert_eq!(page.page.returned, 2);
-        assert_eq!(page.page.total, Some(2));
-        assert_eq!(page.page.next, None);
-        assert_eq!(page.unlisted_count, 3);
-    }
-
-    #[tokio::test]
-    async fn identity_list_rejects_a_total_smaller_than_the_returned_records() {
-        assert_eq!(
-            list_with_reported_total(1).await.unwrap_err(),
-            ResourceError::CollectionCountMismatch
-        );
+        assert_eq!(page.returned, 2);
+        assert_eq!(page.total, Some(2));
+        assert_eq!(page.next, None);
+        assert_eq!(page.other["totalCount"], 5);
     }
 
     #[tokio::test]
@@ -652,20 +479,6 @@ mod tests {
             .update_identity(&identity_id, IdentityChange::DeleteProtection(false))
             .await
             .unwrap();
-        client.delete_identity(&identity_id, true).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn unconfirmed_identity_delete_fails_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
-            client
-                .delete_identity(&IdentityId::new("identity-1").unwrap(), false)
-                .await
-                .unwrap_err(),
-            ResourceError::IdentityDeletionNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
+        client.delete_identity(&identity_id).await.unwrap();
     }
 }

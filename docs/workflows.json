@@ -10,15 +10,15 @@
   {
     "name": "Environment to secret metadata",
     "source": "environments.list",
-    "outputPath": ["environments", "items", "[]", "slug"],
+    "outputPath": ["items", "[]", "slug"],
     "consumer": "secrets.metadata.list",
     "inputPath": ["environment"],
-    "scope": "When environments is present, keep the same project and select an exact folder path."
+    "scope": "Keep the same project and select an exact folder path."
   },
   {
     "name": "Secret metadata to exact reveal",
     "source": "secrets.metadata.list",
-    "outputPath": ["items", "[]", "name"],
+    "outputPath": ["items", "[]", "secretKey"],
     "consumer": "secrets.reveal",
     "inputPath": ["target", "name"],
     "scope": "Keep the same project, environment, and normalized folder path."

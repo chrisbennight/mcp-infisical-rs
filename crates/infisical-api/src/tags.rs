@@ -1,31 +1,13 @@
 use reqwest::Method;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::{
     InfisicalClient, MutationOperation, Page, PageRequest, ProjectId, ReadOperation, ResourceError,
     TagColor, TagId, TagSlug,
     client::{ApiVersion, Endpoint, sealed},
-    resources::paginate,
+    reply::local_page,
 };
-
-/// Concise secret-tag metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Tag {
-    /// Opaque Infisical tag identifier.
-    pub id: String,
-    /// Stable tag slug.
-    pub slug: String,
-    /// Opaque project identifier that owns the tag.
-    pub project_id: String,
-    /// Optional display color supplied by Infisical.
-    #[serde(default)]
-    pub color: Option<String>,
-    /// Compatibility display name returned by exact lookups.
-    #[serde(default)]
-    pub name: Option<String>,
-}
 
 /// Exact selector for one project tag.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,11 +40,6 @@ pub struct TagUpdate {
 struct ListTagsQuery {
     #[serde(skip_serializing)]
     project_id: String,
-}
-
-#[derive(Deserialize)]
-struct ListTagsResponse {
-    tags: Vec<Tag>,
 }
 
 #[derive(Serialize)]
@@ -122,18 +99,13 @@ struct DeleteTagRequest {
     tag_id: TagId,
 }
 
-#[derive(Deserialize)]
-struct TagResponse {
-    tag: Tag,
-}
-
 struct ListTags;
 
 impl sealed::Sealed for ListTags {}
 
 impl ReadOperation for ListTags {
     type Query = ListTagsQuery;
-    type Output = ListTagsResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -153,7 +125,7 @@ impl sealed::Sealed for GetTag {}
 
 impl ReadOperation for GetTag {
     type Query = GetTagQuery;
-    type Output = TagResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         match &query.selector {
@@ -186,7 +158,7 @@ impl sealed::Sealed for CreateTag {}
 
 impl MutationOperation for CreateTag {
     type Input = CreateTagRequest;
-    type Output = TagResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -206,7 +178,7 @@ impl sealed::Sealed for UpdateTag {}
 
 impl MutationOperation for UpdateTag {
     type Input = UpdateTagRequest;
-    type Output = TagResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -231,7 +203,7 @@ impl sealed::Sealed for DeleteTag {}
 
 impl MutationOperation for DeleteTag {
     type Input = DeleteTagRequest;
-    type Output = TagResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -264,13 +236,13 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         page: PageRequest,
-    ) -> Result<Page<Tag>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let response = self
             .execute_read::<ListTags>(&ListTagsQuery {
                 project_id: project_id.as_str().to_owned(),
             })
             .await?;
-        paginate(page, response.tags)
+        local_page("tags.list", response, "tags", page)
     }
 
     /// Get one tag by exact ID or slug within one project.
@@ -282,14 +254,14 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         selector: TagSelector,
-    ) -> Result<Tag, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<GetTag>(&GetTagQuery {
                 project_id: project_id.clone(),
                 selector,
             })
             .await?;
-        Ok(response.tag)
+        Ok(response)
     }
 
     /// Create one tag with an exact slug and color.
@@ -301,11 +273,11 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         creation: TagCreation,
-    ) -> Result<Tag, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<CreateTag>(&CreateTagRequest::create(project_id, &creation))
             .await?;
-        Ok(response.tag)
+        Ok(response)
     }
 
     /// Replace one tag's complete slug and color state.
@@ -318,34 +290,30 @@ impl InfisicalClient {
         project_id: &ProjectId,
         tag_id: &TagId,
         update: TagUpdate,
-    ) -> Result<Tag, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<UpdateTag>(&UpdateTagRequest::update(project_id, tag_id, &update))
             .await?;
-        Ok(response.tag)
+        Ok(response)
     }
 
-    /// Delete one exact project tag after explicit confirmation.
+    /// Delete one exact project tag.
     ///
     /// # Errors
     ///
-    /// Returns a confirmation or typed client error. The mutation is sent once.
+    /// Returns a typed client error. The mutation is sent once.
     pub async fn delete_tag(
         &self,
         project_id: &ProjectId,
         tag_id: &TagId,
-        confirm: bool,
-    ) -> Result<Tag, ResourceError> {
-        if !confirm {
-            return Err(ResourceError::TagDeletionNotConfirmed);
-        }
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<DeleteTag>(&DeleteTagRequest {
                 project_id: project_id.clone(),
                 tag_id: tag_id.clone(),
             })
             .await?;
-        Ok(response.tag)
+        Ok(response)
     }
 }
 
@@ -358,8 +326,8 @@ mod tests {
     };
 
     use crate::{
-        InfisicalClient, PageRequest, ProjectId, ResourceError, TagColor, TagCreation, TagId,
-        TagSelector, TagSlug, TagUpdate,
+        InfisicalClient, PageRequest, ProjectId, TagColor, TagCreation, TagId, TagSelector,
+        TagSlug, TagUpdate,
         test_support::{mount_login, settings},
     };
 
@@ -387,7 +355,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(page.items[0].slug, "billing");
+        assert_eq!(page.items[0]["slug"], "billing");
         assert_eq!(page.total, Some(2));
         assert_eq!(page.next, Some(PageRequest::new(1, 1).unwrap()));
     }
@@ -484,24 +452,6 @@ mod tests {
             )
             .await
             .unwrap();
-        client.delete_tag(&project_id, &tag_id, true).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn unconfirmed_tag_delete_fails_before_authentication() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
-            client
-                .delete_tag(
-                    &ProjectId::new("project-1").unwrap(),
-                    &TagId::new("tag-1").unwrap(),
-                    false,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::TagDeletionNotConfirmed
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
+        client.delete_tag(&project_id, &tag_id).await.unwrap();
     }
 }

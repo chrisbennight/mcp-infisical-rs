@@ -15,6 +15,15 @@ impl ByteBudget {
         })
     }
 
+    /// An empty reservation for a result whose size is not known yet, refused when the
+    /// budget is used up. [`ByteReservation::charge`] adds the size later.
+    pub(super) fn open(self: &Arc<Self>) -> Option<ByteReservation> {
+        (self.used.load(Ordering::Relaxed) < self.limit).then(|| ByteReservation {
+            budget: Arc::clone(self),
+            bytes: 0,
+        })
+    }
+
     pub(super) fn reserve(self: &Arc<Self>, bytes: usize) -> Option<ByteReservation> {
         self.used
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
@@ -30,17 +39,24 @@ impl ByteBudget {
 
 pub(super) struct ByteReservation {
     budget: Arc<ByteBudget>,
-    bytes: usize,
+    pub(super) bytes: usize,
 }
 
 impl ByteReservation {
-    /// Only release unused capacity; growing requires a new admission decision.
-    pub(super) fn shrink(&mut self, bytes: usize) {
-        assert!(bytes <= self.bytes, "byte reservation cannot grow");
-        self.budget
-            .used
-            .fetch_sub(self.bytes - bytes, Ordering::Relaxed);
-        self.bytes = bytes;
+    /// Charge `bytes` more, even past the limit: the result already exists and may be
+    /// the only copy.
+    pub(super) fn charge(&mut self, bytes: usize) {
+        self.budget.used.fetch_add(bytes, Ordering::Relaxed);
+        self.bytes += bytes;
+    }
+
+    /// Charge up to `bytes` in total, or change nothing when the budget is used up.
+    pub(super) fn grow(&mut self, bytes: usize) -> bool {
+        let Some(mut extra) = self.budget.reserve(bytes.saturating_sub(self.bytes)) else {
+            return false;
+        };
+        self.bytes += std::mem::take(&mut extra.bytes);
+        true
     }
 }
 
@@ -56,17 +72,16 @@ mod tests {
     use std::sync::{Arc, Barrier};
 
     #[test]
-    fn reservation_lifetime_and_shrink_preserve_capacity() {
+    fn a_result_is_charged_past_the_limit_and_released_when_dropped() {
         let budget = ByteBudget::new(10);
-        let mut first = budget.reserve(8).unwrap();
+        let mut result = budget.open().unwrap();
+        result.charge(12);
+        assert!(budget.open().is_none());
+        assert!(budget.reserve(0).is_none());
+        drop(result);
+        let first = budget.reserve(8).unwrap();
         assert!(budget.reserve(3).is_none());
-        first.shrink(5);
-        let second = budget.reserve(5).unwrap();
-        assert!(budget.reserve(1).is_none());
         drop(first);
-        let replacement = budget.reserve(5).unwrap();
-        drop(second);
-        drop(replacement);
         assert!(budget.reserve(10).is_some());
     }
 

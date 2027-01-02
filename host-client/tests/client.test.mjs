@@ -154,9 +154,9 @@ test('host composition filters and joins scoped results with explicit incomplete
       items: [{ id: 'selected', name: 'app-one' }, { id: 'omitted', name: 'other' }], next: null,
     } };
     assert.equal(request.arguments.arguments.projectId, 'selected');
-    return { structuredContent: { projectId: 'selected', environments: {
+    return { structuredContent: { project: { id: 'selected' },
       items: [{ id: 'host-only-id', name: 'host-only-name', slug: 'prod' }], next: { offset: 100, limit: 100 },
-    } } };
+    } };
   });
   const result = await summarizeProjectEnvironments(await f.connect(), 'app-');
   assert.deepEqual(result, { projects: [{ id: 'selected', name: 'app-one', environments: ['prod'], complete: false }], complete: false });

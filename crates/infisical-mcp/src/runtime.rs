@@ -9,9 +9,9 @@ use serde::Serialize;
 use crate::files::SecretFilePlane;
 
 /// Revision of the discovery schemas; clients must include it in cache keys.
-pub const SCHEMA_REVISION: &str = "2026-12-31.4";
+pub const SCHEMA_REVISION: &str = "2027-01-02.1";
 
-/// gateway: bearer plus identity JWT; standalone: bearer only.
+/// gateway: signed token, or shared key with an optional identity JWT; standalone: bearer only.
 #[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum HttpProfile {
@@ -81,8 +81,6 @@ struct RuntimeLimits {
     upstream_max_concurrent_requests: usize,
     // Upstream deadline including queueing, seconds.
     upstream_request_timeout_seconds: f64,
-    // MCP bytes including compatibility text.
-    tool_result_bytes: usize,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -135,7 +133,6 @@ impl RuntimeSettings {
                 upstream_response_bytes: client.max_response_bytes(),
                 upstream_max_concurrent_requests: client.max_concurrent_requests(),
                 upstream_request_timeout_seconds: client.request_timeout().as_secs_f64(),
-                tool_result_bytes: crate::tools::MAX_TOOL_RESULT_BYTES,
             },
             delivery: DeliveryCapabilities {
                 default_secret_delivery: if files.is_some() {

@@ -33,12 +33,13 @@ Failed fetches apply the same five-second cooldown even with an empty or expired
 key cache. A cancelled fetch retains a retry window bounded by the JWKS request
 timeout plus five seconds. A still-fresh cached key remains usable; expired keys
 are never accepted as a fallback. Requests refused during a refresh cooldown
-stay unauthorized and carry a bounded `Retry-After` header.
-JWKS redirects and ambient proxies are disabled. Remote cleartext URLs are
-rejected unless `INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP=true` explicitly
-enables the same DNS-pinned private-authority policy used by the Infisical API
-client. A present browser `Origin` is rejected unless it is explicitly
-configured; `Host` is always matched against exact authorities.
+stay unauthorized and carry a `Retry-After` header. The log line and the JSON
+body of a refusal (`error`, `reason`) say why it was refused. JWKS redirects and
+ambient proxies are disabled. Remote cleartext URLs are rejected unless
+`INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP=true` explicitly enables the same
+DNS-pinned private-authority policy used by the Infisical API client. A present
+browser `Origin` is rejected unless it is explicitly configured; `Host` is
+always matched against exact authorities.
 
 `INFISICAL_MCP_IDENTITY_AUDIENCE` sets the audience for gateway-signed
 identities. It defaults to `infisical`. The gateway issues each identity
@@ -76,32 +77,31 @@ Public, link-local, metadata-service, credential-bearing, path-bearing,
 query-bearing, and fragment-bearing cleartext URLs remain rejected. Resolved
 service names also reject loopback answers, while explicit localhost and
 loopback IP URLs retain their fixture behavior. The client ignores ambient
-proxy settings, disables redirects, and bounds both request time and response
-bytes. Universal Auth access tokens are zeroized on drop, cached only until a
-pre-expiry deadline, and refreshed through one shared single-flight path. An
-authentication failure retries a declared idempotent read once; observable
-reads and mutations invalidate the rejected token for the next call but are
-never replayed.
+proxy settings, disables redirects, and bounds request time
+(`INFISICAL_API_REQUEST_TIMEOUT_SECONDS`, default 10) and response bytes
+(`INFISICAL_API_MAX_RESPONSE_BYTES`, default 2 MiB). Universal Auth
+access tokens are zeroized on drop, cached only until a pre-expiry deadline,
+and refreshed through one shared single-flight path. An authentication failure
+retries a declared idempotent read once; observable reads and mutations
+invalidate the rejected token for the next call but are never replayed.
 
 `INFISICAL_MCP_MAX_CONCURRENT_REQUESTS` limits the combined number of active
-`/mcp`, upload and download handlers (default 32, range 1 to 1024). The optional
-approval dashboard has a separate limit of the same size across all its routes.
-Waiting for a slot counts toward `INFISICAL_MCP_REQUEST_TIMEOUT_SECONDS`.
-Handlers release slots when they return a response or are cancelled. Download
-bytes remain charged until the response body is dropped. Health checks bypass
-both limits.
+`/mcp`, upload and download handlers (default 32). The optional approval
+dashboard has a separate limit of the same size across all its routes. Waiting
+for a slot counts toward `INFISICAL_MCP_REQUEST_TIMEOUT_SECONDS`. Handlers
+release slots when they return a response or are cancelled. Download bytes
+remain charged until the response body is dropped. Health checks bypass both
+limits.
 
 `INFISICAL_API_MAX_CONCURRENT_REQUESTS` bounds simultaneous upstream HTTP
-requests across every client clone, including authentication, reads, and writes.
-It defaults to 32 and accepts 1 through 256 in both HTTP and stdio modes. Waiting
-for capacity consumes the same per-request timeout as network work. An exhausted
-budget rejects that HTTP request before sending it.
-Bulk KMS private-key preflights also have a total deadline and at most eight
-concurrent reads per batch; they share the upstream budget with other work.
+requests across every client clone, including authentication, reads, and
+writes. It defaults to 32 in both HTTP and stdio modes. Waiting for capacity
+consumes the same per-request timeout as network work. An exhausted budget
+rejects that HTTP request before sending it.
 
 Failed logins pause new login attempts for five seconds; rejected credentials
 pause them for thirty seconds. Upstream `Retry-After` guidance can extend the
-pause up to five minutes. Callers receive a safe remaining-wait hint and the
+pause up to five minutes. Callers receive a remaining-wait hint and the
 original failure category, and the next eligible request can recover without
 restarting the process. Both numeric and HTTP-date retry headers are supported,
 with malformed or duplicate headers ignored. A retry hint controls pacing; it
@@ -138,33 +138,18 @@ publishes is a coarse bucket count — constant within a bucket and across
 repeated reveals of one value, though values on opposite sides of a bucket
 boundary still publish different counts — and the digest is salted.
 
-`INFISICAL_MCP_FILE_MAX_STAGED_BYTES` bounds aggregate promised and retained
-transfer bytes (default 512 MiB, configurable from 256 MiB through 1 GiB).
-An output reserves its full 128 MiB envelope ceiling before upstream work,
-then releases the unused portion after serialization. Requests that need both
-a secret reference and a whole-result file reserve two envelopes. A staged
-value keeps its charge after redemption until the HTTP response body is dropped.
-An upload reserves its declared length, or the full 64 KiB upload ceiling when
-no length is supplied; failed or cancelled transfers release their reservation.
-A completed upload retains a charge for its allocated buffer, including spare
-capacity after a short upload.
-Expired staged entries release their bytes when swept. Uploaded values leave
-this accounting when an operation consumes them. This limit covers transfer
-buffers and reservations, not total process memory or upstream decoding buffers.
-
-The output reservation accommodates the client’s maximum 16 MiB upstream body,
-even allowing six JSON bytes per decoded byte and another 2 MiB for fixed
-wrappers and bounded identifiers. Credential creation selects its token or
-client-secret value and metadata from one response; dynamic SQL credentials
-have explicit username/password limits. Certificate issuance and renewal cap
-combined normalized material at 96 KiB, and SSH issuance bounds its key material.
-KMS bulk reveal selects at most 100 keys from one bounded final response; its
-preflight responses are not concatenated into the result. Changing these
-contracts requires reviewing the envelope reservation as well as the API limits.
-
-Runtime capabilities report both aggregate and per-envelope limits. Large
-whole-result responses exceeding the envelope ceiling fail without an inline
-fallback; reconcile any completed mutation before retrying.
+`INFISICAL_MCP_FILE_MAX_STAGED_BYTES` sets the memory for uploads and downloads
+together (default 512 MiB). A single result file has no size limit of its own.
+Its size is unknown until Infisical has answered, so a call that returns a file
+is refused only when this memory is already used up, before anything is sent to
+Infisical. A result that exists is always kept, even if it goes over the
+setting, because it may be the only copy of a new credential. A download counts
+until its HTTP response body is dropped. An upload can use whatever part is
+free; failed or cancelled uploads release their part. A completed upload counts
+with its whole buffer, including spare capacity after a short upload, until an
+operation uses the value. Expired files release their memory when swept. The
+setting covers transfer buffers, not total process memory or the buffers used to
+decode Infisical's responses.
 
 The plane also carries the reverse direction: `secrets.create` and
 `secrets.update` accept a `secretValueFile` reference in place of an inline
@@ -176,15 +161,12 @@ need not enter model context. Inline `secretValue` remains supported unchanged.
 Every executor additionally accepts `resultDelivery: "file"`, which stages any
 operation's whole structured result on the plane and returns a fixed
 operation-plus-`resultFile` wrapper with a bounded, value-free reconciliation
-receipt, letting a host read large results
-selectively out of context; the oversized-result refusal names this retry path
-when the plane is configured and the call is classified as safely repeatable —
-a refusal whose effect already applied never points at a retry.
-Staged state is instance-local: a reference resolves only on the instance that
-minted it, so run a single replica or pin download routing to the staging instance. Enable the plane only for a client or gateway
-that implements this extension, or configure
-[client downloads](#client-downloads); ordinary MCP clients cannot otherwise
-resolve these references.
+receipt, letting a host read large results selectively out of context. Staged
+state is instance-local: a reference resolves only on the instance that minted
+it, so run a single replica or pin download routing to the staging instance.
+Enable the plane only for a client or gateway that implements this extension,
+or configure [client downloads](#client-downloads); ordinary MCP clients cannot
+otherwise resolve these references.
 
 ### Client uploads
 

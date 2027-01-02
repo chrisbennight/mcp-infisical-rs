@@ -50,6 +50,9 @@ def schema_field(root: dict, path: list[str]) -> dict:
                 node = node[key.replace("~1", "/").replace("~0", "~")]
         if component is None:
             return node
+        if (component != "[]" and node.get("additionalProperties") is True
+                and component not in node.get("properties", {})):
+            return {}  # Infisical's reply is passed on as sent, so its fields are not declared.
         node = node["items"] if component == "[]" else node["properties"][component]
     raise ValueError("workflow field path could not be resolved")
 
@@ -72,7 +75,7 @@ def workflow_rows(operations: list[dict], workflows: list[dict]) -> list[str]:
                 raise ValueError("workflow field paths must be nonempty string arrays")
         output = schema_field(source["outputSchema"], workflow["outputPath"])
         argument = schema_field(consumer["inputSchema"], workflow["inputPath"])
-        if output.get("type") != "string" or argument.get("type") != "string":
+        if output.get("type", "string") != "string" or argument.get("type") != "string":
             raise ValueError("workflow handoff must join string identifier fields")
         output_path = cell(".".join(workflow["outputPath"]))
         input_path = cell(".".join(workflow["inputPath"]))
@@ -140,8 +143,8 @@ def render(policy: dict, capabilities: dict, workflows: list[dict] | None = None
         "## Executor classes", "", "| Executor | Operations |", "| --- | ---: |",
     ]
     lines.extend(f"| `{name}` | {executors[name]} |" for name in EXECUTORS)
-    lines += ["", "Audited reads, mutation classes, destructive effects, credential disclosure,",
-              "and confirmation fields are separate policy facts. A class is not caller",
+    lines += ["", "Audited reads, mutation classes, destructive effects, and credential",
+              "disclosure are separate policy facts. A class is not caller",
               "authorization and does not prove every action changes durable configuration.",
               "", "## Startup profile membership", "", "| Profile | Enabled operations |", "| --- | ---: |"]
     lines.extend(f"| `{name}` | {profiles[name]} |" for name in PROFILES)
@@ -165,7 +168,8 @@ def render(policy: dict, capabilities: dict, workflows: list[dict] | None = None
             lines.append(f"| `{item['name']}` | {cell(item['reason'])} |")
     lines += ["", "## Checked identifier handoffs", "",
               "These declared links are checked against the exported operation names and",
-              "input/output schema fields. They prove field presence and string types, not",
+              "input/output schema fields. They prove field presence and string types where the",
+              "schema declares the field; replies passed on from Infisical do not. They do not prove",
               "caller authority, complete lifecycle coverage, or permission to change scope.", "",
               "| Task | Source field | Consumer field | Scope to preserve |",
               "| --- | --- | --- | --- |"]

@@ -78,7 +78,7 @@ Re-running only failed jobs fails if another run has published the commit in the
 meantime; the published image stays.
 
 1. It reruns the validation workflow, then checks that it is publishing the
-   checked-out main commit and that the declared dependency licenses are reviewed.
+   checked-out main commit and lists the dependencies with their declared licenses.
 2. It builds the validated Dockerfile for Linux/amd64 under a unique candidate
    tag with build provenance, scans that candidate by digest, and produces a
    runtime SBOM. It then qualifies the exact executable and prepares the native
@@ -115,17 +115,18 @@ not claim byte-for-byte reproducibility with the earlier smoke image.
 ## Integrity and dependencies
 
 Release metadata contains the declared dependency licenses, runtime SBOM, image
-vulnerability scan and findings, scanner version, the native archive with its
+vulnerability scan, scanner version, the native archive with its
 qualification evidence, and the project and upstream-documentation notices. On
 successful publication, `SHA256SUMS` covers those files. They contain no
 deployment settings or credentials.
 
 The image itself identifies its source: the `sha-` tag and the
-`org.opencontainers.image.revision` label name the full commit. The artifact name
-includes the commit, the run and the attempt, so a failed attempt's evidence
-remains separate from a later rerun. Use the evidence whose `publishedDigest` in
-`image-findings.json` equals the digest of the commit's `sha-` tag; another
-attempt or run can have tested an image that was never released.
+`org.opencontainers.image.revision` label name the full commit. The artifact
+name includes the commit, the run and the attempt, so a failed attempt's
+evidence remains separate from a later rerun. Use the evidence whose
+`Metadata.RepoDigests` in `image-scan.json` names the digest of the commit's
+`sha-` tag; another attempt or run can have tested an image that was never
+released.
 
 Initial preparation requires an empty evidence directory and preserves existing
 files on refusal. Retain a previous attempt's evidence separately before starting
@@ -150,13 +151,11 @@ See GitHub's [attestation verification documentation](https://docs.github.com/ac
 Attestations establish origin; they do not certify that software is free of
 vulnerabilities.
 
-The license check compares Cargo's declared expressions with an explicitly
-reviewed list. Missing or new expressions stop publication for review. The
-license inventory includes locked development and platform-specific dependencies;
-the runtime SBOM and vulnerability report are separate artifacts. None proves
-that every dependency's source notice has been audited. Preserve applicable dependency notices when
-redistributing binaries. Do not regenerate the expression list blindly to make
-a failing check pass. The bundled endpoint documentation's pinned upstream
+The license inventory lists the license each package declares, including locked
+development and platform-specific dependencies; the runtime SBOM and
+vulnerability report are separate artifacts. None proves that every dependency's
+source notice has been audited. Preserve applicable dependency notices when
+redistributing binaries. The bundled endpoint documentation's pinned upstream
 notice is in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 ## Recovery

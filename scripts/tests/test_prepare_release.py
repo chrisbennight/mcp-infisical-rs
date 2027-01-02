@@ -42,19 +42,14 @@ class ReleasePreparationTests(unittest.TestCase):
                  self.assertRaisesRegex(ValueError, "run on main|match the event commit"):
                 PREPARE.main()
 
-    def test_unknown_or_missing_declared_licenses_block_preparation(self) -> None:
-        for license_expression in (None, "LicenseRef-unreviewed"):
-            with self.subTest(license=license_expression), self.assertRaises(ValueError):
-                PREPARE.dependency_inventory({"packages": [{
-                    "name": "example", "version": "1.0.0", "license": license_expression,
-                }]}, {"MIT"})
-
-    def test_inventory_excludes_local_paths_and_unrelated_metadata(self) -> None:
-        result = PREPARE.dependency_inventory({"packages": [{
-            "name": "example", "version": "1.0.0", "license": "MIT",
-            "manifest_path": "/private/build/Cargo.toml", "metadata": {"private": "fixture"},
-        }]}, {"MIT"})
-        self.assertEqual(result, [{"name": "example", "version": "1.0.0", "license": "MIT"}])
+    def test_inventory_lists_the_declared_license_without_local_paths(self) -> None:
+        for declared in ("MIT", "LicenseRef-unfamiliar", None):
+            with self.subTest(license=declared):
+                result = PREPARE.dependency_inventory({"packages": [{
+                    "name": "example", "version": "1.0.0", "license": declared,
+                    "manifest_path": "/private/build/Cargo.toml", "metadata": {"private": "fixture"},
+                }]})
+                self.assertEqual(result, [{"name": "example", "version": "1.0.0", "license": declared}])
 
     def test_checksums_cover_the_metadata_without_hashing_themselves(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -18,24 +18,6 @@ pub(crate) fn normalize_pem(value: &str) -> Option<String> {
     (!normalized.is_empty() && normalized.trim() == normalized).then(|| normalized.to_owned())
 }
 
-/// Compare a textual hexadecimal serial with one parsed X.509 certificate.
-pub(crate) fn certificate_serial_matches(
-    certificate: &X509Certificate<'_>,
-    serial_number: &str,
-) -> bool {
-    let expected = certificate.raw_serial_as_string().replace(':', "");
-    certificate_serial_values_match(&expected, serial_number)
-}
-
-/// Compare two validated textual hexadecimal serial representations semantically.
-pub(crate) fn certificate_serial_values_match(left: &str, right: &str) -> bool {
-    let left = left.trim_start_matches('0');
-    let right = right.trim_start_matches('0');
-    let left = if left.is_empty() { "0" } else { left };
-    let right = if right.is_empty() { "0" } else { right };
-    left.eq_ignore_ascii_case(right)
-}
-
 macro_rules! verify_slh_dsa_signature {
     ($module:ident, $public_key:expr, $message:expr, $signature:expr) => {{
         let public_key = <&[u8; fips205::$module::PK_LEN]>::try_from($public_key);

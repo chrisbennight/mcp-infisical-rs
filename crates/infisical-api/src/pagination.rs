@@ -1,18 +1,14 @@
 use schemars::JsonSchema;
 use serde::Serialize;
+use serde_json::{Map, Value};
 use thiserror::Error;
-
-/// Maximum page size supported by the certificate inventory endpoint.
-pub const MAX_PAGE_SIZE: usize = 100;
-/// Maximum supported offset for one bounded MCP collection traversal.
-pub const MAX_PAGE_OFFSET: u32 = 100_000;
 
 /// A validated offset window for one bounded collection result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PageRequest {
     /// Zero-based offset into the bounded collection.
-    #[schemars(range(min = 0, max = 100_000))]
+    #[schemars(range(min = 0))]
     offset: u32,
     /// Maximum number of records returned by this page.
     #[schemars(range(min = 1))]
@@ -27,14 +23,10 @@ impl PageRequest {
     ///
     /// # Errors
     ///
-    /// Returns an error when the limit is zero, or
-    /// when the offset is above [`MAX_PAGE_OFFSET`].
+    /// Returns an error when the limit is zero.
     pub fn new(offset: u32, limit: usize) -> Result<Self, PaginationError> {
         if limit == 0 {
             return Err(PaginationError::InvalidLimit);
-        }
-        if offset > MAX_PAGE_OFFSET {
-            return Err(PaginationError::OffsetLimit);
         }
         Ok(Self {
             offset,
@@ -64,11 +56,8 @@ impl PageRequest {
     }
 
     fn next(self, returned: usize, total: Option<u64>) -> Result<Option<Self>, PaginationError> {
-        if returned > self.limit() {
-            return Err(PaginationError::OversizedPage);
-        }
         let short_page = returned < self.limit();
-        let returned = u32::try_from(returned).map_err(|_| PaginationError::OversizedPage)?;
+        let returned = u32::try_from(returned).map_err(|_| PaginationError::OffsetLimit)?;
         let next_offset = self
             .offset
             .checked_add(returned)
@@ -98,6 +87,9 @@ pub struct Page<T> {
     pub effective_limit: usize,
     /// Number of records returned in this response.
     pub returned: usize,
+    /// Every other field Infisical sent beside the records.
+    #[serde(flatten)]
+    pub other: Map<String, Value>,
 }
 
 impl<T> Page<T> {
@@ -105,8 +97,7 @@ impl<T> Page<T> {
     ///
     /// # Errors
     ///
-    /// Returns an error when the upstream page exceeds the requested limit or
-    /// advancing the offset would exceed the traversal bound.
+    /// Returns an error when advancing the offset would exceed the traversal bound.
     pub fn new(
         request: PageRequest,
         items: Vec<T>,
@@ -120,6 +111,7 @@ impl<T> Page<T> {
             total,
             requested_limit: request.limit,
             effective_limit: request.limit(),
+            other: Map::new(),
         })
     }
 }
@@ -130,15 +122,13 @@ pub enum PaginationError {
     InvalidLimit,
     #[error("page offset exceeds the bounded traversal limit")]
     OffsetLimit,
-    #[error("Infisical returned more records than the requested page limit")]
-    OversizedPage,
 }
 
 #[cfg(test)]
 mod tests {
     use schemars::schema_for;
 
-    use super::{MAX_PAGE_OFFSET, Page, PageRequest, PaginationError};
+    use super::{Page, PageRequest, PaginationError};
 
     #[test]
     fn pagination_is_bounded_and_continuations_follow_the_contract() {
@@ -147,10 +137,6 @@ mod tests {
             PaginationError::InvalidLimit
         );
         assert_eq!(PageRequest::new(0, usize::MAX).unwrap().limit(), usize::MAX);
-        assert_eq!(
-            PageRequest::new(MAX_PAGE_OFFSET + 1, 1).unwrap_err(),
-            PaginationError::OffsetLimit
-        );
 
         let request = PageRequest::new(20, 2).unwrap();
         assert_eq!(request.offset(), 20);
@@ -167,13 +153,10 @@ mod tests {
 
         let empty_page = Page::<&str>::new(request, Vec::new(), None).unwrap();
         assert!(empty_page.next.is_none());
-        assert_eq!(
-            Page::new(request, vec!["a", "b", "c"], None).unwrap_err(),
-            PaginationError::OversizedPage
-        );
+        let larger_page = Page::new(request, vec!["a", "b", "c"], None).unwrap();
+        assert_eq!(larger_page.next, Some(PageRequest::new(23, 2).unwrap()));
 
         let schema = serde_json::to_value(schema_for!(PageRequest)).unwrap();
-        assert_eq!(schema["properties"]["offset"]["maximum"], MAX_PAGE_OFFSET);
         assert_eq!(schema["properties"]["limit"]["minimum"], 1);
         assert!(schema["properties"]["limit"].get("maximum").is_none());
     }

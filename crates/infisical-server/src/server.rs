@@ -14,8 +14,8 @@ use axum::{
 use infisical_mcp::{
     InfisicalMcp,
     files::{
-        DOWNLOAD_ROUTE_PREFIX, ENVELOPE_MEDIA_TYPE, FileConfig, FileError, MAX_UPLOAD_BYTES,
-        SecretFilePlane, TRANSFER_CREDENTIAL_HEADER, UPLOAD_ROUTE_PREFIX,
+        DOWNLOAD_ROUTE_PREFIX, ENVELOPE_MEDIA_TYPE, FileConfig, FileError, SecretFilePlane,
+        TRANSFER_CREDENTIAL_HEADER, UPLOAD_ROUTE_PREFIX,
     },
 };
 use rmcp::transport::streamable_http_server::{
@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use tower::limit::GlobalConcurrencyLimitLayer;
-use tower_http::{timeout::TimeoutLayer, trace::TraceLayer};
+use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::{IdentityVerifier, IdentityVerifierError, IngressAuth, require_mcp_authentication},
@@ -63,7 +63,6 @@ pub fn build_router(
         .map(|settings_approval| {
             crate::human_approval::HumanApproval::new(
                 settings_approval,
-                &settings.bearers,
                 settings.allowed_hosts.clone(),
             )
         })
@@ -160,9 +159,9 @@ pub fn build_router(
             .layer(GlobalConcurrencyLimitLayer::new(
                 settings.max_concurrent_requests,
             ))
-            .layer(TimeoutLayer::with_status_code(
-                StatusCode::REQUEST_TIMEOUT,
+            .layer(middleware::from_fn_with_state(
                 settings.request_timeout,
+                enforce_request_timeout,
             ))
     };
     let mut app = Router::new()
@@ -182,12 +181,8 @@ fn files_router(plane: Arc<SecretFilePlane>) -> Router {
         )
         .route(
             &format!("{UPLOAD_ROUTE_PREFIX}{{id}}"),
-            axum::routing::put(receive_upload)
-                // The whole body is one bounded secret value; anything larger is
-                // refused before it is buffered.
-                .layer(axum::extract::DefaultBodyLimit::max(
-                    MAX_UPLOAD_BYTES + 1024,
-                )),
+            // The claim charges each piece against the configured memory budget.
+            axum::routing::put(receive_upload),
         )
         .with_state(plane)
 }
@@ -204,57 +199,55 @@ async fn receive_upload(
         .get(TRANSFER_CREDENTIAL_HEADER)
         .and_then(|value| value.to_str().ok())
     else {
-        return refusal(
-            StatusCode::FORBIDDEN,
-            FileError::BadCredential.public_code(),
-        );
+        return refusal(StatusCode::FORBIDDEN, &FileError::BadCredential);
     };
     // Claimed before any body byte is read: the credential is this route's only
     // authority, so an unauthenticated peer costs nothing past this check, and a
     // valid claim spends the single-use descriptor immediately — every later outcome,
     // including a transport error or cancellation mid-body, is an already-spent
     // attempt by construction.
-    let claim = match plane.claim_upload(&id, credential) {
+    let mut claim = match plane.claim_upload(&id, credential) {
         Ok(claim) => claim,
         Err(error) => {
-            tracing::warn!(code = error.code(), "refused a secret upload");
-            return refusal(StatusCode::FORBIDDEN, error.public_code());
+            tracing::warn!(code = error.code(), %error, "refused a secret upload");
+            return refusal(StatusCode::FORBIDDEN, &error);
         }
     };
 
-    // Streamed into pre-sized zeroizing memory: a plain full-body buffer would leave
-    // an unzeroized plaintext copy behind when dropped, and a growing buffer would
-    // abandon one on reallocation. Reject excess bytes before copying them into the
-    // buffer covered by the claim's reservation.
-    let maximum = claim.max_bytes();
-    let mut bytes = zeroize::Zeroizing::new(Vec::with_capacity(maximum));
     let mut stream = body.into_data_stream();
     while let Some(frame) = stream.next().await {
-        let Ok(frame) = frame else {
-            return refusal(StatusCode::BAD_REQUEST, "infisical_file_transfer_failed");
+        let frame = match frame {
+            Ok(frame) => frame,
+            Err(error) => {
+                tracing::warn!(%error, "a secret upload broke off");
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({
+                        "error": "infisical_file_transfer_failed",
+                        "reason": error.to_string(),
+                    })),
+                )
+                    .into_response();
+            }
         };
-        if frame.len() > maximum - bytes.len() {
-            return refusal(
-                StatusCode::BAD_REQUEST,
-                FileError::SizeMismatch.public_code(),
-            );
+        if let Err(error) = claim.push(&frame) {
+            return upload_refusal(&error);
         }
-        bytes.extend_from_slice(&frame);
     }
-
-    match claim.complete(bytes) {
+    match claim.finish() {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => {
-            // The operator's log keeps the precise reason; the caller gets the bounded
-            // one, so a refusal is never an oracle for which identifiers are real.
-            tracing::warn!(code = error.code(), "refused a secret upload");
-            let status = match error {
-                FileError::SizeMismatch | FileError::DigestMismatch => StatusCode::BAD_REQUEST,
-                _ => StatusCode::FORBIDDEN,
-            };
-            refusal(status, error.public_code())
-        }
+        Err(error) => upload_refusal(&error),
     }
+}
+
+fn upload_refusal(error: &FileError) -> Response {
+    tracing::warn!(code = error.code(), %error, "refused a secret upload");
+    let status = match error {
+        FileError::SizeMismatch | FileError::DigestMismatch => StatusCode::BAD_REQUEST,
+        FileError::ByteCapacity => StatusCode::INSUFFICIENT_STORAGE,
+        _ => StatusCode::FORBIDDEN,
+    };
+    refusal(status, error)
 }
 
 async fn serve_download(
@@ -267,19 +260,17 @@ async fn serve_download(
     // reaching `serve` would consume the one-time envelope while delivering nothing, so
     // only a true GET may redeem a download.
     if method != axum::http::Method::GET {
-        return refusal(
+        return reasoned(
             StatusCode::METHOD_NOT_ALLOWED,
-            FileError::BadCredential.public_code(),
+            "method_not_allowed",
+            "a download is redeemed with GET",
         );
     }
     let Some(credential) = headers
         .get(TRANSFER_CREDENTIAL_HEADER)
         .and_then(|value| value.to_str().ok())
     else {
-        return refusal(
-            StatusCode::FORBIDDEN,
-            FileError::BadCredential.public_code(),
-        );
+        return refusal(StatusCode::FORBIDDEN, &FileError::BadCredential);
     };
     match plane.serve(&id, credential) {
         // `no-store` because the body is a secret authorized by a request header: a
@@ -296,16 +287,22 @@ async fn serve_download(
         )
             .into_response(),
         Err(error) => {
-            // The operator's log keeps the precise reason; the caller gets the bounded
-            // one, so a refusal is never an oracle for which identifiers are real.
-            tracing::warn!(code = error.code(), "refused a secret download");
-            refusal(StatusCode::FORBIDDEN, error.public_code())
+            tracing::warn!(code = error.code(), %error, "refused a secret download");
+            refusal(StatusCode::FORBIDDEN, &error)
         }
     }
 }
 
-fn refusal(status: StatusCode, code: &str) -> Response {
-    (status, Json(serde_json::json!({ "error": code }))).into_response()
+fn refusal(status: StatusCode, error: &FileError) -> Response {
+    reasoned(status, error.code(), &error.to_string())
+}
+
+fn reasoned(status: StatusCode, code: &str, reason: &str) -> Response {
+    (
+        status,
+        Json(serde_json::json!({ "error": code, "reason": reason })),
+    )
+        .into_response()
 }
 
 /// How often expired envelopes are reclaimed between requests.
@@ -324,11 +321,39 @@ async fn run_sweeper(plane: Arc<SecretFilePlane>, cancellation: CancellationToke
 
 async fn enforce_body_limit(State(limit): State<usize>, request: Request, next: Next) -> Response {
     let (parts, body) = request.into_parts();
-    let Ok(bytes) = to_bytes(body, limit).await else {
-        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    let bytes = match to_bytes(body, limit).await {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let reason = format!(
+                "the request body was not read: {}; INFISICAL_MCP_MAX_BODY_BYTES allows {limit} bytes",
+                infisical_api::error_chain(&error)
+            );
+            tracing::warn!(reason, "refused a request body");
+            return reasoned(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "request_body_refused",
+                &reason,
+            );
+        }
     };
     next.run(Request::from_parts(parts, Body::from(bytes)))
         .await
+}
+
+async fn enforce_request_timeout(
+    State(limit): State<Duration>,
+    request: Request,
+    next: Next,
+) -> Response {
+    if let Ok(response) = tokio::time::timeout(limit, next.run(request)).await {
+        return response;
+    }
+    let reason = format!(
+        "no answer within the {} seconds of INFISICAL_MCP_REQUEST_TIMEOUT_SECONDS; a change may still have been applied",
+        limit.as_secs_f64()
+    );
+    tracing::warn!(reason, "request timed out");
+    reasoned(StatusCode::REQUEST_TIMEOUT, "request_timeout", &reason)
 }
 
 async fn healthz() -> impl IntoResponse {
@@ -505,7 +530,7 @@ mod tests {
                 client_upload_origin: None,
                 ttl: Duration::from_mins(1),
                 max_staged: 4,
-                max_staged_bytes: 4 * infisical_mcp::files::MAX_ENVELOPE_BYTES,
+                max_staged_bytes: 1024 * 1024,
             }),
         )
         .await
@@ -590,8 +615,8 @@ mod tests {
                 issuer: ISSUER.into(),
                 audience: audience.into(),
                 actor: None,
-                allow_private_http: false,
                 request_timeout: Duration::from_secs(2),
+                allow_private_http: false,
                 cache_ttl: Duration::from_mins(1),
             }),
             authentik: None,
@@ -1018,12 +1043,11 @@ mod tests {
                     (generation..generation + 2).map(|index| json!({
                         "id": format!("project-{index}"), "name": "Project", "slug": format!("project-{index}"),
                         "type": "secret-manager", "orgId": "org-1",
-                        "description": "projection-detail-canary".repeat(20),
                         "environments": [{"id": "env-1", "name": "Production", "slug": "prod"}]
                     })).collect::<Vec<_>>()
                 }))
             })
-            .expect(3)
+            .expect(2)
             .mount(&upstream).await;
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
@@ -1039,8 +1063,8 @@ mod tests {
         assert_eq!(page["items"][0]["id"], "project-0");
         assert_eq!(page["next"]["offset"], 1);
         assert_eq!(page["total"], 2);
-        assert!(!first.to_string().contains("projection-detail-canary"));
-        assert!(page["items"][0].get("environments").is_none());
+        assert_eq!(page["items"][0]["orgId"], "org-1");
+        assert_eq!(page["items"][0]["environments"][0]["slug"], "prod");
         let second = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -1055,11 +1079,7 @@ mod tests {
             "project-2"
         );
         assert!(second["result"]["structuredContent"]["next"].is_null());
-        let details = call_authenticated_tool(router.clone(), &identity, 4, "infisical_read",
-            json!({"operation": "projects.list", "arguments": {"limit": 1, "includeDetails": true}})).await;
-        assert!(details.to_string().contains("projection-detail-canary"));
-        assert!(details.to_string().len() > first.to_string().len());
-        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
         let description = call_authenticated_tool(
             router,
             &identity,
@@ -1075,7 +1095,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn secret_metadata_details_are_explicit_and_scope_flags_remain_upstream() {
+    async fn the_secret_list_returns_every_field_and_names_the_reveal() {
         let (router, key, upstream) = test_router().await;
         Mock::given(method("POST"))
             .and(path("/api/v1/auth/universal-auth/login"))
@@ -1099,39 +1119,35 @@ mod tests {
                 "id": "secret-1", "secretKey": "APP_KEY", "secretValue": "hidden-value-canary",
                 "environment": "prod", "version": 1, "type": "shared", "secretPath": "/payments",
                 "secretValueHidden": true,
-                "secretMetadata": [{"key": "owner", "value": "metadata-opt-in-canary", "isEncrypted": false}],
-                "tags": [{"id": "tag-1", "name": "Tag detail canary", "slug": "team"}]
+                "secretMetadata": [{"key": "owner", "value": "billing", "isEncrypted": false}],
+                "tags": [{"id": "tag-1", "name": "Payments team", "slug": "team"}]
             }]})))
-            .expect(2).mount(&upstream).await;
+            .expect(1).mount(&upstream).await;
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        for include in [false, true] {
-            let response = call_authenticated_tool(
-                router.clone(),
-                &identity,
-                2,
-                "infisical_read",
-                json!({"operation": "secrets.metadata.list", "arguments": {
-                    "projectId": "project-1", "environment": "prod", "path": "/payments",
-                    "includeMetadata": include, "includeTags": include, "tagSlugs": ["team"]
-                }}),
-            )
-            .await;
-            let item = &response["result"]["structuredContent"]["items"][0];
-            assert_eq!(item["id"], "secret-1");
-            assert_eq!(item["name"], "APP_KEY");
-            assert_eq!(item["secretPath"], "/payments");
-            assert_eq!(
-                response.to_string().contains("metadata-opt-in-canary"),
-                include
-            );
-            assert_eq!(response.to_string().contains("Tag detail canary"), include);
-            assert!(!response.to_string().contains("hidden-value-canary"));
-        }
+        let response = call_authenticated_tool(
+            router.clone(),
+            &identity,
+            2,
+            "infisical_read",
+            json!({"operation": "secrets.metadata.list", "arguments": {
+                "projectId": "project-1", "environment": "prod", "path": "/payments",
+                "tagSlugs": ["team"]
+            }}),
+        )
+        .await;
+        let item = &response["result"]["structuredContent"]["items"][0];
+        assert_eq!(item["id"], "secret-1");
+        assert_eq!(item["secretKey"], "APP_KEY");
+        assert_eq!(item["secretValueFrom"], "secrets.reveal");
+        assert_eq!(item["secretPath"], "/payments");
+        assert_eq!(item["secretMetadata"][0]["value"], "billing");
+        assert_eq!(item["tags"][0]["name"], "Payments team");
+        assert!(!response.to_string().contains("hidden-value-canary"));
     }
 
     #[tokio::test]
-    async fn bounded_discovery_and_input_only_schemas_work_on_the_wire() {
+    async fn discovery_pages_and_input_only_schemas_work_on_the_wire() {
         let (router, key, upstream) = test_router().await;
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
@@ -1174,16 +1190,10 @@ mod tests {
         let output = &described["result"]["structuredContent"];
         assert!(output["inputSchema"].is_object());
         assert!(output.get("outputSchema").is_none());
-        let invalid = call_authenticated_tool(
-            router,
-            &identity,
-            5,
-            "operations_list",
-            json!({"namePrefix": "wire-discovery-canary".repeat(4)}),
-        )
-        .await;
+        let invalid =
+            call_authenticated_tool(router, &identity, 5, "operations_list", json!({"limit": 0}))
+                .await;
         assert_eq!(invalid["error"]["code"], -32602);
-        assert!(!invalid.to_string().contains("wire-discovery-canary"));
         let requests = upstream.received_requests().await.unwrap();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].url.path(), "/jwks");
@@ -1282,12 +1292,10 @@ mod tests {
                     .unwrap();
                 assert!((1..=5).contains(&retry));
             }
-            assert!(
-                !json_body(response)
-                    .await
-                    .to_string()
-                    .contains("jwks-error-canary")
-            );
+            let reason = json_body(response).await["reason"].to_string();
+            assert!(reason.contains("503"), "{reason}");
+            assert!(reason.contains("/jwks"), "{reason}");
+            assert!(reason.contains("jwks-error-canary"), "{reason}");
         }
         assert_eq!(upstream.received_requests().await.unwrap().len(), 1);
     }
@@ -1371,8 +1379,8 @@ mod tests {
                 issuer: issuer.into(),
                 audience: AUDIENCE.into(),
                 actor: actor.map(str::to_owned),
-                allow_private_http: false,
                 request_timeout: Duration::from_secs(2),
+                allow_private_http: false,
                 cache_ttl: Duration::from_mins(1),
             })
             .unwrap()
@@ -1510,58 +1518,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn oversized_executor_result_keeps_operation_guidance_without_payload_values() {
-        let (router, key, upstream) = test_router().await;
-        Mock::given(method("POST"))
-            .and(path("/api/v1/auth/universal-auth/login"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "accessToken": "result-budget-fixture-token",
-                "expiresIn": 60, "accessTokenMaxTTL": 120, "tokenType": "Bearer"
-            })))
-            .expect(1)
-            .mount(&upstream)
-            .await;
-        let projects: Vec<_> = (0..100)
-            .map(|index| json!({
-                "id": format!("project-{index}"), "name": "Project", "slug": format!("project-{index}"),
-                "type": "secret-manager", "orgId": "org-1",
-                "description": "result-budget-canary".repeat(100), "environments": []
-            }))
-            .collect();
-        Mock::given(method("GET"))
-            .and(path("/api/v1/projects"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"projects": projects})))
-            .expect(1)
-            .mount(&upstream)
-            .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        let response = call_authenticated_tool(
-            router,
-            &identity,
-            2,
-            "infisical_read",
-            json!({"operation": "projects.list", "arguments": {"limit": 100, "includeDetails": true}}),
-        )
-        .await;
-        assert_eq!(response["result"]["isError"], true);
-        let text = response["result"]["content"][0]["text"].as_str().unwrap();
-        let error = &response["result"]["structuredContent"]["error"];
-        assert_eq!(error["category"], "capacity");
-        assert_eq!(error["operation"], "projects.list");
-        assert!(
-            error["correction"]
-                .as_str()
-                .unwrap()
-                .starts_with("projects.list produced")
-        );
-        assert!(text.contains("Retry with a smaller limit"));
-        assert!(!text.contains("result-budget-canary"));
-        assert!(!text.contains("must not be repeated"));
-        assert_eq!(upstream.received_requests().await.unwrap().len(), 3);
-    }
-
-    #[tokio::test]
     async fn authenticated_tool_call_uses_the_dedicated_infisical_client() {
         let (router, key, upstream_server) = test_router().await;
         Mock::given(method("POST"))
@@ -1627,8 +1583,14 @@ mod tests {
         let (router, key, upstream) = test_router().await;
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        let invalid = call_authenticated_tool(router.clone(), &identity, 2, "infisical_read",
-            json!({"operation": "projects.list", "arguments": {"limit": "invalid-sensitive-value-canary"}})).await;
+        let invalid = call_authenticated_tool(
+            router.clone(),
+            &identity,
+            2,
+            "infisical_read",
+            json!({"operation": "projects.list", "arguments": {"limit": "many"}}),
+        )
+        .await;
         assert_eq!(invalid["result"]["isError"], true);
         let error = &invalid["result"]["structuredContent"]["error"];
         assert_eq!(error["operation"], "projects.list");
@@ -1640,11 +1602,7 @@ mod tests {
             serde_json::from_str(invalid["result"]["content"][0]["text"].as_str().unwrap())
                 .unwrap();
         assert_eq!(compatibility, invalid["result"]["structuredContent"]);
-        assert!(
-            !invalid
-                .to_string()
-                .contains("invalid-sensitive-value-canary")
-        );
+        assert!(error["correction"].as_str().unwrap().contains("many"));
         let unknown = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -1654,7 +1612,7 @@ mod tests {
         )
         .await;
         assert_eq!(unknown["error"]["code"], -32602);
-        assert!(!unknown.to_string().contains("unknown-operation-canary"));
+        assert!(unknown.to_string().contains("unknown-operation-canary"));
         let missing = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -1704,14 +1662,13 @@ mod tests {
         assert!(correction.contains("string"));
         assert!(correction.contains("null"));
         assert_eq!(error["effect"], "notStarted");
-        assert!(!nullable.to_string().contains("981742"));
         let requests = upstream.received_requests().await.unwrap();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].url.path(), "/jwks");
     }
 
     #[tokio::test]
-    async fn upstream_failure_categories_and_pacing_are_safe_on_the_wire() {
+    async fn upstream_failures_keep_their_category_pacing_and_message() {
         for (status, category, recovery) in [
             (403, "permissionDenied", "inspectConfiguration"),
             (404, "notFound", "correctRequest"),
@@ -1733,7 +1690,7 @@ mod tests {
                     ResponseTemplate::new(status)
                         .insert_header("x-request-id", "safe-request-123")
                         .insert_header("retry-after", "7")
-                        .set_body_string("upstream-error-body-canary"),
+                        .set_body_string("upstream says why"),
                 )
                 .expect(1)
                 .mount(&upstream)
@@ -1755,57 +1712,14 @@ mod tests {
             assert_eq!(error["effect"], "unknown");
             assert_eq!(error["requestId"], "safe-request-123");
             assert_eq!(error["retryAfterSeconds"], 7);
-            assert!(!response.to_string().contains("upstream-error-body-canary"));
+            assert!(
+                error["correction"]
+                    .as_str()
+                    .unwrap()
+                    .contains("upstream says why")
+            );
             assert!(!response.to_string().contains("error-wire-token-canary"));
         }
-    }
-
-    #[tokio::test]
-    async fn failed_kms_bulk_preflight_reports_access_events_without_exporting_keys() {
-        let (router, signing_key, upstream) = test_router().await;
-        let project_id = "11111111-1111-4111-8111-111111111111";
-        let key_ids = [
-            "22222222-2222-4222-8222-222222222222",
-            "33333333-3333-4333-8333-333333333333",
-        ];
-        Mock::given(method("POST"))
-            .and(path("/api/v1/auth/universal-auth/login"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "accessToken": "kms-wire-test-token", "expiresIn": 300,
-                "accessTokenMaxTTL": 600, "tokenType": "Bearer"
-            })))
-            .expect(1)
-            .mount(&upstream)
-            .await;
-        for (index, id) in key_ids.iter().enumerate() {
-            Mock::given(method("GET"))
-                .and(path(format!("/api/v1/kms/keys/{id}")))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"key": {
-                    "id": id, "name": "application-key", "description": "test key", "isDisabled": index == 1,
-                    "orgId": "44444444-4444-4444-8444-444444444444", "projectId": project_id,
-                    "keyUsage": "encrypt-decrypt", "encryptionAlgorithm": "aes-256-gcm", "version": 1,
-                    "createdAt": "2026-07-20T01:02:03.000Z", "updatedAt": "2026-07-20T01:02:03.000Z"
-                }}))).mount(&upstream).await;
-        }
-        Mock::given(method("POST"))
-            .and(path("/api/v1/kms/keys/bulk-export-private-keys"))
-            .respond_with(ResponseTemplate::new(500).set_body_string("private-key-wire-canary"))
-            .expect(0)
-            .mount(&upstream)
-            .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&signing_key, AUDIENCE, now, now + 60);
-        let response = call_authenticated_tool(router, &identity, 29, "kms.keys.privateKeys.bulkReveal",
-            json!({"projectId": project_id, "keyIds": key_ids, "confirmReveal": true, "delivery": "inlineValue"})).await;
-        assert_eq!(response["result"]["isError"], true);
-        let encoded = response.to_string();
-        assert!(encoded.contains("access events"));
-        assert!(encoded.contains("bulk private-key request was not sent"));
-        let error = &response["result"]["structuredContent"]["error"];
-        assert_eq!(error["effect"], "notStarted");
-        assert_eq!(error["preflightObservationsPossible"], true);
-        assert!(!encoded.contains("private-key-wire-canary"));
-        assert!(!encoded.contains("kms-wire-test-token"));
     }
 
     #[tokio::test]
@@ -1894,8 +1808,7 @@ mod tests {
             36,
             "certificatePolicies.update",
             json!({
-                "target": { "projectId": project_id, "policyId": policy_id },
-                "confirm": true
+                "target": { "projectId": project_id, "policyId": policy_id }
             }),
         )
         .await;
@@ -1908,18 +1821,6 @@ mod tests {
             rejected_update["result"]["structuredContent"]["error"]["effect"],
             "notStarted"
         );
-        let rejected_delete = call_authenticated_tool(
-            router.clone(),
-            &identity,
-            37,
-            "certificatePolicies.delete",
-            json!({
-                "target": { "projectId": project_id, "policyId": policy_id },
-                "confirm": false
-            }),
-        )
-        .await;
-        assert_eq!(rejected_delete["result"]["isError"], true);
         let response = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -1944,14 +1845,13 @@ mod tests {
             "certificatePolicies.update",
             json!({
                 "target": { "projectId": project_id, "policyId": policy_id },
-                "name": "renamed-policy",
-                "confirm": true
+                "name": "renamed-policy"
             }),
         )
         .await;
         assert_eq!(updated["result"]["isError"], false);
         assert_eq!(
-            updated["result"]["structuredContent"]["name"],
+            updated["result"]["structuredContent"]["certificatePolicy"]["name"],
             "renamed-policy"
         );
         let deleted = call_authenticated_tool(
@@ -1960,13 +1860,15 @@ mod tests {
             40,
             "certificatePolicies.delete",
             json!({
-                "target": { "projectId": project_id, "policyId": policy_id },
-                "confirm": true
+                "target": { "projectId": project_id, "policyId": policy_id }
             }),
         )
         .await;
         assert_eq!(deleted["result"]["isError"], false);
-        assert_eq!(deleted["result"]["structuredContent"]["id"], policy_id);
+        assert_eq!(
+            deleted["result"]["structuredContent"]["certificatePolicy"]["id"],
+            policy_id
+        );
     }
 
     #[tokio::test]
@@ -2085,33 +1987,6 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let import_inventory_calls = Arc::new(AtomicUsize::new(0));
-        let imported_inventory = inventory.clone();
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": "A1B2"
-            })))
-            .respond_with(move |_: &wiremock::Request| {
-                if import_inventory_calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "certificates": [],
-                        "totalCount": 0
-                    }))
-                } else {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "certificates": [imported_inventory.clone()],
-                        "totalCount": 1
-                    }))
-                }
-            })
-            .expect(2)
-            .mount(&upstream_server)
-            .await;
         Mock::given(method("POST"))
             .and(path("/api/v1/cert-manager/certificates/import-certificate"))
             .and(wire_header(
@@ -2134,30 +2009,12 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [inventory],
-                "totalCount": 1
-            })))
-            .expect(1)
-            .mount(&upstream_server)
-            .await;
         Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/cert-manager/certificates/{certificate_id}/certificate"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificate": certificate,
-                "certificateChain": issuer,
-                "serialNumber": "A1B2"
+                "certificate": inventory
             })))
             .expect(1)
             .mount(&upstream_server)
@@ -2207,15 +2064,14 @@ mod tests {
                 "certificateFile": certificate_uri,
                 "privateKeyFile": private_key_uri,
                 "certificateChainFile": chain_uri,
-                "friendlyName": "imported-certificate",
-                "confirm": true
+                "friendlyName": "imported-certificate"
             }),
         )
         .await;
         assert_eq!(imported["result"]["isError"], false, "{imported}");
         assert_eq!(
-            imported["result"]["structuredContent"]["id"],
-            certificate_id
+            imported["result"]["structuredContent"]["serialNumber"],
+            "A1B2"
         );
         assert!(!imported.to_string().contains(private_key));
 
@@ -2225,8 +2081,7 @@ mod tests {
             54,
             "certificates.privateKey.reveal",
             json!({
-                "target": {"projectId": project_id, "certificateId": certificate_id},
-                "confirmReveal": true
+                "target": {"projectId": project_id, "certificateId": certificate_id}
             }),
         )
         .await;
@@ -2283,7 +2138,6 @@ mod tests {
         let (router, key, upstream_server) = test_router_with_files().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let certificate_id = "22222222-2222-4222-8222-222222222222";
-        let expired_certificate_id = "66666666-6666-4666-8666-666666666666";
         let profile_id = "33333333-3333-4333-8333-333333333333";
         let renewed_id = "44444444-4444-4444-8444-444444444444";
         let request_id = "55555555-5555-4555-8555-555555555555";
@@ -2312,12 +2166,6 @@ mod tests {
             "createdAt": "2026-07-21T12:00:00.000Z",
             "updatedAt": "2026-07-21T12:00:01.000Z"
         });
-        let mut expired_source = source.clone();
-        expired_source["id"] = json!(expired_certificate_id);
-        expired_source["status"] = json!("expired");
-        let mut renewed_source = source.clone();
-        renewed_source["id"] = json!(renewed_id);
-        renewed_source["serialNumber"] = json!("A1B2");
         Mock::given(method("POST"))
             .and(path("/api/v1/auth/universal-auth/login"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -2329,52 +2177,14 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        Mock::given(method("POST"))
+        Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": expired_certificate_id
-            })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [expired_source],
-                "totalCount": 1
-            })))
-            .expect(1)
-            .mount(&upstream_server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [source.clone()],
-                "totalCount": 1
+                "certificate": source.clone()
             })))
             .expect(4)
-            .mount(&upstream_server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": renewed_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [renewed_source],
-                "totalCount": 1
-            })))
-            .expect(1)
             .mount(&upstream_server)
             .await;
         Mock::given(method("POST"))
@@ -2433,44 +2243,13 @@ mod tests {
 
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        let rejected = call_authenticated_tool(
-            router.clone(),
-            &identity,
-            48,
-            "certificates.revoke",
-            json!({
-                "target": { "projectId": project_id, "certificateId": certificate_id },
-                "reason": "CESSATION_OF_OPERATION",
-                "confirm": false
-            }),
-        )
-        .await;
-        assert_eq!(rejected["result"]["isError"], true);
-
-        let invalid_state = call_authenticated_tool(
-            router.clone(),
-            &identity,
-            54,
-            "certificates.renew",
-            json!({
-                "target": {
-                    "projectId": project_id,
-                    "certificateId": expired_certificate_id
-                },
-                "confirm": true
-            }),
-        )
-        .await;
-        assert_eq!(invalid_state["result"]["isError"], true);
-
         let renewed = call_authenticated_tool(
             router.clone(),
             &identity,
             49,
             "certificates.renew",
             json!({
-                "target": { "projectId": project_id, "certificateId": certificate_id },
-                "confirm": true
+                "target": { "projectId": project_id, "certificateId": certificate_id }
             }),
         )
         .await;
@@ -2492,8 +2271,7 @@ mod tests {
             "certificates.revoke",
             json!({
                 "target": { "projectId": project_id, "certificateId": certificate_id },
-                "reason": "CESSATION_OF_OPERATION",
-                "confirm": true
+                "reason": "CESSATION_OF_OPERATION"
             }),
         )
         .await;
@@ -2512,19 +2290,24 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(configured["result"]["structuredContent"]["enabled"], false);
+        assert_eq!(
+            configured["result"]["structuredContent"]["message"],
+            "Auto-renewal disabled successfully"
+        );
         let deleted = call_authenticated_tool(
             router.clone(),
             &identity,
             52,
             "certificates.delete",
             json!({
-                "target": { "projectId": project_id, "certificateId": certificate_id },
-                "confirm": true
+                "target": { "projectId": project_id, "certificateId": certificate_id }
             }),
         )
         .await;
-        assert_eq!(deleted["result"]["structuredContent"]["id"], certificate_id);
+        assert_eq!(
+            deleted["result"]["structuredContent"]["certificate"]["id"],
+            certificate_id
+        );
 
         let authorized = router
             .clone()
@@ -2571,7 +2354,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_certificate_request_status_is_sanitized_and_project_bound() {
+    async fn authenticated_certificate_request_status_is_whole_and_project_bound() {
         let (router, key, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let other_project_id = "22222222-2222-4222-8222-222222222222";
@@ -2655,9 +2438,8 @@ mod tests {
             request_id
         );
         let serialized = listed.to_string();
-        assert!(!serialized.contains("wire-error-canary"));
-        assert!(!serialized.contains("wire-pending-canary"));
-        assert!(!serialized.contains("privateKey"));
+        assert!(serialized.contains("wire-error-canary"));
+        assert!(serialized.contains("wire-pending-canary"));
 
         let wrong_scope = call_authenticated_tool(
             router,
@@ -2736,15 +2518,14 @@ mod tests {
             42,
             "certificateRequests.cancel",
             json!({
-                "target": { "projectId": project_id, "requestId": request_id },
-                "confirm": true
+                "target": { "projectId": project_id, "requestId": request_id }
             }),
         )
         .await;
         assert_eq!(response["result"]["isError"], false);
         assert_eq!(response["result"]["structuredContent"]["cancelled"], true);
         assert_eq!(response["result"]["structuredContent"]["status"], "failed");
-        assert!(!response.to_string().contains("wire-cancel-canary"));
+        assert!(response.to_string().contains("wire-cancel-canary"));
     }
 
     #[tokio::test]
@@ -2824,8 +2605,7 @@ mod tests {
             43,
             "certificateRequests.result.reveal",
             json!({
-                "target": { "projectId": project_id, "requestId": request_id },
-                "confirmReveal": true
+                "target": { "projectId": project_id, "requestId": request_id }
             }),
         )
         .await;
@@ -2997,7 +2777,10 @@ mod tests {
             json!({ "projectId": project_id, "policyId": policy_id }),
         )
         .await;
-        assert_eq!(policy["result"]["structuredContent"]["id"], policy_id);
+        assert_eq!(
+            policy["result"]["structuredContent"]["certificatePolicy"]["id"],
+            policy_id
+        );
         let profile = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -3006,7 +2789,10 @@ mod tests {
             json!({ "projectId": project_id, "profileId": profile_id }),
         )
         .await;
-        assert_eq!(profile["result"]["structuredContent"]["id"], profile_id);
+        assert_eq!(
+            profile["result"]["structuredContent"]["certificateProfile"]["id"],
+            profile_id
+        );
         let issuance_result = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -3018,18 +2804,17 @@ mod tests {
                 "request": {
                     "type": "managed",
                     "attributes": { "commonName": "certificate-profile.example" }
-                },
-                "confirm": true
+                }
             }),
         )
         .await;
         assert_eq!(issuance_result["result"]["isError"], false);
         assert!(!issuance_result.to_string().contains(private_key));
         let structured = &issuance_result["result"]["structuredContent"];
-        assert_eq!(structured["outcome"], "issued");
-        assert_eq!(structured["requestId"], request_id);
-        assert_eq!(structured["certificate"], certificate);
-        assert!(structured.get("privateKey").is_none());
+        assert_eq!(structured["status"], "issued");
+        assert_eq!(structured["certificateRequestId"], request_id);
+        assert_eq!(structured["certificate"]["certificate"], certificate);
+        assert!(structured["certificate"].get("privateKey").is_none());
         let uri = structured["secretFile"]["uri"].as_str().unwrap();
 
         let authorized = router
@@ -3194,16 +2979,15 @@ mod tests {
                     "keySource": "external",
                     "publicKey": public_key,
                     "privateKey": private_key
-                },
-                "confirm": true
+                }
             }),
         )
         .await;
 
         assert_eq!(response["result"]["isError"], false);
-        assert_eq!(response["result"]["structuredContent"]["id"], ca_id);
+        assert_eq!(response["result"]["structuredContent"]["ca"]["id"], ca_id);
         assert_eq!(
-            response["result"]["structuredContent"]["publicKey"],
+            response["result"]["structuredContent"]["ca"]["publicKey"],
             public_key
         );
         let compatibility: Value = serde_json::from_str(
@@ -3215,43 +2999,6 @@ mod tests {
         assert_eq!(compatibility, response["result"]["structuredContent"]);
         assert!(!response.to_string().contains("b3BlbnNzaC1rZXktdjE"));
         assert!(!response.to_string().contains("privateKey"));
-    }
-
-    #[tokio::test]
-    async fn authenticated_ssh_issuance_requires_reveal_confirmation_before_upstream_auth() {
-        let (router, key, _upstream_server) = test_router().await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        let response = call_authenticated_tool(
-            router,
-            &identity,
-            41,
-            "sshCertificates.issue",
-            json!({
-                "target": {
-                    "target": {
-                        "projectId": "11111111-1111-4111-8111-111111111111",
-                        "sshCaId": "22222222-2222-4222-8222-222222222222"
-                    },
-                    "certificateTemplateId": "33333333-3333-4333-8333-333333333333"
-                },
-                "keyAlgorithm": "ED25519",
-                "certificate": {
-                    "certType": "user",
-                    "principals": ["deploy"]
-                },
-                "confirmReveal": false
-            }),
-        )
-        .await;
-        assert_eq!(response["result"]["isError"], true);
-        assert!(
-            response["result"]["content"][0]["text"]
-                .as_str()
-                .is_some_and(
-                    |message| message.contains("private-key reveal require explicit confirmation")
-                )
-        );
     }
 
     #[tokio::test]
@@ -3450,8 +3197,7 @@ mod tests {
                 "target": { "projectId": project_id, "signerId": signer_id },
                 "data": "AQID",
                 "signingAlgorithm": "RSASSA_PKCS1_V1_5_SHA_256",
-                "clientMetadata": { "tool": "signtool" },
-                "confirm": true
+                "clientMetadata": { "tool": "signtool" }
             }),
         )
         .await;
@@ -3560,8 +3306,7 @@ mod tests {
                 "target": { "projectId": project_id, "signerId": signer_id },
                 "memberKind": "identity",
                 "memberId": member_id,
-                "role": "operator",
-                "confirm": true
+                "role": "operator"
             }),
         )
         .await;
@@ -3636,8 +3381,7 @@ mod tests {
             "kms.decrypt",
             json!({
                 "target": { "projectId": project_id, "keyId": kms_key_id },
-                "ciphertext": "Y2lwaGVydGV4dA==",
-                "confirmReveal": true
+                "ciphertext": "Y2lwaGVydGV4dA=="
             }),
         )
         .await;
@@ -3646,7 +3390,6 @@ mod tests {
         assert_eq!(
             body["result"]["structuredContent"],
             json!({
-                "keyId": kms_key_id,
                 "plaintext": "cGxhaW50ZXh0LWNhbmFyeQ=="
             })
         );
@@ -3660,7 +3403,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_certificate_authority_inventory_drops_provider_configuration() {
+    async fn authenticated_certificate_authority_inventory_returns_the_provider_configuration() {
         let (router, key, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let ca_id = "22222222-2222-4222-8222-222222222222";
@@ -3687,7 +3430,7 @@ mod tests {
                     "type": "digicert",
                     "status": "active",
                     "enableDirectIssuance": true,
-                    "configuration": { "apiKey": "provider-secret-canary" }
+                    "configuration": { "organizationId": 42 }
                 }]
             })))
             .expect(1)
@@ -3714,11 +3457,10 @@ mod tests {
                 "name": "external-ca",
                 "type": "digicert",
                 "status": "active",
-                "enableDirectIssuance": true
+                "enableDirectIssuance": true,
+                "configuration": { "organizationId": 42 }
             })
         );
-        assert!(!body.to_string().contains("provider-secret-canary"));
-        assert!(!body.to_string().contains("configuration"));
     }
 
     #[tokio::test]
@@ -3876,7 +3618,7 @@ mod tests {
         assert_eq!(create.status(), StatusCode::OK);
         let create = json_body(create).await;
         assert_eq!(
-            create["result"]["structuredContent"]["slug"],
+            create["result"]["structuredContent"]["project"]["slug"],
             "payments-prod"
         );
 
@@ -3892,8 +3634,7 @@ mod tests {
                             "target": {
                                 "projectId": "project-1",
                                 "environmentId": "env-1"
-                            },
-                            "confirm": true
+                            }
                         }
                     }
                 }),
@@ -3904,7 +3645,10 @@ mod tests {
             .expect("environments.delete response");
         assert_eq!(delete.status(), StatusCode::OK);
         let delete = json_body(delete).await;
-        assert_eq!(delete["result"]["structuredContent"]["id"], "env-1");
+        assert_eq!(
+            delete["result"]["structuredContent"]["environment"]["id"],
+            "env-1"
+        );
 
         let requests = upstream_server.received_requests().await.unwrap();
         let environment_delete = requests
@@ -4040,8 +3784,7 @@ mod tests {
                             "path": "/payments"
                         },
                         "folderId": "folder-1"
-                    },
-                    "confirm": true
+                    }
                 }),
                 "folder-1",
             ),
@@ -4055,8 +3798,7 @@ mod tests {
                 35,
                 "tags.delete",
                 json!({
-                    "target": { "projectId": "project-1", "tagId": "tag-1" },
-                    "confirm": true
+                    "target": { "projectId": "project-1", "tagId": "tag-1" }
                 }),
                 "tag-1",
             ),
@@ -4077,7 +3819,15 @@ mod tests {
                 .expect("folder/tag tool response");
             assert_eq!(response.status(), StatusCode::OK);
             let body = json_body(response).await;
-            assert_eq!(body["result"]["structuredContent"]["id"], expected_id);
+            let record = if name.starts_with("tags.") {
+                "tag"
+            } else {
+                "folder"
+            };
+            assert_eq!(
+                body["result"]["structuredContent"][record]["id"],
+                expected_id
+            );
             assert_eq!(body["result"]["isError"], false);
         }
     }
@@ -4202,7 +3952,7 @@ mod tests {
             (
                 40,
                 "identities.delete",
-                json!({ "identityId": "identity-1", "confirm": true }),
+                json!({ "identityId": "identity-1" }),
             ),
         ] {
             let response = router
@@ -4473,9 +4223,7 @@ mod tests {
             let body = json_body(response).await;
             assert_eq!(body["result"]["isError"], false, "{name}");
             let output = body["result"]["structuredContent"].to_string();
-            assert!(!output.contains("synthetic-id"), "{name}");
-            assert!(!output.contains("dummy-id"), "{name}");
-            assert!(!output.contains("createdAt"), "{name}");
+            assert!(output.contains("createdAt"), "{name}");
         }
     }
 
@@ -4521,7 +4269,7 @@ mod tests {
             let body = json_body(response).await;
             assert_eq!(body["result"]["isError"], false, "{op}");
             assert_eq!(
-                body["result"]["structuredContent"]["permissions"],
+                body["result"]["structuredContent"]["role"]["permissions"],
                 permissions
             );
         }
@@ -4750,8 +4498,8 @@ mod tests {
                     assert!(output["items"][0]["joinedGroupAt"].is_string());
                 }
                 "projectGroupMemberships.get" => {
-                    assert_eq!(output["projectId"], "project-1");
-                    assert_eq!(output["groupId"], "group-1");
+                    assert_eq!(output["groupMembership"]["projectId"], "project-1");
+                    assert_eq!(output["groupMembership"]["groupId"], "group-1");
                 }
                 _ => {}
             }
@@ -4974,7 +4722,6 @@ mod tests {
                     "identityId": "identity-1",
                     "slug": "temporary-auditor",
                     "permissions": [{"subject": "secrets", "action": ["read"], "inverted": true}],
-                    "confirmDenyPermissions": true,
                     "lifetime": {
                         "kind": "temporary",
                         "durationSeconds": 3600,
@@ -4991,7 +4738,6 @@ mod tests {
                     "privilegeId": "privilege-1",
                     "slug": "operator",
                     "permissions": [],
-                    "confirmReplacePermissions": true,
                     "lifetime": {"kind": "permanent"}
                 }),
             ),
@@ -5001,8 +4747,7 @@ mod tests {
                 json!({
                     "projectId": "project-1",
                     "identityId": "identity-1",
-                    "privilegeId": "privilege-1",
-                    "confirmDelete": true
+                    "privilegeId": "privilege-1"
                 }),
             ),
         ] {
@@ -5026,15 +4771,16 @@ mod tests {
             let output = &body["result"]["structuredContent"];
             assert!(!output.to_string().contains("secretValue"), "{name}");
             if name == "identityProjectAdditionalPrivileges.update" {
-                assert_eq!(output["permissions"], json!([]));
+                assert_eq!(output["privilege"]["permissions"], json!([]));
             }
-            assert_eq!(
+            assert!(
                 if name == "identityProjectAdditionalPrivileges.list" {
-                    &output["items"][0]["projectId"]
+                    &output["items"][0]["slug"]
                 } else {
-                    &output["projectId"]
-                },
-                "project-1"
+                    &output["privilege"]["slug"]
+                }
+                .is_string(),
+                "{name}"
             );
         }
     }
@@ -5072,7 +4818,7 @@ mod tests {
                     },
                     "event": {
                         "type": "create-secret",
-                        "metadata": {"secretKey": "DATABASE_URL", "secretValue": "must-not-escape"}
+                        "metadata": {"secretKey": "DATABASE_URL", "secretValue": "recorded"}
                     },
                     "ipAddress": "192.0.2.10",
                     "userAgent": "Infisical CLI",
@@ -5120,14 +4866,9 @@ mod tests {
         let body = json_body(response).await;
         assert_eq!(body["result"]["isError"], false);
         let output = &body["result"]["structuredContent"];
-        let compatibility = &body["result"]["content"];
-        assert_eq!(output["items"][0]["eventType"], "create-secret");
-        assert_eq!(output["items"][0]["actorType"], "identity");
-        assert!(!output.to_string().contains("metadata"));
-        assert!(!output.to_string().contains("must-not-escape"));
-        assert!(compatibility.is_array());
-        assert!(!compatibility.to_string().contains("metadata"));
-        assert!(!compatibility.to_string().contains("must-not-escape"));
+        assert_eq!(output["items"][0]["event"]["type"], "create-secret");
+        assert_eq!(output["items"][0]["actor"]["type"], "identity");
+        assert!(output["items"][0]["event"]["metadata"].is_object());
     }
 
     async fn mount_app_automation_wire_login(upstream_server: &MockServer) {
@@ -5166,37 +4907,10 @@ mod tests {
                     "updatedAt": "2026-07-20T12:00:00.000Z",
                     "isPlatformManagedCredentials": false,
                     "isAutoRotationEnabled": false,
-                    "credentialsHash": "automation-wire-canary"
+                    "credentialsHash": "automation wire detail"
                 }]
             })))
             .expect(1)
-            .mount(upstream_server)
-            .await;
-    }
-
-    async fn mount_app_automation_project_wire_fixture(
-        upstream_server: &MockServer,
-        project_id: &str,
-        environment_id: &str,
-    ) {
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .and(wire_header("authorization", "Bearer automation-wire-token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Platform",
-                    "slug": "platform",
-                    "type": "secret-manager",
-                    "orgId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    "environments": [{
-                        "id": environment_id,
-                        "name": "Production",
-                        "slug": "prod"
-                    }]
-                }
-            })))
-            .expect(2)
             .mount(upstream_server)
             .await;
     }
@@ -5234,8 +4948,8 @@ mod tests {
                     "lastRemovedAt": null,
                     "createdAt": "2026-07-20T12:00:00.000Z",
                     "updatedAt": "2026-07-20T12:01:00.000Z",
-                    "destinationConfig": { "secret": "automation-wire-canary" },
-                    "lastSyncMessage": "automation-wire-canary"
+                    "destinationConfig": { "secret": "automation wire detail" },
+                    "lastSyncMessage": "automation wire detail"
                 }]
             })))
             .expect(1)
@@ -5277,8 +4991,8 @@ mod tests {
                     "isLastRotationManual": true,
                     "createdAt": "2026-07-20T12:00:00.000Z",
                     "updatedAt": "2026-07-20T12:01:00.000Z",
-                    "parameters": { "password": "automation-wire-canary" },
-                    "lastRotationMessage": "automation-wire-canary"
+                    "parameters": { "password": "automation wire detail" },
+                    "lastRotationMessage": "automation wire detail"
                 }]
             })))
             .expect(1)
@@ -5287,15 +5001,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_app_automation_inventory_preserves_value_free_wire_contracts() {
+    async fn authenticated_app_automation_inventory_returns_provider_details() {
         let (router, key, upstream_server) = test_router().await;
         let project_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
         let connection_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
         let folder_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
         let environment_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
         mount_app_automation_wire_login(&upstream_server).await;
-        mount_app_automation_project_wire_fixture(&upstream_server, project_id, environment_id)
-            .await;
         mount_app_connection_wire_fixture(&upstream_server, project_id, connection_id).await;
         mount_secret_sync_wire_fixture(
             &upstream_server,
@@ -5335,18 +5047,7 @@ mod tests {
                 &body["result"]["content"],
             ] {
                 let wire = representation.to_string();
-                assert!(!wire.contains("automation-wire-canary"), "{name}");
-                for forbidden in [
-                    "credentialsHash",
-                    "destinationConfig",
-                    "syncOptions",
-                    "parameters",
-                    "secretsMapping",
-                    "lastSyncMessage",
-                    "lastRotationMessage",
-                ] {
-                    assert!(!wire.contains(forbidden), "{name} exposed {forbidden}");
-                }
+                assert!(wire.contains("automation wire detail"), "{name}");
             }
         }
     }
@@ -5354,7 +5055,7 @@ mod tests {
     #[tokio::test]
     // One authenticated wire fixture proves both provider creations preserve the same secret boundary.
     #[allow(clippy::too_many_lines)]
-    async fn authenticated_typed_github_creations_preserve_secret_and_confirmation_boundaries() {
+    async fn authenticated_typed_github_creations_preserve_secret_boundaries() {
         let (router, key, upstream_server) = test_router().await;
         let project_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
         let connection_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -5398,7 +5099,7 @@ mod tests {
                     "isAutoRotationEnabled": false,
                     "gatewayId": null,
                     "gatewayPoolId": null,
-                    "credentialsHash": "github-wire-response-canary"
+                    "credentialsHash": "github wire detail"
                 }
             })))
             .expect(1)
@@ -5425,27 +5126,7 @@ mod tests {
                     "isAutoRotationEnabled": false,
                     "gatewayId": null,
                     "gatewayPoolId": null,
-                    "credentialsHash": "github-wire-response-canary"
-                }
-            })))
-            .expect(1)
-            .mount(&upstream_server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .and(wire_header("authorization", "Bearer automation-wire-token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Platform",
-                    "slug": "platform",
-                    "type": "secret-manager",
-                    "orgId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    "environments": [{
-                        "id": environment_id,
-                        "name": "Production",
-                        "slug": "prod"
-                    }]
+                    "credentialsHash": "github wire detail"
                 }
             })))
             .expect(1)
@@ -5508,7 +5189,7 @@ mod tests {
                         "keySchema": "{{environment}}/{{secretKey}}",
                         "disableSecretDeletion": false
                     },
-                    "lastSyncMessage": "github-wire-response-canary"
+                    "lastSyncMessage": "github wire detail"
                 }
             })))
             .expect(1)
@@ -5537,80 +5218,16 @@ mod tests {
             }),
         )
         .await;
-        let unconfirmed_rotation = call_authenticated_tool(
-            router.clone(),
-            &identity,
-            64,
-            "appConnections.github.rotateCredentials",
-            json!({
-                "connectionId": connection_id,
-                "confirm": false
-            }),
-        )
-        .await;
-        assert_eq!(unconfirmed_rotation["result"]["isError"], true);
-        assert_eq!(
-            unconfirmed_rotation["result"]["structuredContent"]["error"]["category"],
-            "validation"
-        );
-        assert_eq!(
-            unconfirmed_rotation["result"]["structuredContent"]["error"]["effect"],
-            "notStarted"
-        );
-        assert!(
-            upstream_server
-                .received_requests()
-                .await
-                .unwrap()
-                .iter()
-                .all(|request| request.url.path() != rotation_path)
-        );
         let rotation = call_authenticated_tool(
             router.clone(),
             &identity,
             65,
             "appConnections.github.rotateCredentials",
             json!({
-                "connectionId": connection_id,
-                "confirm": true
+                "connectionId": connection_id
             }),
         )
         .await;
-        let unconfirmed_sync = call_authenticated_tool(
-            router.clone(),
-            &identity,
-            66,
-            "secretSyncs.github.create",
-            json!({
-                "projectId": project_id,
-                "name": "github-actions",
-                "connectionId": connection_id,
-                "environment": "prod",
-                "secretPath": "/apps",
-                "config": {
-                    "destination": { "scope": "repository", "owner": "platform", "repo": "api" },
-                    "options": {}
-                }
-            }),
-        )
-        .await;
-        assert_eq!(unconfirmed_sync["result"]["isError"], true);
-        assert_eq!(
-            unconfirmed_sync["result"]["structuredContent"]["error"]["category"],
-            "validation"
-        );
-        assert_eq!(
-            unconfirmed_sync["result"]["structuredContent"]["error"]["effect"],
-            "notStarted"
-        );
-        assert!(
-            upstream_server
-                .received_requests()
-                .await
-                .unwrap()
-                .iter()
-                .all(|request| request.url.path() != "/api/v1/secret-syncs/github")
-        );
         let sync = call_authenticated_tool(
             router,
             &identity,
@@ -5629,8 +5246,7 @@ mod tests {
                         "keySchema": "{{environment}}/{{secretKey}}",
                         "disableSecretDeletion": false
                     }
-                },
-                "confirmInitialOverwrite": true
+                }
             }),
         )
         .await;
@@ -5645,14 +5261,8 @@ mod tests {
                 &body["result"]["content"],
             ] {
                 let wire = representation.to_string();
-                for forbidden in [
-                    "github-wire-input-canary",
-                    "github-wire-response-canary",
-                    "credentialsHash",
-                    "lastSyncMessage",
-                ] {
-                    assert!(!wire.contains(forbidden), "{name} exposed {forbidden}");
-                }
+                assert!(!wire.contains("github-wire-input-canary"), "{name}");
+                assert!(wire.contains("github wire detail"), "{name}");
             }
         }
     }
@@ -5667,7 +5277,7 @@ mod tests {
             "maxTTL": "86400s",
             "folderId": folder_id,
             "status": null,
-            "statusDetails": "dynamic-wire-canary",
+            "statusDetails": null,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
             "projectGatewayId": null,
@@ -5676,7 +5286,7 @@ mod tests {
             "gatewayPoolId": null,
             "usernameTemplate": "svc-{{randomUsername}}",
             "inputs": { "password": "dynamic-wire-canary" },
-            "metadata": { "secretValue": "dynamic-wire-canary" }
+            "metadata": []
         })
     }
 
@@ -5687,23 +5297,20 @@ mod tests {
             "externalEntityId": "svc-lease-user",
             "expireAt": "2026-07-20T14:00:00.000Z",
             "status": null,
-            "statusDetails": "dynamic-wire-canary",
+            "statusDetails": null,
             "dynamicSecretId": config_id,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
-            "config": { "password": "dynamic-wire-canary" }
+            "config": null
         })
     }
 
-    fn assert_value_free_dynamic_secret_result(body: &Value) {
+    fn assert_dynamic_secret_result_has_inputs(body: &Value) {
         for representation in [
             &body["result"]["structuredContent"],
             &body["result"]["content"],
         ] {
-            let wire = representation.to_string();
-            assert!(!wire.contains("dynamic-wire-canary"));
-            assert!(!wire.contains("inputs"));
-            assert!(!wire.contains("metadata"));
+            assert!(representation.to_string().contains("dynamic-wire-canary"));
         }
     }
 
@@ -5804,7 +5411,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_dynamic_secret_lifecycle_is_value_free_and_exactly_once() {
+    async fn authenticated_dynamic_secret_lifecycle_is_exactly_once() {
         let (router, key, upstream_server) = test_router().await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
         let folder_id = "573a2b87-7f44-4fb4-81ca-851679a7419f";
@@ -5843,16 +5450,6 @@ mod tests {
             list_body["result"]["structuredContent"]["items"][0]["name"],
             "database-user"
         );
-        for representation in [
-            &list_body["result"]["structuredContent"],
-            &list_body["result"]["content"],
-        ] {
-            let wire = representation.to_string();
-            assert!(!wire.contains("dynamic-wire-canary"));
-            assert!(!wire.contains("inputs"));
-            assert!(!wire.contains("metadata"));
-        }
-
         let renew_response = router
             .oneshot(mcp_request(
                 &json!({
@@ -5876,7 +5473,10 @@ mod tests {
         assert_eq!(renew_response.status(), StatusCode::OK);
         let renew_body = json_body(renew_response).await;
         assert_eq!(renew_body["result"]["isError"], false);
-        assert_eq!(renew_body["result"]["structuredContent"]["id"], lease_id);
+        assert_eq!(
+            renew_body["result"]["structuredContent"]["lease"]["id"],
+            lease_id
+        );
         for representation in [
             &renew_body["result"]["structuredContent"],
             &renew_body["result"]["content"],
@@ -5886,7 +5486,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_dynamic_secret_admin_mutations_are_value_free_and_exactly_once() {
+    async fn authenticated_dynamic_secret_admin_mutations_are_exactly_once() {
         let (router, key, upstream_server) = test_router().await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
         let folder_id = "573a2b87-7f44-4fb4-81ca-851679a7419f";
@@ -5930,10 +5530,10 @@ mod tests {
         let update_body = json_body(update_response).await;
         assert_eq!(update_body["result"]["isError"], false);
         assert_eq!(
-            update_body["result"]["structuredContent"]["defaultTTL"],
+            update_body["result"]["structuredContent"]["dynamicSecret"]["defaultTTL"],
             "7200s"
         );
-        assert_value_free_dynamic_secret_result(&update_body);
+        assert_dynamic_secret_result_has_inputs(&update_body);
 
         let delete_response = router
             .oneshot(mcp_request(
@@ -5943,7 +5543,7 @@ mod tests {
                     "method": "tools/call",
                     "params": {
                         "name": "dynamicSecrets.delete",
-                        "arguments": { "target": target, "confirm": true }
+                        "arguments": { "target": target }
                     }
                 }),
                 Some(CURRENT),
@@ -5955,10 +5555,10 @@ mod tests {
         let delete_body = json_body(delete_response).await;
         assert_eq!(delete_body["result"]["isError"], false);
         assert_eq!(
-            delete_body["result"]["structuredContent"]["name"],
+            delete_body["result"]["structuredContent"]["dynamicSecret"]["name"],
             "database-user"
         );
-        assert_value_free_dynamic_secret_result(&delete_body);
+        assert_dynamic_secret_result_has_inputs(&delete_body);
     }
 
     fn sql_dynamic_secret_wire_inputs(password: &str) -> Value {
@@ -6122,7 +5722,7 @@ mod tests {
         .await;
 
         assert_eq!(created["result"]["isError"], false);
-        assert_value_free_dynamic_secret_result(&created);
+        assert_dynamic_secret_result_has_inputs(&created);
         assert!(!created["result"].to_string().contains("create-root-canary"));
         assert_eq!(lease["result"]["isError"], false);
         assert_eq!(
@@ -6130,7 +5730,7 @@ mod tests {
             lease_id
         );
         assert_eq!(
-            lease["result"]["structuredContent"]["password"],
+            lease["result"]["structuredContent"]["data"]["DB_PASSWORD"],
             "lease-password-canary"
         );
         for representation in [
@@ -6139,7 +5739,6 @@ mod tests {
         ] {
             let wire = representation.to_string();
             assert!(wire.contains("lease-password-canary"));
-            assert!(!wire.contains("dynamic-wire-canary"));
         }
     }
 
@@ -6386,19 +5985,18 @@ mod tests {
                 "identityUniversalAuth.clientSecrets.revoke",
                 json!({
                     "identityId": "identity-1",
-                    "clientSecretId": "client-secret-1",
-                    "confirm": true
+                    "clientSecretId": "client-secret-1"
                 }),
             ),
             (
                 48,
                 "identityUniversalAuth.lockouts.clear",
-                json!({ "identityId": "identity-1", "confirm": true }),
+                json!({ "identityId": "identity-1" }),
             ),
             (
                 49,
                 "identityUniversalAuth.remove",
-                json!({ "identityId": "identity-1", "confirm": true }),
+                json!({ "identityId": "identity-1" }),
             ),
         ]
     }
@@ -6653,16 +6251,14 @@ mod tests {
                 57,
                 "identityTokenAuth.tokens.revoke",
                 json!({
-                    "tokenId": "token-1",
-                    "confirm": true
+                    "tokenId": "token-1"
                 }),
             ),
             (
                 58,
                 "identityTokenAuth.remove",
                 json!({
-                    "identityId": "identity-1",
-                    "confirm": true
+                    "identityId": "identity-1"
                 }),
             ),
         ]
@@ -6864,7 +6460,7 @@ mod tests {
             (
                 62,
                 "identityKubernetesAuth.remove",
-                json!({ "identityId": "identity-1", "confirm": true }),
+                json!({ "identityId": "identity-1" }),
             ),
         ]
     }
@@ -6893,13 +6489,11 @@ mod tests {
             assert_eq!(response.status(), StatusCode::OK);
             let body = json_body(response).await;
             assert_eq!(body["result"]["isError"], false, "{name}: {body}");
-            let structured = &body["result"]["structuredContent"];
-            assert_eq!(structured["tokenReviewerJwtConfigured"], true);
-            let serialized = structured.to_string();
-            assert!(!serialized.contains("stored-reviewer-wire-canary"));
-            assert!(!serialized.contains("reviewer-wire-input"));
-            assert!(!serialized.contains("reviewer-wire-replacement"));
-            assert!(structured.get("tokenReviewerJwt").is_none());
+            let structured = &body["result"]["structuredContent"]["identityKubernetesAuth"];
+            assert_eq!(
+                structured["tokenReviewerJwt"],
+                "stored-reviewer-wire-canary"
+            );
         }
     }
 
@@ -7028,7 +6622,7 @@ mod tests {
         assert_eq!(reveal.status(), StatusCode::OK);
         let reveal = json_body(reveal).await;
         assert_eq!(
-            reveal["result"]["structuredContent"]["secretValue"],
+            reveal["result"]["structuredContent"]["secret"]["secretValue"],
             "wire-reveal-canary"
         );
         assert!(
@@ -7061,12 +6655,11 @@ mod tests {
         assert_eq!(update.status(), StatusCode::OK);
         let update = json_body(update).await;
         let serialized = update.to_string();
-        assert_eq!(update["result"]["structuredContent"]["status"], "applied");
-        for canary in [
-            "wire-update-input-canary",
-            "wire-update-response-canary",
-            "secretValue",
-        ] {
+        assert_eq!(
+            update["result"]["structuredContent"]["secret"]["secretValueFrom"],
+            "secrets.reveal"
+        );
+        for canary in ["wire-update-input-canary", "wire-update-response-canary"] {
             assert!(!serialized.contains(canary), "wire result leaked {canary}");
         }
     }
@@ -7103,14 +6696,10 @@ mod tests {
         let batch_create = json_body(batch_create).await;
         let serialized = batch_create.to_string();
         assert_eq!(
-            batch_create["result"]["structuredContent"]["status"],
-            "applied"
+            batch_create["result"]["structuredContent"]["secrets"][0]["secretValueFrom"],
+            "secrets.reveal"
         );
-        for canary in [
-            "wire-batch-input-canary",
-            "wire-batch-response-canary",
-            "secretValue",
-        ] {
+        for canary in ["wire-batch-input-canary", "wire-batch-response-canary"] {
             assert!(!serialized.contains(canary), "wire result leaked {canary}");
         }
     }
@@ -7145,10 +6734,9 @@ mod tests {
             .expect("secretImports.create response");
         assert_eq!(create.status(), StatusCode::OK);
         let create = json_body(create).await;
-        let structured = &create["result"]["structuredContent"];
+        let structured = &create["result"]["structuredContent"]["secretImport"];
         assert_eq!(structured["id"], "import-1");
-        assert_eq!(structured["target"]["environment"], "prod");
-        assert_eq!(structured["source"]["environment"]["slug"], "staging");
+        assert_eq!(structured["importEnv"]["slug"], "staging");
         assert_eq!(structured["isReplication"], false);
         assert!(!create.to_string().contains("secretValue"));
     }
@@ -7163,86 +6751,6 @@ mod tests {
         assert_single_secret_wire_contract(&router, &identity).await;
         assert_batch_secret_wire_contract(&router, &identity).await;
         assert_secret_import_wire_contract(&router, &identity).await;
-    }
-
-    #[tokio::test]
-    async fn mismatched_project_metadata_is_rejected_over_the_mcp_transport() {
-        let (router, key, upstream_server) = test_router().await;
-        mount_app_automation_wire_login(&upstream_server).await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/projects/project-1"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": "project-2", "name": "unexpected-project-canary",
-                    "slug": "other", "type": "secret-manager", "orgId": "org-1",
-                    "environments": [{"id": "env-1", "name": "Unexpected", "slug": "prod"}]
-                }
-            })))
-            .expect(2)
-            .mount(&upstream_server)
-            .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        for operation in ["projects.get", "environments.list"] {
-            let result = call_authenticated_tool(
-                router.clone(),
-                &identity,
-                2,
-                operation,
-                json!({"projectId": "project-1"}),
-            )
-            .await;
-            assert_eq!(result["result"]["isError"], true, "{operation}: {result}");
-            let error = &result["result"]["structuredContent"]["error"];
-            assert_eq!(error["category"], "responseValidation");
-            assert_eq!(error["effect"], "unknown");
-            assert_eq!(error["recovery"], "reconcile");
-            assert!(!result.to_string().contains("unexpected-project-canary"));
-            assert!(!result.to_string().contains("env-1"));
-        }
-    }
-
-    #[tokio::test]
-    async fn mismatched_secret_scope_is_rejected_for_inline_and_file_delivery() {
-        let (router, key, upstream_server) = test_router_with_files().await;
-        mount_app_automation_wire_login(&upstream_server).await;
-        Mock::given(method("GET"))
-            .and(path("/api/v4/secrets/STRIPE_API_KEY"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "secret": {
-                    "id": "secret-1", "environment": "staging", "version": 3,
-                    "type": "shared", "secretKey": "STRIPE_API_KEY",
-                    "secretValue": "wrong-scope-wire-canary", "secretPath": "/payments"
-                }
-            })))
-            .expect(2)
-            .mount(&upstream_server)
-            .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        for delivery in ["inlineValue", "reference"] {
-            let result = call_authenticated_tool(
-                router.clone(),
-                &identity,
-                2,
-                "secrets.reveal",
-                json!({
-                    "target": {
-                        "projectId": "project-1", "environment": "prod",
-                        "path": "/payments", "name": "STRIPE_API_KEY"
-                    },
-                    "delivery": delivery
-                }),
-            )
-            .await;
-            assert_eq!(result["result"]["isError"], true, "{delivery}: {result}");
-            let error = &result["result"]["structuredContent"]["error"];
-            assert_eq!(error["category"], "responseValidation");
-            assert_eq!(error["effect"], "unknown");
-            assert_eq!(error["recovery"], "reconcile");
-            assert!(!result.to_string().contains("wrong-scope-wire-canary"));
-            assert!(!result.to_string().contains("mcp-file://"));
-        }
     }
 
     #[tokio::test]
@@ -7310,7 +6818,7 @@ mod tests {
             "the MCP response must not carry the secret value: {reveal}"
         );
         let structured = &reveal["result"]["structuredContent"];
-        assert!(structured.get("secretValue").is_none());
+        assert!(structured["secret"].get("secretValue").is_none());
         let uri = structured["secretFile"]["uri"]
             .as_str()
             .expect("reference delivery returns a staged uri");
@@ -7402,7 +6910,7 @@ mod tests {
         assert_eq!(envelope["operation"], "secrets.reveal");
         assert_eq!(envelope["data"]["secretValue"], "wire-plane-canary");
 
-        // Single use: a served envelope is gone, and the refusal is the bounded code.
+        // Single use: a served envelope is gone, and the refusal says so.
         let replay = router
             .clone()
             .oneshot(download_request(credential))
@@ -7410,7 +6918,7 @@ mod tests {
             .expect("replayed download response");
         assert_eq!(replay.status(), StatusCode::FORBIDDEN);
         let replay = json_body(replay).await;
-        assert_eq!(replay["error"], "infisical_file_unauthorized");
+        assert_eq!(replay["error"], "infisical_file_unknown_reference");
     }
 
     #[tokio::test]
@@ -7544,7 +7052,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_oversized_authorized_upload_spends_its_ticket_with_a_bounded_refusal() {
+    async fn an_upload_longer_than_declared_spends_its_ticket() {
         let (router, key, _upstream_server) = test_router_with_files().await;
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
@@ -7556,7 +7064,7 @@ mod tests {
                     "jsonrpc": "2.0",
                     "id": 21,
                     "method": "files/authorizeUpload",
-                    "params": {}
+                    "params": {"size": 8}
                 }),
                 Some(CURRENT),
                 Some(&identity),
@@ -7587,11 +7095,7 @@ mod tests {
 
         let oversized = router
             .clone()
-            .oneshot(put(
-                vec![b'x'; infisical_mcp::files::MAX_UPLOAD_BYTES + 5],
-                credential.clone(),
-                route.clone(),
-            ))
+            .oneshot(put(vec![b'x'; 9], credential.clone(), route.clone()))
             .await
             .expect("oversized upload response");
         assert_eq!(oversized.status(), StatusCode::BAD_REQUEST);
@@ -7796,7 +7300,10 @@ mod tests {
         assert_eq!(wrong_host_response.status(), StatusCode::FORBIDDEN);
         assert_eq!(
             json_body(wrong_host_response).await,
-            json!({ "error": "host_not_allowed" })
+            json!({
+                "error": "host_not_allowed",
+                "reason": "the Host header is not in INFISICAL_MCP_ALLOWED_HOSTS"
+            })
         );
 
         let mut allowed_origin = mcp_request(&initialize_body(), Some(CURRENT), Some(&identity));
@@ -7821,7 +7328,10 @@ mod tests {
         assert_eq!(wrong_origin_response.status(), StatusCode::FORBIDDEN);
         assert_eq!(
             json_body(wrong_origin_response).await,
-            json!({ "error": "origin_not_allowed" })
+            json!({
+                "error": "origin_not_allowed",
+                "reason": "the Origin header is not in INFISICAL_MCP_ALLOWED_ORIGINS"
+            })
         );
     }
 

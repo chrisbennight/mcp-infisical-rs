@@ -87,7 +87,7 @@ fn intent_search_finds_reviewed_workflows_and_keeps_exact_executors() {
     for (i, limit) in [1, 3].into_iter().enumerate() {
         for (query, expected) in cases {
             let result = list(json!({"query":query,"limit":limit}));
-            bytes[i] += tool_result_bytes(&result).unwrap();
+            bytes[i] += serde_json::to_vec(&result).unwrap().len();
             let value = result.structured_content.unwrap();
             let rows = value["operations"].as_array().unwrap();
             if let Some(row) = rows.iter().find(|row| row["name"] == expected) {
@@ -157,35 +157,25 @@ fn discovery_follows_the_documented_inventory_handoffs() {
 }
 
 #[test]
-fn discovery_rejects_advertised_bounds_without_reflecting_values() {
-    for arguments in [
-        json!({"namePrefix": "discovery-input-canary".repeat(4)}),
-        json!({"query": "discovery-input-canary".repeat(7)}),
-        json!({"query": " ?! "}),
-        json!({"limit": 0}),
-        json!({"offset": 10_001}),
+fn discovery_refusals_name_what_is_wrong() {
+    for (arguments, expected) in [
+        (json!({"query": " ?! "}), "query"),
+        (json!({"limit": 0}), "limit"),
     ] {
         let error =
             dispatch_operations_list(&mut request(OPERATIONS_LIST_TOOL, arguments)).unwrap_err();
         assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS);
-        assert!(!error.message.contains("discovery-input-canary"));
+        assert!(error.message.contains(expected), "{}", error.message);
     }
-    assert!(
-        dispatch_operations_list(&mut request(
-            OPERATIONS_LIST_TOOL,
-            json!({"namePrefix": "é".repeat(64)})
-        ))
-        .is_ok()
-    );
-    for name in ["ab".to_owned(), "discovery-input-canary".repeat(7)] {
-        let error = dispatch_operations_describe(
-            &mut request(OPERATIONS_DESCRIBE_TOOL, json!({"operation": name})),
-            false,
-        )
-        .unwrap_err();
-        assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS);
-        assert!(!error.message.contains("discovery-input-canary"));
-    }
+    let error = dispatch_operations_describe(
+        &mut request(
+            OPERATIONS_DESCRIBE_TOOL,
+            json!({"operation": "secrets.lst"}),
+        ),
+        false,
+    )
+    .unwrap_err();
+    assert!(error.message.contains("secrets.lst"), "{}", error.message);
 }
 
 #[test]
@@ -247,16 +237,13 @@ fn input_only_schema_and_brief_pages_reduce_serialized_results() {
 fn explicit_discovery_limits_are_honored_without_a_request_ceiling() {
     let output = list(json!({"limit": 100})).structured_content.unwrap();
     assert_eq!(output["operations"].as_array().unwrap().len(), 100);
-    for full in [false, true] {
-        let result = list(json!({"limit": usize::MAX, "fullDescriptions": full}));
-        assert!(tool_result_bytes(&result).unwrap() <= MAX_TOOL_RESULT_BYTES);
-        let all = result.structured_content.unwrap();
-        assert_eq!(
-            all["operations"].as_array().unwrap().len(),
-            described_operations().len()
-        );
-        assert!(all.get("nextOffset").is_none());
-    }
+    let result = list(json!({"limit": usize::MAX}));
+    let all = result.structured_content.unwrap();
+    assert_eq!(
+        all["operations"].as_array().unwrap().len(),
+        described_operations().len()
+    );
+    assert!(all.get("nextOffset").is_none());
     let schema = schema_value::<OperationsListInput>();
     assert!(schema["properties"]["limit"].get("maximum").is_none());
     assert_eq!(schema["properties"]["limit"]["minimum"], 1);
@@ -410,7 +397,7 @@ fn upstream_collection_bounds_do_not_suggest_a_smaller_local_page() {
     .unwrap();
     assert_eq!(result.is_error, Some(true));
     let serialized = serde_json::to_string(&result).unwrap();
-    assert!(serialized.contains("upstream collection"));
+    assert!(serialized.contains("128-byte limit"));
     assert!(serialized.contains("exact path"));
     assert!(!serialized.contains("smaller limit"));
 }

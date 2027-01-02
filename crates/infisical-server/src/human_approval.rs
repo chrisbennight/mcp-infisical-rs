@@ -54,14 +54,17 @@ struct History {
 
 impl ApprovalRecorder for History {
     fn record(&self, event: &ApprovalEvent) -> Result<(), ApprovalRecordError> {
-        let mut entries = self.entries.lock().map_err(|_| ApprovalRecordError)?;
+        let mut entries = self
+            .entries
+            .lock()
+            .map_err(|_| ApprovalRecordError("the approval history lock is poisoned"))?;
         if entries.len() == self.capacity {
             entries.pop_front();
         }
         entries.push_back(RecordedEvent {
             at: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
-                .map_err(|_| ApprovalRecordError)?
+                .map_err(|_| ApprovalRecordError("the system clock is before 1970"))?
                 .as_secs(),
             event: event.clone(),
         });
@@ -84,32 +87,35 @@ struct HumanIdentity(String);
 impl HumanApproval {
     pub(crate) fn new(
         settings: ApprovalSettings,
-        bearers: &crate::auth::GatewayBearers,
         allowed_hosts: Vec<String>,
     ) -> Result<Arc<Self>, ApprovalError> {
         let secret = settings.proxy_bearer.expose_secret();
-        if secret.len() < 32
-            || secret.len() > 4096
-            || secret.bytes().any(|byte| !byte.is_ascii_graphic())
-            || bearers.accepts(secret.as_bytes())
-            || settings.trusted_proxy_ips.is_empty()
-            || settings.approver_users.is_empty() && settings.approver_groups.is_empty()
-            || settings.duration_presets.is_empty()
-            || settings.duration_presets.len() > 16
+        let problem = if secret.len() < 32 || secret.bytes().any(|byte| !byte.is_ascii_graphic()) {
+            Some("the proxy bearer needs at least 32 printable characters without spaces")
+        } else if settings.trusted_proxy_ips.is_empty() {
+            Some("no trusted proxy address is set")
+        } else if settings.approver_users.is_empty() && settings.approver_groups.is_empty() {
+            Some("no approver user or group is set")
+        } else if settings.duration_presets.is_empty()
             || settings
                 .duration_presets
                 .iter()
                 .any(|seconds| *seconds == 0 || *seconds > settings.limits.max_duration.as_secs())
-            || settings
-                .approver_users
-                .iter()
-                .chain(&settings.approver_groups)
-                .chain(&settings.denied_users)
-                .any(|name| {
-                    name.trim().is_empty() || name.len() > 512 || name.chars().any(char::is_control)
-                })
         {
-            return Err(ApprovalError::InvalidConfiguration);
+            Some("each duration preset must be above zero and at most the maximum duration")
+        } else if settings
+            .approver_users
+            .iter()
+            .chain(&settings.approver_groups)
+            .chain(&settings.denied_users)
+            .any(|name| name.trim().is_empty() || name.chars().any(char::is_control))
+        {
+            Some("user and group names must not be blank or contain control characters")
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            return Err(ApprovalError::InvalidConfiguration(problem));
         }
         let history = Arc::new(History {
             entries: Mutex::new(VecDeque::new()),
@@ -149,28 +155,74 @@ impl HumanApproval {
     fn csrf(&self, user: &str) -> String {
         URL_SAFE_NO_PAD.encode(hmac::sign(&self.csrf_key, user.as_bytes()).as_ref())
     }
-    fn valid_csrf(&self, headers: &HeaderMap, user: &str) -> bool {
-        if crate::auth::single_header(headers, header::ORIGIN.as_str())
-            != Some(
-                self.settings
-                    .public_origin
-                    .origin()
-                    .ascii_serialization()
-                    .as_str(),
-            )
-        {
-            return false;
+    fn check_csrf(&self, headers: &HeaderMap, user: &str) -> Result<(), &'static str> {
+        let origin = self.settings.public_origin.origin().ascii_serialization();
+        if crate::auth::single_header(headers, header::ORIGIN.as_str()) != Some(origin.as_str()) {
+            return Err("the Origin header is not the configured approval origin");
         }
-        let Some(value) =
-            crate::auth::single_header(headers, "x-csrf-token").filter(|value| value.len() == 43)
-        else {
-            return false;
-        };
-        let Ok(value) = URL_SAFE_NO_PAD.decode(value) else {
-            return false;
-        };
-        hmac::verify(&self.csrf_key, user.as_bytes(), &value).is_ok()
+        crate::auth::single_header(headers, "x-csrf-token")
+            .and_then(|value| URL_SAFE_NO_PAD.decode(value).ok())
+            .filter(|value| hmac::verify(&self.csrf_key, user.as_bytes(), value).is_ok())
+            .map(|_| ())
+            .ok_or("the page token is missing or from before a restart; refresh the approval page")
     }
+}
+
+/// Name the approver, or the check that refused the request.
+fn approver(app: &HumanApproval, request: &Request) -> Result<HumanIdentity, String> {
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .ok_or("the connection has no peer address")?
+        .0
+        .ip();
+    if !app.settings.trusted_proxy_ips.contains(&peer) {
+        return Err(format!(
+            "{peer} is not in INFISICAL_MCP_APPROVAL_TRUSTED_PROXY_IPS"
+        ));
+    }
+    if !crate::auth::allowed_host(request.headers(), &app.allowed_hosts) {
+        return Err("the Host header is not an allowed host".into());
+    }
+    if request.headers().contains_key(crate::auth::IDENTITY_HEADER) {
+        return Err("X-MCP-Identity must not be sent to the approval page".into());
+    }
+    let token = crate::auth::bearer_token(request.headers())
+        .ok_or("the proxy sent no single bearer token")?;
+    aws_lc_rs::constant_time::verify_slices_are_equal(
+        token.as_bytes(),
+        app.settings.proxy_bearer.expose_secret().as_bytes(),
+    )
+    .map_err(|_| "the proxy bearer token is wrong")?;
+    let user = crate::auth::single_header(request.headers(), "x-authentik-username")
+        .ok_or("the proxy sent no single X-Authentik-Username header")?;
+    HumanApprover::new(user.to_owned()).map_err(|error| error.to_string())?;
+    if app
+        .settings
+        .denied_users
+        .iter()
+        .any(|denied| denied == user)
+    {
+        return Err(format!("{user} is a denied user"));
+    }
+    let groups = crate::auth::single_header(request.headers(), "x-authentik-groups").unwrap_or("");
+    if !app
+        .settings
+        .approver_users
+        .iter()
+        .any(|allowed| allowed == user)
+        && !groups.split('|').any(|group| {
+            app.settings
+                .approver_groups
+                .iter()
+                .any(|allowed| allowed == group)
+        })
+    {
+        return Err(format!(
+            "{user} is not an approver user or in an approver group"
+        ));
+    }
+    Ok(HumanIdentity(user.to_owned()))
 }
 
 async fn authenticate(
@@ -178,62 +230,15 @@ async fn authenticate(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let allowed = (|| {
-        let peer = request.extensions().get::<ConnectInfo<SocketAddr>>()?;
-        if !app.settings.trusted_proxy_ips.contains(&peer.0.ip())
-            || !crate::auth::allowed_host(request.headers(), &app.allowed_hosts)
-            || request.headers().contains_key(crate::auth::IDENTITY_HEADER)
-        {
-            return None;
+    let mut response = match approver(&app, &request) {
+        Ok(human) => {
+            request.extensions_mut().insert(human);
+            next.run(request).await
         }
-        let token = crate::auth::bearer_token(request.headers())?;
-        if aws_lc_rs::constant_time::verify_slices_are_equal(
-            token.as_bytes(),
-            app.settings.proxy_bearer.expose_secret().as_bytes(),
-        )
-        .is_err()
-        {
-            return None;
+        Err(reason) => {
+            tracing::warn!(reason, "approval page refused");
+            refusal(StatusCode::FORBIDDEN, &reason)
         }
-        let user = crate::auth::single_header(request.headers(), "x-authentik-username")?;
-        HumanApprover::new(user.to_owned()).ok()?;
-        if app
-            .settings
-            .denied_users
-            .iter()
-            .any(|denied| denied == user)
-        {
-            return None;
-        }
-        let groups =
-            crate::auth::single_header(request.headers(), "x-authentik-groups").unwrap_or("");
-        if groups.len() > 4096 {
-            return None;
-        }
-        if !app
-            .settings
-            .approver_users
-            .iter()
-            .any(|allowed| allowed == user)
-            && !groups.split('|').any(|group| {
-                app.settings
-                    .approver_groups
-                    .iter()
-                    .any(|allowed| allowed == group)
-            })
-        {
-            return None;
-        }
-        Some(HumanIdentity(user.to_owned()))
-    })();
-    let mut response = if let Some(human) = allowed {
-        request.extensions_mut().insert(human);
-        next.run(request).await
-    } else {
-        refusal(
-            StatusCode::FORBIDDEN,
-            "Human approval requires the configured Authentik proxy and an authorized human account",
-        )
     };
     response.headers_mut().insert(
         header::CACHE_CONTROL,
@@ -360,11 +365,8 @@ async fn decide(
     headers: HeaderMap,
     Json(decision): Json<Decision>,
 ) -> Response {
-    if !app.valid_csrf(&headers, &human.0) {
-        return refusal(
-            StatusCode::FORBIDDEN,
-            "Refresh the approval page before deciding",
-        );
+    if let Err(reason) = app.check_csrf(&headers, &human.0) {
+        return refusal(StatusCode::FORBIDDEN, reason);
     }
     let human = HumanApprover::new(human.0).expect("identity was validated at ingress");
     let store = app.service.store();

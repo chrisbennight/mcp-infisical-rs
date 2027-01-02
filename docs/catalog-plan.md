@@ -44,29 +44,28 @@ typed layer is not removed. It stopped being published as 217 tool schemas and
 became reachable through names dispatch already keys on.
 
 This preserves every property the current design exists to provide. There is no
-arbitrary HTTP method, URL, or body; an operation outside the served registry is
-rejected before the server authenticates to Infisical; and every ownership
-preflight, confirmation
-gate, non-replay guarantee, and redaction boundary executes unchanged.
+arbitrary HTTP method, URL, or body; an operation outside the served registry
+is rejected before the server authenticates to Infisical; and every ownership
+preflight and non-replay guarantee executes unchanged.
 
 ## Invariants
 
 These hold at the end of every phase, not only the last.
 
 - Secret values cross the MCP boundary only through `secrets.reveal`, the
-  enumerated one-time creation outputs, and the enumerated confirmed reveals.
+  enumerated one-time creation outputs, and the enumerated reveals.
 - Every published tool carries exactly one reviewed gateway classification, in
   catalog order, with `side_effects` bound to the read-only annotation. Because
   the gateway sees the executor rather than the operation, each executor is
   classified for the most sensitive thing it can reach.
-- The operation identifier is drawn from a closed set. No arbitrary HTTP request
-  reaches the upstream client, and an operation this build does not serve is
-  rejected before the server authenticates to Infisical.
+- The operation identifier is drawn from a closed set. No arbitrary HTTP
+  request reaches the upstream client, and an operation this build does not
+  serve is rejected before the server authenticates to Infisical.
 - Irreversible operations validate every input before the first upstream call
   and are never replayed.
 - The catalog is static per session. Publishing a changing tool list, or
-  injecting live data into server instructions, invalidates client prompt-prefix
-  caches and is not done.
+  injecting live data into server instructions, invalidates client
+  prompt-prefix caches and is not done.
 
 ## Phases
 
@@ -128,7 +127,7 @@ confines them, rather than being grouped into an executor of their own.
 
 Because the envelope adds a deserialization step, the ownership transfer that
 keeps secret deserializers from leaving plaintext duplicates in the request map
-must be preserved and proven by redaction canaries through the executor path.
+must be preserved and proven through the executor path.
 
 ### 4. Hot-path promotion
 

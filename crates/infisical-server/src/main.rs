@@ -139,28 +139,29 @@ fn main() -> ExitCode {
     match result {
         Ok(exit_code) => exit_code,
         Err(error) => {
-            tracing::error!(error = %error, "server terminated");
+            tracing::error!(error = %format!("{error:#}"), "server terminated");
             ExitCode::FAILURE
         }
     }
 }
 
 fn init_tracing(level: &str) {
-    let filter = EnvFilter::try_new(level).unwrap_or_else(|_| EnvFilter::new("info"));
+    let (filter, invalid) = match EnvFilter::try_new(level) {
+        Ok(filter) => (filter, None),
+        Err(error) => (EnvFilter::new("info"), Some(error)),
+    };
     let _ = tracing_subscriber::registry()
         .with(filter)
         .with(
             fmt::layer()
                 .json()
                 .with_target(true)
-                .with_writer(std::io::stderr)
-                // The SDK logs raw protocol messages, including malformed inputs.
-                // Keep our bounded operational diagnostics instead of payload logs.
-                .with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
-                    !metadata.target().starts_with("rmcp")
-                })),
+                .with_writer(std::io::stderr),
         )
         .try_init();
+    if let Some(error) = invalid {
+        tracing::error!(level, %error, "invalid log level, using info");
+    }
 }
 
 async fn run_stdio(settings: StdioSettings) -> anyhow::Result<ExitCode> {

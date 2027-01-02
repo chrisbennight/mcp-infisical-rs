@@ -18,7 +18,7 @@ fn plane() -> Arc<SecretFilePlane> {
             client_upload_origin: None,
             ttl: Duration::from_secs(1),
             max_staged: 4,
-            max_staged_bytes: MAX_ENVELOPE_BYTES * 4,
+            max_staged_bytes: 1024 * 1024,
         },
         Duration::from_secs(60),
     )
@@ -80,7 +80,7 @@ async fn uploads_survive_approval_waits_without_extending_result_lifetimes() {
             &authorization.upload.headers[TRANSFER_CREDENTIAL_HEADER],
         )
         .unwrap()
-        .complete(Zeroizing::new(b"canary".to_vec()))
+        .complete(b"canary")
         .unwrap();
     {
         let id = authorization

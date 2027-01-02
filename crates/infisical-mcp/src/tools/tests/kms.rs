@@ -1,94 +1,7 @@
 use super::*;
 
-fn unconfirmed_kms_requests(project_id: &str, key_id: &str) -> [(&'static str, Value); 10] {
-    let target = json!({ "projectId": project_id, "keyId": key_id });
-    [
-        (
-            "kms.keys.create",
-            json!({
-                "projectId": project_id,
-                "name": "application-key",
-                "keyUsage": "encrypt-decrypt",
-                "algorithm": "aes-256-gcm",
-                "confirm": false
-            }),
-        ),
-        (
-            "kms.keys.update",
-            json!({ "target": target, "disabled": true, "confirm": false }),
-        ),
-        (
-            "kms.keys.delete",
-            json!({ "target": target, "confirm": false }),
-        ),
-        (
-            "kms.encrypt",
-            json!({ "target": target, "data": "cGxhaW50ZXh0", "confirm": false }),
-        ),
-        (
-            "kms.decrypt",
-            json!({
-                "target": target,
-                "ciphertext": "Y2lwaGVydGV4dA==",
-                "confirmReveal": false
-            }),
-        ),
-        (
-            "kms.keys.privateKey.reveal",
-            json!({ "target": target, "confirmReveal": false }),
-        ),
-        (
-            "kms.keys.bulkImport",
-            json!({
-                "projectId": project_id,
-                "keys": [{
-                    "name": "imported-key",
-                    "keyUsage": "encrypt-decrypt",
-                    "algorithm": "aes-256-gcm",
-                    "keyMaterial": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-                }],
-                "confirm": false
-            }),
-        ),
-        (
-            "kms.keys.privateKeys.bulkReveal",
-            json!({
-                "projectId": project_id,
-                "keyIds": [key_id],
-                "confirmReveal": false
-            }),
-        ),
-        (
-            "kms.sign",
-            json!({
-                "target": target,
-                "data": "cGxhaW50ZXh0",
-                "signingAlgorithm": "RSASSA_PSS_SHA_256",
-                "confirm": false
-            }),
-        ),
-        (
-            "kms.verify",
-            json!({
-                "target": target,
-                "data": "cGxhaW50ZXh0",
-                "signature": "c2lnbmF0dXJl",
-                "signingAlgorithm": "RSASSA_PSS_SHA_256",
-                "confirm": false
-            }),
-        ),
-    ]
-}
-
-#[tokio::test]
-async fn kms_inputs_are_closed_and_confirmations_fail_before_authentication() {
-    let server = MockServer::start().await;
-    let client = InfisicalClient::new(ClientSettings::new(
-        server.uri().parse().unwrap(),
-        "handler-client".into(),
-        SecretValue::new("handler-client-secret"),
-    ))
-    .unwrap();
+#[test]
+fn kms_inputs_are_closed() {
     let project_id = "11111111-1111-4111-8111-111111111111";
     let key_id = "22222222-2222-4222-8222-222222222222";
 
@@ -101,7 +14,6 @@ async fn kms_inputs_are_closed_and_confirmations_fail_before_authentication() {
         &json!({
             "target": { "projectId": project_id, "keyId": key_id },
             "data": "cGxhaW50ZXh0",
-            "confirm": true,
             "encoding": "base64"
         }),
     );
@@ -110,18 +22,9 @@ async fn kms_inputs_are_closed_and_confirmations_fail_before_authentication() {
         &json!({
             "projectId": project_id,
             "keys": [],
-            "confirm": true,
             "continueOnError": true
         }),
     );
-
-    for (name, arguments) in unconfirmed_kms_requests(project_id, key_id) {
-        let result = dispatch_tool(&client, None, request(name, &arguments))
-            .await
-            .unwrap();
-        assert_eq!(result.is_error, Some(true), "{name}");
-    }
-    assert!(server.received_requests().await.unwrap().is_empty());
 }
 
 #[test]
@@ -145,8 +48,7 @@ fn kms_bulk_input_cardinality_is_exact_at_the_mcp_boundary() {
                 "kms.keys.bulkImport",
                 &json!({
                     "projectId": project_id,
-                    "keys": import_keys(count),
-                    "confirm": true
+                    "keys": import_keys(count)
                 }),
             ),
             "KMS bulk import input must parse before semantic validation",
@@ -166,8 +68,7 @@ fn kms_bulk_input_cardinality_is_exact_at_the_mcp_boundary() {
                 "kms.keys.privateKeys.bulkReveal",
                 &json!({
                     "projectId": project_id,
-                    "keyIds": key_ids(count),
-                    "confirmReveal": true
+                    "keyIds": key_ids(count)
                 }),
             ),
             "KMS bulk private-key input must parse before semantic validation",
@@ -238,7 +139,7 @@ async fn kms_read_handlers_dispatch_each_pinned_route() {
         .unwrap()
         .structured_content
         .unwrap();
-    assert_eq!(exact["id"], key_id);
+    assert_eq!(exact["key"]["id"], key_id);
 
     let by_name = dispatch_tool(
         &client,
@@ -252,7 +153,7 @@ async fn kms_read_handlers_dispatch_each_pinned_route() {
     .unwrap()
     .structured_content
     .unwrap();
-    assert_eq!(by_name["name"], "signing-key");
+    assert_eq!(by_name["key"]["name"], "signing-key");
 
     let public_key = dispatch_tool(&client, None, request("kms.keys.publicKey.get", &target))
         .await
@@ -338,15 +239,9 @@ async fn kms_handlers_dispatch_audited_metadata_and_explicit_plaintext_reveal() 
     .structured_content
     .unwrap();
     assert_eq!(listed["items"][0]["id"], key_id);
-    assert!(
-        serde_json::to_string(&listed)
-            .unwrap()
-            .contains("application-key")
-    );
-    assert!(
-        !serde_json::to_string(&listed)
-            .unwrap()
-            .contains("plaintext")
+    assert_eq!(
+        listed["items"][0]["orgId"],
+        "44444444-4444-4444-8444-444444444444"
     );
 
     let decrypted = dispatch_tool(
@@ -356,8 +251,7 @@ async fn kms_handlers_dispatch_audited_metadata_and_explicit_plaintext_reveal() 
             "kms.decrypt",
             &json!({
                 "target": { "projectId": project_id, "keyId": key_id },
-                "ciphertext": "Y2lwaGVydGV4dA==",
-                "confirmReveal": true
+                "ciphertext": "Y2lwaGVydGV4dA=="
             }),
         ),
     )
@@ -365,6 +259,5 @@ async fn kms_handlers_dispatch_audited_metadata_and_explicit_plaintext_reveal() 
     .unwrap()
     .structured_content
     .unwrap();
-    assert_eq!(decrypted["keyId"], key_id);
     assert_eq!(decrypted["plaintext"], "cGxhaW50ZXh0LWNhbmFyeQ==");
 }

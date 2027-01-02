@@ -45,7 +45,7 @@ pub(crate) struct ExecutionError {
     /// Registry-owned operation name, added by the validated executor boundary.
     #[serde(skip_serializing_if = "Option::is_none")]
     operation: Option<String>,
-    /// Safe schema path; never includes a rejected value.
+    /// Path of the rejected argument.
     #[serde(skip_serializing_if = "Option::is_none")]
     field_path: Option<String>,
     /// Stable failure class; no classification requires parsing the message.
@@ -54,12 +54,12 @@ pub(crate) struct ExecutionError {
     effect: Effect,
     /// The next decision for the caller; the server never replays mutations.
     recovery: Recovery,
-    /// Safe correction or reconciliation guidance without rejected values.
+    /// The real cause, with Infisical's own message, and what to do next.
     correction: String,
-    /// Allowlisted upstream correlation identifier, when available.
+    /// Infisical's request identifier, when available.
     #[serde(skip_serializing_if = "Option::is_none")]
     request_id: Option<String>,
-    /// Bounded pacing guidance; this does not authorize mutation replay.
+    /// Pacing guidance; this does not authorize mutation replay.
     #[serde(skip_serializing_if = "Option::is_none")]
     retry_after_seconds: Option<u64>,
     /// Whether earlier preflight observations may have generated audit records; omitted when unknown.
@@ -115,7 +115,7 @@ impl ExecutionError {
                 R::Reconcile,
                 "This HTTP request was not sent. Reconcile any earlier operation steps before trying again.",
             ),
-            ClientError::Transport(_) => Self::new(
+            ClientError::Transport(..) => Self::new(
                 C::Transport,
                 Unknown,
                 R::Reconcile,
@@ -125,9 +125,11 @@ impl ExecutionError {
                 C::Capacity,
                 Unknown,
                 R::Reconcile,
-                "The upstream response exceeded its bound. Reconcile effects; narrow supported retrieval filters for a later read.",
+                format!(
+                    "{error}. Reconcile effects; for a later read, narrow the filters or raise INFISICAL_API_MAX_RESPONSE_BYTES."
+                ),
             ),
-            ClientError::InvalidResponse | ClientError::InvalidMutationResponse => Self::new(
+            ClientError::InvalidResponse(_) | ClientError::InvalidMutationResponse(_) => Self::new(
                 C::ResponseValidation,
                 Unknown,
                 R::Reconcile,
@@ -152,7 +154,7 @@ impl ExecutionError {
                 let mut result = Self::from_client(failure);
                 result.category = C::Authentication;
                 result.recovery = R::Wait;
-                result.retry_after_seconds = Some((*retry_after_seconds).min(300));
+                result.retry_after_seconds = Some(*retry_after_seconds);
                 result.correction = "Wait for the authentication cooldown, then reconcile any earlier operation steps. Do not automatically replay a mutation.".into();
                 result
             }
@@ -168,15 +170,20 @@ impl ExecutionError {
                     ApiErrorKind::RateLimited => (C::RateLimited, R::Wait),
                     ApiErrorKind::Server => (C::Upstream, R::Reconcile),
                 };
-                let mut result = Self::new(category, Unknown, recovery, error.to_string());
+                let mut result = Self::new(category, Unknown, recovery, "");
                 result.request_id = failure.request_id().map(str::to_owned);
-                result.retry_after_seconds =
-                    failure.retry_after().map(|delay| delay.as_secs().min(300));
+                result.retry_after_seconds = failure.retry_after().map(|delay| delay.as_secs());
                 result
             }
         };
+        // The real cause always comes first; the advice follows it.
+        result.correction = if result.correction.is_empty() {
+            error.to_string()
+        } else {
+            format!("{error}. {}", result.correction)
+        };
         if result.retry_after_seconds.is_none() {
-            result.retry_after_seconds = error.retry_after().map(|delay| delay.as_secs().min(300));
+            result.retry_after_seconds = error.retry_after().map(|delay| delay.as_secs());
         }
         result
     }
@@ -220,7 +227,10 @@ impl ExecutionError {
             Category::Internal,
             Effect::Unknown,
             Recovery::Reconcile,
-            "The operation result could not be completed. Reconcile its state and retain any returned delivery references.",
+            format!(
+                "{}. Reconcile the operation's state and retain any returned delivery references.",
+                error.message
+            ),
         )
     }
 }
@@ -247,6 +257,8 @@ pub(crate) fn name_error(operation: &str, mut result: CallToolResult) -> CallToo
         return result;
     };
     error.insert("operation".into(), operation.into());
+    let logged = serde_json::Value::Object(error.clone());
+    tracing::warn!(operation, error = %logged, "operation failed");
     let mut named = CallToolResult::structured(
         result
             .structured_content
@@ -263,7 +275,13 @@ impl ExecutionError {
     pub(crate) fn from_resource(error: &ResourceError) -> Self {
         match error {
             ResourceError::Client(error) => Self::from_client(error),
-            ResourceError::InvalidKmsCryptographicInput => {
+            ResourceError::OutcomeUnknown { outcome, cause } => {
+                let mut result = Self::from_resource(outcome);
+                result.correction = error.to_string();
+                result.request_id = Self::from_resource(cause).request_id;
+                result
+            }
+            ResourceError::KmsInput(_) | ResourceError::Precondition(_) => {
                 let mut result = Self::new(
                     Category::Validation,
                     Effect::NotStarted,
@@ -273,103 +291,7 @@ impl ExecutionError {
                 result.preflight_observations_possible = Some(true);
                 result
             }
-            ResourceError::KmsBulkPreflightFailed { source, .. } => {
-                let mut result = Self::from_resource(source);
-                result.effect = Effect::NotStarted;
-                result.preflight_observations_possible = Some(true);
-                result.correction = error.to_string();
-                result
-            }
-            ResourceError::KmsBulkPreflightTimeout { .. } => {
-                let mut result = Self::new(
-                    Category::Capacity,
-                    Effect::NotStarted,
-                    Recovery::Wait,
-                    error.to_string(),
-                );
-                result.preflight_observations_possible = Some(true);
-                result
-            }
-            ResourceError::DeletionNotConfirmed
-            | ResourceError::InvalidGroupInput(_)
-            | ResourceError::SecretImportDeletionNotConfirmed
-            | ResourceError::ProjectDeletionNotConfirmed
-            | ResourceError::EnvironmentDeletionNotConfirmed
-            | ResourceError::FolderDeletionNotConfirmed
-            | ResourceError::TagDeletionNotConfirmed
-            | ResourceError::IdentityDeletionNotConfirmed
-            | ResourceError::AdditionalPrivilegeDeletionNotConfirmed
-            | ResourceError::ProjectMembershipDeletionNotConfirmed
-            | ResourceError::ProjectMembershipRoleReplacementNotConfirmed
-            | ResourceError::UniversalAuthRemovalNotConfirmed
-            | ResourceError::UniversalAuthClientSecretRevocationNotConfirmed
-            | ResourceError::TokenAuthRemovalNotConfirmed
-            | ResourceError::TokenAuthTokenRevocationNotConfirmed
-            | ResourceError::KubernetesAuthRemovalNotConfirmed
-            | ResourceError::UniversalAuthLockoutClearNotConfirmed
-            | ResourceError::DynamicSecretLeaseRevocationNotConfirmed
-            | ResourceError::DynamicSecretDeletionNotConfirmed
-            | ResourceError::AppConnectionDeletionNotConfirmed
-            | ResourceError::AppConnectionCredentialReplacementNotConfirmed
-            | ResourceError::AppConnectionCredentialRotationNotConfirmed
-            | ResourceError::SecretSyncInitialOverwriteNotConfirmed
-            | ResourceError::SecretSyncUpdateNotConfirmed
-            | ResourceError::SecretSyncDeletionNotConfirmed
-            | ResourceError::SecretSyncRemoteRemovalNotConfirmed
-            | ResourceError::SecretSyncRunNotConfirmed
-            | ResourceError::SqlSecretRotationCreateNotConfirmed
-            | ResourceError::SqlSecretRotationUpdateNotConfirmed
-            | ResourceError::SqlSecretRotationDeleteNotConfirmed
-            | ResourceError::SqlSecretRotationMoveNotConfirmed
-            | ResourceError::SqlSecretRotationOverwriteNotConfirmed
-            | ResourceError::SqlSecretRotationRevealNotConfirmed
-            | ResourceError::SqlSecretRotationRotateNotConfirmed
-            | ResourceError::SqlSecretRotationCheckNotConfirmed
-            | ResourceError::KmsKeyDeletionNotConfirmed
-            | ResourceError::KmsOperationNotConfirmed
-            | ResourceError::KmsSecretRevealNotConfirmed
-            | ResourceError::CertificateAuthorityCreateNotConfirmed
-            | ResourceError::CertificateAuthorityUpdateNotConfirmed
-            | ResourceError::CertificateAuthorityDeleteNotConfirmed
-            | ResourceError::CertificateAuthorityCertificateMutationNotConfirmed
-            | ResourceError::CertificatePolicyCreateNotConfirmed
-            | ResourceError::CertificatePolicyUpdateNotConfirmed
-            | ResourceError::CertificatePolicyDeleteNotConfirmed
-            | ResourceError::CertificateImportNotConfirmed
-            | ResourceError::CertificateMaterialRevealNotConfirmed
-            | ResourceError::CertificateRenewalNotConfirmed
-            | ResourceError::CertificateRevocationNotConfirmed
-            | ResourceError::CertificateDeletionNotConfirmed
-            | ResourceError::CertificateRequestRevealNotConfirmed
-            | ResourceError::CertificateRequestCancelNotConfirmed
-            | ResourceError::CertificateIssuanceNotConfirmed
-            | ResourceError::CertificateProfileCreateNotConfirmed
-            | ResourceError::CertificateProfileUpdateNotConfirmed
-            | ResourceError::CertificateProfileDeleteNotConfirmed
-            | ResourceError::CertificateProfileSecretRevealNotConfirmed
-            | ResourceError::CodeSignerCreateNotConfirmed
-            | ResourceError::CodeSignerUpdateNotConfirmed
-            | ResourceError::CodeSignerDeleteNotConfirmed
-            | ResourceError::CodeSignerStatusUpdateNotConfirmed
-            | ResourceError::CodeSignerCertificateMutationNotConfirmed
-            | ResourceError::CodeSigningNotConfirmed
-            | ResourceError::CodeSignerGovernanceMutationNotConfirmed
-            | ResourceError::SshCertificateAuthorityCreateNotConfirmed
-            | ResourceError::SshCertificateAuthorityReplaceNotConfirmed
-            | ResourceError::SshCertificateAuthorityDeleteNotConfirmed
-            | ResourceError::SshCertificateTemplateCreateNotConfirmed
-            | ResourceError::SshCertificateTemplateReplaceNotConfirmed
-            | ResourceError::SshCertificateTemplateDeleteNotConfirmed
-            | ResourceError::SshCertificateSigningNotConfirmed
-            | ResourceError::SshCertificateIssuanceNotConfirmed
-            | ResourceError::SshHostCreateNotConfirmed
-            | ResourceError::SshHostReplaceNotConfirmed
-            | ResourceError::SshHostDeleteNotConfirmed
-            | ResourceError::SshHostCertificateIssuanceNotConfirmed
-            | ResourceError::SshHostGroupCreateNotConfirmed
-            | ResourceError::SshHostGroupReplaceNotConfirmed
-            | ResourceError::SshHostGroupDeleteNotConfirmed
-            | ResourceError::SshHostGroupMembershipNotConfirmed
+            ResourceError::InvalidGroupInput(_)
             | ResourceError::InvalidSecretTagFilter
             | ResourceError::InvalidSecretBatchSize
             | ResourceError::DuplicateSecretName
@@ -382,7 +304,6 @@ impl ExecutionError {
             | ResourceError::AuditLogMetadataFilterRequiresSecretEvent
             | ResourceError::DynamicSecretRenameWouldBeNoop
             | ResourceError::SqlSecretRotationProviderMismatch
-            | ResourceError::InvalidKmsBulkRequest
             | ResourceError::InvalidCodeSigningInput => Self::new(
                 Category::Validation,
                 Effect::NotStarted,
@@ -391,86 +312,14 @@ impl ExecutionError {
             ),
             ResourceError::Pagination(_)
             | ResourceError::InvalidAppAutomationScope
-            | ResourceError::InvalidKmsKeyScope
-            | ResourceError::InvalidKmsKeyUsage
-            | ResourceError::KmsKeyDisabled
-            | ResourceError::InvalidCertificateAuthorityScope
-            | ResourceError::InvalidCertificateAuthorityCertificateState
-            | ResourceError::InvalidCertificateAuthorityProjectKind
-            | ResourceError::CertificatePolicyInUse
-            | ResourceError::InvalidCertificatePolicyScope
-            | ResourceError::InvalidCertificateInventoryScope
-            | ResourceError::CertificatePrivateKeyUnavailable
-            | ResourceError::InvalidCertificateLifecycleState
-            | ResourceError::InvalidCertificateRequestScope
-            | ResourceError::InvalidCertificateRequestState
-            | ResourceError::InvalidCertificateIssuanceProfile
-            | ResourceError::InvalidCertificateProfileScope
-            | ResourceError::InvalidCertificateProfileState
-            | ResourceError::InvalidCodeSignerScope
-            | ResourceError::InvalidCodeSignerState
-            | ResourceError::InvalidCodeSignerCertificateState
-            | ResourceError::MissingCodeSignerCertificatePrivateKey
-            | ResourceError::InvalidSshCertificateAuthorityScope
-            | ResourceError::InvalidSshCertificateAuthorityState
-            | ResourceError::InvalidSshCertificateTemplateScope
-            | ResourceError::InvalidSshCertificateTemplateState
-            | ResourceError::SshCertificateTypeNotAllowed
-            | ResourceError::SshCertificatePrincipalNotAllowed
-            | ResourceError::SshCertificateTtlNotAllowed
-            | ResourceError::SshCertificateCustomKeyIdNotAllowed
-            | ResourceError::InvalidSshHostScope
-            | ResourceError::InvalidSshHostGroupScope => Self::new(
+            | ResourceError::InvalidCertificateRequestScope => Self::new(
                 Category::Validation,
                 Effect::Unknown,
                 Recovery::CorrectRequest,
                 error.to_string(),
             ),
             ResourceError::CertificateIssuanceResponseUnverified { .. }
-            | ResourceError::CollectionTooLarge
-            | ResourceError::CollectionCountMismatch
-            | ResourceError::InvalidProjectResponse
-            | ResourceError::InvalidSecretResponse
-            | ResourceError::InvalidSecretTagResponse
-            | ResourceError::MissingMutationResource
-            | ResourceError::InvalidRoleScope
-            | ResourceError::InvalidRoleResponse
-            | ResourceError::MissingRolePermissions
-            | ResourceError::InvalidGroupMembershipScope
-            | ResourceError::InvalidGroupResponse
-            | ResourceError::InvalidGroupProjectAssignment
-            | ResourceError::InvalidAdditionalPrivilegeScope
-            | ResourceError::InvalidAdditionalPrivilegeLifetime
-            | ResourceError::InvalidAdditionalPrivilegePermissions
-            | ResourceError::InvalidAuditLogResponse
-            | ResourceError::InvalidAppAutomationResponse
-            | ResourceError::InvalidDynamicSecretResponse
-            | ResourceError::InvalidDynamicSecretLeaseResponse
-            | ResourceError::InvalidKmsResponse
-            | ResourceError::InvalidCertificateAuthorityResponse
-            | ResourceError::InvalidCertificatePolicyResponse
-            | ResourceError::InvalidCertificateInventoryResponse
-            | ResourceError::InvalidCertificateMaterialResponse
-            | ResourceError::CertificateImportOutcomeUnknown
-            | ResourceError::InvalidCertificateLifecycleResponse
-            | ResourceError::CertificateRenewalOutcomeUnknown
-            | ResourceError::CertificateRevocationOutcomeUnknown
-            | ResourceError::CertificateRenewalConfigurationOutcomeUnknown
-            | ResourceError::CertificateDeletionOutcomeUnknown
-            | ResourceError::InvalidCertificateRequestInventoryResponse
-            | ResourceError::InvalidCertificateRequestMaterialResponse
-            | ResourceError::InvalidCertificateRequestCancellationResponse
-            | ResourceError::InvalidCertificateIssuanceResponse
-            | ResourceError::CertificateIssuanceOutcomeUnknown
-            | ResourceError::InvalidCertificateProfileResponse
-            | ResourceError::InvalidCodeSignerResponse
-            | ResourceError::InvalidCodeSignerGovernanceResponse
-            | ResourceError::InvalidSshCertificateAuthorityResponse
-            | ResourceError::InvalidSshCertificateTemplateResponse
-            | ResourceError::InvalidSshCertificateResponse
-            | ResourceError::InvalidSshHostResponse
-            | ResourceError::InvalidSshHostGroupResponse
-            | ResourceError::InvalidSshHostGroupMembershipResponse => Self::new(
+            | ResourceError::CollectionTooLarge => Self::new(
                 Category::ResponseValidation,
                 Effect::Unknown,
                 Recovery::Reconcile,
@@ -500,24 +349,23 @@ mod tests {
 
     #[test]
     fn failed_preflight_and_uncertain_final_request_have_different_effects() {
-        let transport = ClientError::Transport(TransportErrorKind::Timeout);
+        let transport =
+            ClientError::Transport(TransportErrorKind::Timeout, "deadline elapsed".into());
         let final_request = value(ExecutionError::from_client(&transport));
         assert_eq!(final_request["effect"], "unknown");
         assert_eq!(final_request["recovery"], "reconcile");
+        let text = final_request["correction"].as_str().unwrap();
+        assert!(text.contains("request timed out: deadline elapsed"));
         assert!(final_request.get("preflightObservationsPossible").is_none());
-        let preflight = value(ExecutionError::from_resource(
-            &ResourceError::KmsBulkPreflightFailed {
-                validated: 1,
-                requested: 2,
-                source: Box::new(ResourceError::Client(transport)),
-            },
-        ));
+        let preflight = value(ExecutionError::from_resource(&ResourceError::Precondition(
+            "the key belongs to another project".into(),
+        )));
         assert_eq!(preflight["effect"], "notStarted");
         assert_eq!(preflight["preflightObservationsPossible"], true);
     }
 
     #[test]
-    fn cooldown_retains_bounded_wait_without_promising_absence_of_earlier_effects() {
+    fn cooldown_retains_the_wait_without_promising_absence_of_earlier_effects() {
         let cooldown = value(ExecutionError::from_client(
             &ClientError::AuthenticationCooldown {
                 failure: Box::new(ClientError::RefreshInterrupted),
@@ -526,7 +374,7 @@ mod tests {
         ));
         assert_eq!(cooldown["category"], "authentication");
         assert_eq!(cooldown["recovery"], "wait");
-        assert_eq!(cooldown["retryAfterSeconds"], 300);
+        assert_eq!(cooldown["retryAfterSeconds"], 900);
         assert_eq!(cooldown["effect"], "unknown");
     }
 
