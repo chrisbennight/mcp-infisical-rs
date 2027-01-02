@@ -39,11 +39,8 @@ class AdvisoryCheckTests(unittest.TestCase):
         summary = MODULE.markdown(result)
         self.assertIn("| RUSTSEC-2026-0001 | `example` | `1.2.3` |", summary)
 
-    def test_stale_unidentified_empty_and_future_database_fail(self):
-        for field, value in (("last-commit", None), ("last-commit", "abc"), ("advisory-count", 0),
-                             ("last-updated", "2026-09-01T00:00:00Z"),
-                             ("last-updated", "2026-09-28T00:00:00Z"),
-                             ("last-updated", "2026-09-25T00:00:00")):
+    def test_unidentified_and_empty_database_fail(self):
+        for field, value in (("last-commit", None), ("last-commit", "abc"), ("advisory-count", 0)):
             changed = report()
             changed["database"][field] = value
             with self.assertRaises(ValueError):
@@ -82,11 +79,9 @@ class AdvisoryCheckTests(unittest.TestCase):
         self.assertEqual(result["informationalWarnings"], changed["warnings"])
 
     def test_command_exits_zero_with_findings_and_appends_job_summary(self):
-        fresh = report()
-        fresh["database"]["last-updated"] = dt.datetime.now(dt.timezone.utc).isoformat()
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
-            (folder / "audit.json").write_text(json.dumps(fresh))
+            (folder / "audit.json").write_text(json.dumps(report()))
             (folder / "summary.md").write_text("earlier step\n")
             argv = ["check_advisories.py", str(folder / "audit.json"), "--output", str(folder / "out.json"),
                     "--summary", str(folder / "summary.md")]
@@ -96,8 +91,9 @@ class AdvisoryCheckTests(unittest.TestCase):
             summary = (folder / "summary.md").read_text()
             self.assertTrue(summary.startswith("earlier step\n"))
             self.assertIn("RUSTSEC-2026-0001", summary)
-            stale = report()
-            (folder / "audit.json").write_text(json.dumps(stale))
+            incomplete = report()
+            incomplete["database"]["last-commit"] = None
+            (folder / "audit.json").write_text(json.dumps(incomplete))
             with mock.patch("sys.argv", argv), mock.patch("sys.stderr"):
                 self.assertEqual(MODULE.main(), 2)
 

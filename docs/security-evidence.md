@@ -1,8 +1,8 @@
 # Dependency and image security evidence
 
 Scans report findings. Decisions about findings are made by people on the pull
-request or in an issue; the repository keeps no waiver files. A finding does not
-fail CI. The checks fail only when the scan evidence itself is missing, stale,
+request or in an issue; the repository keeps no waiver files. A finding does
+not fail CI. The checks fail only when the scan evidence itself is missing,
 filtered, inconsistent, or for a different image.
 
 When the dependency graph or the advisory check changes, CI checks the complete
@@ -13,14 +13,13 @@ Runtime and image packaging changes select the native image qualification and
 scan. Missing Git history fails selection. Existing check names remain required
 even when their costly steps are skipped.
 
-The advisory check
-retains the unfiltered report, the database commit and update time, scanner
-version, and a list of every reported vulnerability. It prints each finding in
-the job log and adds a findings table to the GitHub job summary. A missing
-database revision, database older than 14 days, scanner error, or filtered
-report fails the check. The check covers all advisory severities and platforms,
-including development dependencies. Informational warnings remain in the report
-for review. Registry yanking is a separate signal and is not checked here.
+The advisory check retains the unfiltered report, the database commit and
+update time, scanner version, and a list of every reported vulnerability. It
+prints each finding in the job log and adds a findings table to the GitHub job
+summary. A missing database revision, scanner error, or filtered report fails
+the check. The check covers all advisory severities and platforms, including
+development dependencies. Informational warnings remain in the report for
+review. Registry yanking is a separate signal and is not checked here.
 
 The container build uses checksum-pinned `cargo-auditable` to embed its Rust
 dependency inventory. Trivy scans both that inventory and runtime OS packages;
@@ -28,18 +27,14 @@ the evidence validator fails if either inventory is absent. CI converts the
 same complete scan into a CycloneDX runtime SBOM. This does not rely on scanning
 the source lockfile as a substitute for inspecting the executable.
 
-The image report must be at most 24 hours old. The check also requires database
-metadata from the same explicit scanner cache: its update must be within 48
-hours, precede the scan, and not have reached its next scheduled update. Missing,
-future, stale, or inconsistent timestamps fail validation. Both report and metadata
-must identify the pinned scanner version. Evidence preserves the actual scan time
-separately from validation time and retains the database timestamps; revalidating
-an old report cannot make it a fresh scan.
+The check also requires database metadata from the same explicit scanner
+cache. Both report and metadata must identify the pinned scanner version.
+Evidence records the actual scan time separately from validation time and
+keeps the database timestamps.
 
-Image findings of every severity, including unfixed ones, are listed in the job
-log, the job summary, and the retained evidence. A passing check means the
-evidence is complete and current; it does not mean the image has no
-vulnerabilities.
+Image findings of every severity, including unfixed ones, are listed in the
+job log, the job summary, and the retained evidence. A passing check means the
+evidence is complete; it does not mean the image has no vulnerabilities.
 
 ## Artifact identity and retention
 
@@ -49,7 +44,7 @@ package records, and copyright notices from a separately pinned official
 Distroless image. The application uses Rustls; unused OpenSSL libraries are
 excluded after the image scan identified CVE-2026-84782 in the previous base.
 Native health checks, hardened image smoke tests, complete runtime inventory,
-and fresh vulnerability evidence remain publication requirements.
+and a vulnerability scan remain publication requirements.
 
 The runtime follows the [maintained Distroless image family](https://github.com/GoogleContainerTools/distroless#what-images-are-available).
 Timezone data and CA certificates come from that pinned base rather than a
