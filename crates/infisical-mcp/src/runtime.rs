@@ -86,6 +86,7 @@ struct RuntimeLimits {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct DeliveryCapabilities {
+    /// Default for operations whose `delivery` argument does not state another default.
     default_secret_delivery: &'static str,
     secret_modes: Vec<&'static str>,
     // Whole-result delivery modes.
