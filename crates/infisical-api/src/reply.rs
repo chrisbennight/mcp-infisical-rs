@@ -75,20 +75,6 @@ pub(crate) fn require(
     }
 }
 
-/// Say whether a stored credential is set instead of returning it.
-///
-/// Used for credentials that no operation hands out; every other field is passed on
-/// unchanged. `holder` is the JSON pointer of the object that carries `field`.
-pub(crate) fn withhold_credential(mut reply: Value, holder: &str, field: &str) -> Value {
-    if let Some(Value::Object(fields)) = reply.pointer_mut(holder)
-        && let Some(stored) = fields.remove(field)
-    {
-        let configured = !stored.is_null() && stored != "";
-        fields.insert(format!("{field}Configured"), configured.into());
-    }
-    reply
-}
-
 fn take_records(call: &str, reply: &mut Value, field: &str) -> Result<Vec<Value>, ResourceError> {
     match reply
         .as_object_mut()

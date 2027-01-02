@@ -25,7 +25,7 @@ use crate::{
         verify_certificate_signature_with_algorithm_fallback,
     },
     client::{ApiVersion, Endpoint, sealed},
-    reply::{require, upstream_page, withhold_credential},
+    reply::{require, upstream_page},
     resources::is_uuid,
 };
 
@@ -1731,17 +1731,12 @@ impl InfisicalClient {
                     .map(|value| value.as_str().to_owned()),
             })
             .await?;
-        let mut page = upstream_page(
+        upstream_page(
             "certificateProfiles.list",
             reply,
             "certificateProfiles",
             request.page,
-        )?;
-        // Only this list carries the stored hash of the EST passphrase.
-        for profile in &mut page.items {
-            *profile = withhold_credential(profile.take(), "/estConfig", "passphrase");
-        }
-        Ok(page)
+        )
     }
 
     /// Get one profile by ID and check its project.
@@ -2781,14 +2776,12 @@ mod tests {
             )
             .await
             .unwrap();
-        let serialized = serde_json::to_string(&profiles).unwrap();
-        assert!(!serialized.contains("profile-passphrase-canary"));
         assert_eq!(
             profiles.items[0]["estConfig"],
             json!({
                 "id": CONFIG_ID,
                 "disableBootstrapCaValidation": false,
-                "passphraseConfigured": true
+                "passphrase": "profile-passphrase-canary"
             })
         );
         let by_slug = client

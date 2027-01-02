@@ -39,7 +39,7 @@ pub const MCP_ENDPOINT: &str = "/mcp";
 pub const MCP_PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// Security guidance returned to every MCP client during initialization.
-pub const MCP_INSTRUCTIONS: &str = "Manage Infisical through typed, bounded operations. Call operations_list with includeInputSchema true to find an operation and its arguments in one reply, or use operations_describe for its full contract. Pass operation_id and arguments to its tier's executor. infisical_read runs repeatable reads; infisical_readAudited runs reads Infisical records as access events; infisical_write applies changes this server does not classify as destructive; infisical_destroy applies the ones it does. Everything except infisical_read is sent exactly once and never replayed, so a failure is not retried for you. Collections are bounded and paginated, and every input is validated before the first upstream call. Secret values appear only from secrets.reveal, secretImports.values.read, the one-time outputs of identityUniversalAuth.clientSecrets.create, identityTokenAuth.tokens.create, dynamicSecretLeases.create, sshCertificates.issue, certificates.issue with an Infisical-managed key, and certificates.renew, and the secretRotations.sql.generatedCredentials.get, kms.decrypt, kms.keys.privateKey.reveal, kms.keys.privateKeys.bulkReveal, certificates.bundle.reveal, certificates.privateKey.reveal, certificateProfiles.latestActiveBundle.reveal, certificateProfiles.acmeEabSecret.reveal, and certificateRequests.result.reveal operations; mutations never echo submitted secret values. When this deployment configures the reveal transfer plane, those operations return an opaque secretFile reference delivered out-of-band instead of the value, and an inline value requires the operation's delivery argument set to inlineValue. On such a deployment secrets.create and secrets.update also accept a secretValueFile reference to a value uploaded out-of-band, and certificates.import accepts certificateFile plus optional privateKeyFile and certificateChainFile uploads; every executor accepts resultDelivery set to file to receive any operation's whole structured result as an out-of-context resultFile reference instead of inline content.";
+pub const MCP_INSTRUCTIONS: &str = "Manage Infisical through typed, bounded operations. Call operations_list with includeInputSchema true to find an operation and its arguments in one reply, or use operations_describe for its full contract. Pass operation_id and arguments to its tier's executor. infisical_read runs repeatable reads; infisical_readAudited runs reads Infisical records as access events; infisical_write applies changes this server does not classify as destructive; infisical_destroy applies the ones it does. Everything except infisical_read is sent exactly once and never replayed, so a failure is not retried for you. Collections are bounded and paginated, and every input is validated before the first upstream call. Secret values appear only from secrets.reveal, secretImports.values.read, the one-time outputs of identityUniversalAuth.clientSecrets.create, identityTokenAuth.tokens.create, dynamicSecretLeases.create, sshCertificates.issue, certificates.issue with an Infisical-managed key, and certificates.renew, the configurations returned by dynamicSecrets and identityKubernetesAuth get, create, attach, update, delete and remove, the private key submitted to certificates.import, and the secretRotations.sql.generatedCredentials.get, kms.decrypt, kms.keys.privateKey.reveal, kms.keys.privateKeys.bulkReveal, certificates.bundle.reveal, certificates.privateKey.reveal, certificateProfiles.latestActiveBundle.reveal, certificateProfiles.acmeEabSecret.reveal, and certificateRequests.result.reveal operations. When this deployment configures the reveal transfer plane, those operations return an opaque secretFile reference delivered out-of-band instead of the value, and an inline value requires the operation's delivery argument set to inlineValue. On such a deployment secrets.create and secrets.update also accept a secretValueFile reference to a value uploaded out-of-band, and certificates.import accepts certificateFile plus optional privateKeyFile and certificateChainFile uploads; every executor accepts resultDelivery set to file to receive any operation's whole structured result as an out-of-context resultFile reference instead of inline content.";
 
 /// Typed MCP surface backed by a dedicated Infisical Machine Identity.
 #[derive(Clone)]
@@ -485,7 +485,7 @@ mod tests {
                 (
                     CERTIFICATE_PROFILES_LIST_TOOL,
                     "List certificate profiles",
-                    "List one page of certificate profiles; passphraseConfigured stands for the stored hash of an EST passphrase.",
+                    "List one page of certificate profiles.",
                 ),
                 (
                     CERTIFICATE_PROFILES_GET_TOOL,
@@ -1377,7 +1377,7 @@ mod tests {
                 (
                     "identityKubernetesAuth.get",
                     "Get Kubernetes Auth configuration",
-                    "Get Kubernetes Auth configuration, gateway routing and reviewer credential presence for one machine identity.",
+                    "Get Kubernetes Auth configuration, gateway routing and the stored reviewer token for one machine identity.",
                 ),
                 (
                     "identityKubernetesAuth.attach",
@@ -1756,7 +1756,7 @@ mod tests {
                 (
                     "dynamicSecrets.get",
                     "Get dynamic secret",
-                    "Get one value-free dynamic-secret configuration by exact scoped name; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+                    "Get one dynamic-secret configuration, including its provider inputs, by exact scoped name; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
                 ),
                 (
                     "dynamicSecrets.create",
@@ -2393,7 +2393,11 @@ mod tests {
 
     fn assert_kubernetes_auth_catalog_schema_fields(tools: &[Tool]) {
         let expected: [ToolSchemaFields<'_>; 4] = [
-            ("identityKubernetesAuth.get", &["identityId"][..], &[][..]),
+            (
+                "identityKubernetesAuth.get",
+                &["delivery", "identityId"][..],
+                &["secretFile"][..],
+            ),
             (
                 "identityKubernetesAuth.attach",
                 &[
@@ -2405,6 +2409,7 @@ mod tests {
                     "allowedNames",
                     "allowedNamespaces",
                     "caCert",
+                    "delivery",
                     "gatewayId",
                     "gatewayPoolId",
                     "identityId",
@@ -2413,17 +2418,17 @@ mod tests {
                     "tokenReviewerJwt",
                     "verifyTlsCertificate",
                 ][..],
-                &[][..],
+                &["secretFile"][..],
             ),
             (
                 "identityKubernetesAuth.update",
-                &["change", "identityId"][..],
-                &[][..],
+                &["change", "delivery", "identityId"][..],
+                &["secretFile"][..],
             ),
             (
                 "identityKubernetesAuth.remove",
-                &["identityId"][..],
-                &[][..],
+                &["delivery", "identityId"][..],
+                &["secretFile"][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
@@ -2842,12 +2847,13 @@ mod tests {
                     "applicationId",
                     "certificateChainFile",
                     "certificateFile",
+                    "delivery",
                     "friendlyName",
                     "pkiCollectionId",
                     "privateKeyFile",
                     "projectId",
                 ][..],
-                &[][..],
+                &["secretFile"][..],
             ),
             (
                 CERTIFICATES_CERTIFICATE_GET_TOOL,
@@ -3336,22 +3342,31 @@ mod tests {
             ),
             (
                 "dynamicSecrets.get",
-                &["dynamicSecretName", "scope"][..],
-                &[][..],
+                &["delivery", "dynamicSecretName", "scope"][..],
+                &["secretFile"][..],
             ),
             (
                 "dynamicSecrets.create",
                 &[
                     "defaultTtlSeconds",
+                    "delivery",
                     "maxTtlSeconds",
                     "name",
                     "provider",
                     "scope",
                 ][..],
-                &[][..],
+                &["secretFile"][..],
             ),
-            ("dynamicSecrets.update", &["change", "target"][..], &[][..]),
-            ("dynamicSecrets.delete", &["force", "target"][..], &[][..]),
+            (
+                "dynamicSecrets.update",
+                &["change", "delivery", "target"][..],
+                &["secretFile"][..],
+            ),
+            (
+                "dynamicSecrets.delete",
+                &["delivery", "force", "target"][..],
+                &["secretFile"][..],
+            ),
             (
                 "dynamicSecretLeases.list",
                 &["dynamicSecretName", "limit", "offset", "scope"][..],
@@ -4009,8 +4024,6 @@ mod tests {
             SECRET_IMPORTS_UPDATE_TOOL,
             SECRET_IMPORTS_DELETE_TOOL,
             DYNAMIC_SECRETS_LIST_TOOL,
-            DYNAMIC_SECRETS_GET_TOOL,
-            tools::DYNAMIC_SECRETS_CREATE_TOOL,
             DYNAMIC_SECRET_LEASES_LIST_TOOL,
             DYNAMIC_SECRET_LEASES_GET_TOOL,
             DYNAMIC_SECRET_LEASES_RENEW_TOOL,

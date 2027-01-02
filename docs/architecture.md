@@ -196,11 +196,9 @@ updates and deletes first read the authority to check its provider.
 
 Profile updates require the stored enrollment type to match the supplied
 enrollment settings, because Infisical ignores settings of another type without
-an error. Two stored values are named but not returned: the hash of an EST
-passphrase in profile lists (`passphraseConfigured`) and the private key
-submitted with a certificate import (`privateKeyConfigured`).
+an error.
 
-Issuance, renewal, latest-bundle, private-key, request-result, and ACME EAB
+Certificate import, issuance, renewal, latest-bundle, private-key, request-result, and ACME EAB
 operations can return secret values, which cross the reveal transfer boundary.
 A transfer slot is reserved before the upstream call so a one-time private key
 can be staged without a later capacity failure. Every mutation is sent once; an
@@ -257,8 +255,9 @@ Dynamic-secret configuration and lease discovery is a separate observable-read
 boundary. Infisical writes an audit event for each corresponding GET, so these
 operations use the same non-replaying client path as first-page audit-log
 discovery rather than the retryable read path. Results are Infisical's JSON
-reply unchanged, except that `inputsConfigured` stands for the stored provider
-inputs, which hold the provider's credentials and which no operation returns.
+reply unchanged. Replies with a single configuration include the stored provider
+inputs, with the provider's credentials, which cross the reveal transfer
+boundary.
 Renewal accepts only a bounded whole-second lifetime; revocation validates the
 exact scope and lease UUID. SQL-database configuration creation uses an opaque
 typed model; every connection, password-policy, template, TLS, and route field
@@ -358,9 +357,9 @@ Kubernetes Auth can use a gateway service account for token review or call an
 HTTPS Kubernetes endpoint directly or through a gateway. API review requires
 explicit TLS settings. A route change sends both selectors together, clearing
 the unused gateway or pool. The client omits both selectors for unrelated
-changes. Results are Infisical's JSON reply unchanged, except that
-`tokenReviewerJwtConfigured` stands for the stored reviewer JWT, which no
-operation returns. Removal is attempted once.
+changes. Results are Infisical's JSON reply unchanged and
+include the stored reviewer JWT, which crosses the reveal transfer boundary.
+Removal is attempted once.
 
 All other machine-identity provider and federated authentication families are
 closed at the MCP boundary and capability-marked unavailable: AWS IAM, GCP,

@@ -16,7 +16,7 @@ use crate::{
     pki_certificate_profiles::{
         certificate_chain_is_linked_to_leaf, private_key_matches_certificate,
     },
-    reply::{require, upstream_page, withhold_credential},
+    reply::{require, upstream_page},
     resources::{is_text, is_uuid},
 };
 
@@ -717,9 +717,9 @@ impl InfisicalClient {
             pki_collection_id: certificate_import.pki_collection_id,
             application_id: certificate_import.application_id,
         };
-        let reply = self.execute_mutation::<ImportCertificate>(&request).await?;
-        // The caller sent this key from a file to keep it out of the conversation.
-        Ok(withhold_credential(reply, "", "privateKey"))
+        self.execute_mutation::<ImportCertificate>(&request)
+            .await
+            .map_err(Into::into)
     }
 
     /// Retrieve public certificate and issuer-chain material of one certificate.
@@ -1345,9 +1345,7 @@ mod tests {
             .import_certificate(&project, certificate_import(true))
             .await
             .unwrap();
-        assert!(imported.get("privateKey").is_none());
-        assert_eq!(imported["privateKeyConfigured"], true);
-        assert_eq!(imported["newField"], json!([null]));
+        assert_eq!(imported, bundle);
         let other = CertificateAuthorityProjectId::new(CA_ID).unwrap();
         assert!(matches!(
             client.delete_certificate(&other, &id).await.unwrap_err(),

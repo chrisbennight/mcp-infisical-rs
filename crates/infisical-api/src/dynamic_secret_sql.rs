@@ -9,7 +9,7 @@ use crate::{
     DynamicSecretTtlSeconds, InfisicalClient, MutationOperation, ResourceError, SecretValue,
     certificate::is_valid_ca_certificate_bundle,
     client::{ApiVersion, Endpoint, sealed},
-    reply::{require, withhold_credential},
+    reply::require,
     resources::{is_text, is_uuid},
 };
 
@@ -525,10 +525,9 @@ impl InfisicalClient {
                 inputs: creation.inputs,
             },
         };
-        let response = self
-            .execute_mutation::<CreateSqlDynamicSecret>(&input)
-            .await?;
-        Ok(withhold_credential(response, "/dynamicSecret", "inputs"))
+        self.execute_mutation::<CreateSqlDynamicSecret>(&input)
+            .await
+            .map_err(Into::into)
     }
 
     /// Create one SQL lease and return its credentials exactly once.
@@ -1174,7 +1173,10 @@ mod tests {
             .unwrap();
 
         assert_eq!(created["dynamicSecret"]["name"], "database-user");
-        assert!(!created.to_string().contains("create-root-canary"));
+        assert_eq!(
+            created["dynamicSecret"]["inputs"]["password"],
+            "create-root-canary"
+        );
         assert_eq!(lease["lease"], lease_fixture());
         assert_eq!(lease["data"]["DB_PASSWORD"], "lease-password-canary");
     }

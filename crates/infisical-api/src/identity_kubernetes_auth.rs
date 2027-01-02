@@ -12,7 +12,6 @@ use crate::{
     TrustedIpRanges,
     certificate::is_valid_ca_certificate_bundle,
     client::{ApiVersion, Endpoint, sealed},
-    reply::withhold_credential,
 };
 
 /// Maximum access-token lifetime accepted by the pinned Kubernetes Auth route.
@@ -686,10 +685,9 @@ fn kubernetes_auth_endpoint(identity_id: &IdentityId) -> Endpoint {
 }
 
 impl InfisicalClient {
-    /// Get value-free Kubernetes Auth configuration for one machine identity.
+    /// Get Kubernetes Auth configuration for one machine identity.
     ///
-    /// The pinned upstream route returns the stored token-reviewer JWT. This
-    /// method consumes it and exposes only whether it is configured.
+    /// Infisical's reply includes the stored token-reviewer JWT.
     ///
     /// # Errors
     ///
@@ -698,16 +696,11 @@ impl InfisicalClient {
         &self,
         identity_id: &IdentityId,
     ) -> Result<Value, ResourceError> {
-        let response = self
-            .execute_read::<GetKubernetesAuth>(&IdentityPathQuery {
-                identity_id: identity_id.clone(),
-            })
-            .await?;
-        Ok(withhold_credential(
-            response,
-            "/identityKubernetesAuth",
-            "tokenReviewerJwt",
-        ))
+        self.execute_read::<GetKubernetesAuth>(&IdentityPathQuery {
+            identity_id: identity_id.clone(),
+        })
+        .await
+        .map_err(Into::into)
     }
 
     /// Attach Kubernetes Auth. Omitted trusted IP ranges use Infisical's defaults.
@@ -720,17 +713,12 @@ impl InfisicalClient {
         identity_id: &IdentityId,
         settings: KubernetesAuthSettings,
     ) -> Result<Value, ResourceError> {
-        let response = self
-            .execute_mutation::<AttachKubernetesAuth>(&AttachKubernetesAuthRequest::new(
-                identity_id,
-                settings,
-            ))
-            .await?;
-        Ok(withhold_credential(
-            response,
-            "/identityKubernetesAuth",
-            "tokenReviewerJwt",
+        self.execute_mutation::<AttachKubernetesAuth>(&AttachKubernetesAuthRequest::new(
+            identity_id,
+            settings,
         ))
+        .await
+        .map_err(Into::into)
     }
 
     /// Apply one coherent Kubernetes Auth configuration change.
@@ -743,17 +731,12 @@ impl InfisicalClient {
         identity_id: &IdentityId,
         change: KubernetesAuthChange,
     ) -> Result<Value, ResourceError> {
-        let response = self
-            .execute_mutation::<UpdateKubernetesAuth>(&UpdateKubernetesAuthRequest::change(
-                identity_id,
-                change,
-            ))
-            .await?;
-        Ok(withhold_credential(
-            response,
-            "/identityKubernetesAuth",
-            "tokenReviewerJwt",
+        self.execute_mutation::<UpdateKubernetesAuth>(&UpdateKubernetesAuthRequest::change(
+            identity_id,
+            change,
         ))
+        .await
+        .map_err(Into::into)
     }
 
     /// Remove Kubernetes Auth and revoke its derived credentials.
@@ -765,16 +748,11 @@ impl InfisicalClient {
         &self,
         identity_id: &IdentityId,
     ) -> Result<Value, ResourceError> {
-        let response = self
-            .execute_mutation::<RemoveKubernetesAuth>(&IdentityPathQuery {
-                identity_id: identity_id.clone(),
-            })
-            .await?;
-        Ok(withhold_credential(
-            response,
-            "/identityKubernetesAuth",
-            "tokenReviewerJwt",
-        ))
+        self.execute_mutation::<RemoveKubernetesAuth>(&IdentityPathQuery {
+            identity_id: identity_id.clone(),
+        })
+        .await
+        .map_err(Into::into)
     }
 }
 
@@ -1148,17 +1126,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn configuration_uses_exact_v1_contracts_without_exposing_the_reviewer_jwt() {
+    async fn configuration_uses_exact_v1_contracts() {
         let server = MockServer::start().await;
         mount_configuration_routes(&server).await;
 
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let identity_id = IdentityId::new("identity-1").unwrap();
         let read = client.get_kubernetes_auth(&identity_id).await.unwrap();
-        let mut expected = config();
-        expected.as_object_mut().unwrap().remove("tokenReviewerJwt");
-        expected["tokenReviewerJwtConfigured"] = json!(true);
-        assert_eq!(read, json!({ "identityKubernetesAuth": expected }));
+        assert_eq!(read, json!({ "identityKubernetesAuth": config() }));
 
         client
             .attach_kubernetes_auth(&identity_id, complete_settings())

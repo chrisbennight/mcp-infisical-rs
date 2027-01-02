@@ -8,7 +8,7 @@ use crate::{
     EnvironmentSlug, InfisicalClient, MutationOperation, ObservableReadOperation, Page,
     PageRequest, ProjectSlug, ResourceError, SecretPath, SensitiveObject,
     client::{ApiVersion, Endpoint, sealed},
-    reply::{local_page, withhold_credential},
+    reply::local_page,
     resources::is_uuid,
 };
 
@@ -493,7 +493,7 @@ impl InfisicalClient {
         local_page("dynamicSecrets.list", response, "dynamicSecrets", page)
     }
 
-    /// Get one value-free dynamic-secret configuration by exact scoped name.
+    /// Get one dynamic-secret configuration, with its provider inputs, by exact scoped name.
     ///
     /// # Errors
     ///
@@ -503,13 +503,12 @@ impl InfisicalClient {
         scope: &DynamicSecretScope,
         name: &DynamicSecretName,
     ) -> Result<Value, ResourceError> {
-        let response = self
-            .execute_observable_read::<GetDynamicSecret>(&DynamicSecretTargetWire {
-                name: name.clone(),
-                scope: scope.into(),
-            })
-            .await?;
-        Ok(withhold_credential(response, "/dynamicSecret", "inputs"))
+        self.execute_observable_read::<GetDynamicSecret>(&DynamicSecretTargetWire {
+            name: name.clone(),
+            scope: scope.into(),
+        })
+        .await
+        .map_err(Into::into)
     }
 
     /// Apply one provider-neutral configuration change by exact scoped name.
@@ -534,8 +533,9 @@ impl InfisicalClient {
             scope: scope.into(),
             data,
         };
-        let response = self.execute_mutation::<UpdateDynamicSecret>(&input).await?;
-        Ok(withhold_credential(response, "/dynamicSecret", "inputs"))
+        self.execute_mutation::<UpdateDynamicSecret>(&input)
+            .await
+            .map_err(Into::into)
     }
 
     /// Delete one scoped dynamic-secret configuration.
@@ -553,14 +553,13 @@ impl InfisicalClient {
         name: &DynamicSecretName,
         force: bool,
     ) -> Result<Value, ResourceError> {
-        let response = self
-            .execute_mutation::<DeleteDynamicSecret>(&DeleteDynamicSecretWire {
-                name: name.clone(),
-                scope: scope.into(),
-                is_forced: force,
-            })
-            .await?;
-        Ok(withhold_credential(response, "/dynamicSecret", "inputs"))
+        self.execute_mutation::<DeleteDynamicSecret>(&DeleteDynamicSecretWire {
+            name: name.clone(),
+            scope: scope.into(),
+            is_forced: force,
+        })
+        .await
+        .map_err(Into::into)
     }
 
     /// List one locally bounded page of value-free leases for a scoped configuration.
@@ -804,10 +803,10 @@ mod tests {
 
         assert_eq!(page.items, [listed_fixture("database-user")]);
         assert!(page.next.is_some());
-        let mut expected = dynamic_secret_fixture("database-user");
-        expected.as_object_mut().unwrap().remove("inputs");
-        expected["inputsConfigured"] = json!(true);
-        assert_eq!(exact, json!({ "dynamicSecret": expected }));
+        assert_eq!(
+            exact,
+            json!({ "dynamicSecret": dynamic_secret_fixture("database-user") })
+        );
     }
 
     #[tokio::test]

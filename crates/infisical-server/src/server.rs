@@ -5249,14 +5249,12 @@ mod tests {
         })
     }
 
-    fn assert_value_free_dynamic_secret_result(body: &Value) {
+    fn assert_dynamic_secret_result_has_inputs(body: &Value) {
         for representation in [
             &body["result"]["structuredContent"],
             &body["result"]["content"],
         ] {
-            let wire = representation.to_string();
-            assert!(!wire.contains("dynamic-wire-canary"));
-            assert!(wire.contains("inputsConfigured"));
+            assert!(representation.to_string().contains("dynamic-wire-canary"));
         }
     }
 
@@ -5432,7 +5430,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_dynamic_secret_admin_mutations_are_value_free_and_exactly_once() {
+    async fn authenticated_dynamic_secret_admin_mutations_are_exactly_once() {
         let (router, key, upstream_server) = test_router().await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
         let folder_id = "573a2b87-7f44-4fb4-81ca-851679a7419f";
@@ -5479,7 +5477,7 @@ mod tests {
             update_body["result"]["structuredContent"]["dynamicSecret"]["defaultTTL"],
             "7200s"
         );
-        assert_value_free_dynamic_secret_result(&update_body);
+        assert_dynamic_secret_result_has_inputs(&update_body);
 
         let delete_response = router
             .oneshot(mcp_request(
@@ -5504,7 +5502,7 @@ mod tests {
             delete_body["result"]["structuredContent"]["dynamicSecret"]["name"],
             "database-user"
         );
-        assert_value_free_dynamic_secret_result(&delete_body);
+        assert_dynamic_secret_result_has_inputs(&delete_body);
     }
 
     fn sql_dynamic_secret_wire_inputs(password: &str) -> Value {
@@ -5668,7 +5666,7 @@ mod tests {
         .await;
 
         assert_eq!(created["result"]["isError"], false);
-        assert_value_free_dynamic_secret_result(&created);
+        assert_dynamic_secret_result_has_inputs(&created);
         assert!(!created["result"].to_string().contains("create-root-canary"));
         assert_eq!(lease["result"]["isError"], false);
         assert_eq!(
@@ -6436,12 +6434,10 @@ mod tests {
             let body = json_body(response).await;
             assert_eq!(body["result"]["isError"], false, "{name}: {body}");
             let structured = &body["result"]["structuredContent"]["identityKubernetesAuth"];
-            assert_eq!(structured["tokenReviewerJwtConfigured"], true);
-            let serialized = structured.to_string();
-            assert!(!serialized.contains("stored-reviewer-wire-canary"));
-            assert!(!serialized.contains("reviewer-wire-input"));
-            assert!(!serialized.contains("reviewer-wire-replacement"));
-            assert!(structured.get("tokenReviewerJwt").is_none());
+            assert_eq!(
+                structured["tokenReviewerJwt"],
+                "stored-reviewer-wire-canary"
+            );
         }
     }
 

@@ -3592,7 +3592,25 @@ struct TokenAuthRemoveInput {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct KubernetesAuthGetInput {
+    /// Opaque machine-identity identifier.
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    identity_id: String,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct KubernetesAuthAttachInput {
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
     /// Defaults to api. Use gateway to review tokens with a gateway service account.
     token_review_mode: Option<KubernetesAuthTokenReviewMode>,
     /// UUID of the selected gateway. Mutually exclusive with gatewayPoolId.
@@ -3616,7 +3634,7 @@ struct KubernetesAuthAttachInput {
     ca_cert: Option<String>,
     /// Required in api mode. Verify the Kubernetes API certificate using the supplied CA bundle.
     verify_tls_certificate: Option<bool>,
-    /// Optional Kubernetes token-reviewer service-account JWT; never returned by tools.
+    /// Optional Kubernetes token-reviewer service-account JWT.
     #[serde(default, deserialize_with = "deserialize_optional_secret_input")]
     #[schemars(with = "Option<String>")]
     token_reviewer_jwt: Option<SecretValue>,
@@ -3841,6 +3859,11 @@ struct KubernetesAuthUpdateInput {
     identity_id: String,
     /// Exactly one coherent configuration change.
     change: KubernetesAuthChangeInput,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -3849,6 +3872,11 @@ struct KubernetesAuthRemoveInput {
     /// Opaque machine-identity identifier.
     #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
     identity_id: String,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -4408,7 +4436,7 @@ struct SqlDynamicSecretProviderInputsInput {
     /// Root provider username used only by Infisical.
     #[schemars(length(min = 1))]
     username: String,
-    /// Root provider password sent only to Infisical and never returned.
+    /// Root provider password.
     #[serde(deserialize_with = "deserialize_secret_input")]
     #[schemars(with = "String", length(min = 1))]
     password: SecretValue,
@@ -4508,6 +4536,11 @@ struct DynamicSecretCreateInput {
     max_ttl_seconds: Option<u32>,
     /// One exact provider-tagged configuration.
     provider: DynamicSecretProviderInput,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
 }
 
 impl DynamicSecretCreateInput {
@@ -4600,6 +4633,21 @@ impl DynamicSecretsListInput {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DynamicSecretGetInput {
+    /// Exact project, environment, and path containing the configuration.
+    scope: DynamicSecretScopeInput,
+    /// Exact canonical dynamic-secret name.
+    #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
+    dynamic_secret_name: String,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DynamicSecretTargetInput {
     /// Exact project, environment, and path containing the configuration.
     scope: DynamicSecretScopeInput,
@@ -4676,6 +4724,11 @@ struct DynamicSecretUpdateInput {
     target: DynamicSecretTargetInput,
     /// Exactly one change.
     change: DynamicSecretChangeInput,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
 }
 
 impl DynamicSecretUpdateInput {
@@ -4695,6 +4748,11 @@ struct DynamicSecretDeleteInput {
     /// Bypass provider cleanup and remove Infisical tracking immediately.
     #[serde(default)]
     force: bool,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
 }
 
 impl DynamicSecretDeleteInput {
@@ -6604,6 +6662,11 @@ struct CertificateImportInput {
     certificate_file: SecretFileInput,
     /// Optional out-of-context upload containing the matching PEM private key.
     private_key_file: Option<SecretFileInput>,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
     /// Optional out-of-context upload containing the ordered PEM issuer chain.
     certificate_chain_file: Option<SecretFileInput>,
     /// Optional inventory display name accepted by Infisical.
@@ -8826,7 +8889,7 @@ fn certificate_tools() -> [OperationDefinition; 15] {
             "Remove a project-owned certificate record.",
             true,
         ),
-        mutation_tool::<CertificateImportInput, InfisicalReply>(
+        mutation_tool::<CertificateImportInput, RevealedReply>(
             CERTIFICATES_IMPORT_TOOL,
             "Import one certificate and optional matching private key and chain from governed uploads.",
             false,
@@ -8867,7 +8930,7 @@ fn certificate_profile_tools() -> [OperationDefinition; 9] {
     [
         observable_read_tool::<CertificateProfilesListInput, Page<InfisicalReply>>(
             CERTIFICATE_PROFILES_LIST_TOOL,
-            "List one page of certificate profiles; passphraseConfigured stands for the stored hash of an EST passphrase.",
+            "List one page of certificate profiles.",
         ),
         observable_read_tool::<CertificateProfileTargetInput, InfisicalReply>(
             CERTIFICATE_PROFILES_GET_TOOL,
@@ -9214,21 +9277,21 @@ fn dynamic_secret_tools() -> [OperationDefinition; 10] {
             DYNAMIC_SECRETS_LIST_TOOL,
             "List one locally bounded page of value-free dynamic-secret configurations; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        observable_read_tool::<DynamicSecretTargetInput, InfisicalReply>(
+        observable_read_tool::<DynamicSecretGetInput, RevealedReply>(
             DYNAMIC_SECRETS_GET_TOOL,
-            "Get one value-free dynamic-secret configuration by exact scoped name; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+            "Get one dynamic-secret configuration, including its provider inputs, by exact scoped name; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        mutation_tool::<DynamicSecretCreateInput, InfisicalReply>(
+        mutation_tool::<DynamicSecretCreateInput, RevealedReply>(
             DYNAMIC_SECRETS_CREATE_TOOL,
             "Create one provider-tagged dynamic-secret configuration after complete local validation; the SQL provider connection is probed and the mutation is sent once.",
             false,
         ),
-        mutation_tool::<DynamicSecretUpdateInput, InfisicalReply>(
+        mutation_tool::<DynamicSecretUpdateInput, RevealedReply>(
             DYNAMIC_SECRETS_UPDATE_TOOL,
             "Rename one exact dynamic-secret configuration, replace its complete lifetime policy, or change its provider inputs; Infisical also probes the stored provider connection, and the mutation is sent once.",
             false,
         ),
-        mutation_tool::<DynamicSecretDeleteInput, InfisicalReply>(
+        mutation_tool::<DynamicSecretDeleteInput, RevealedReply>(
             DYNAMIC_SECRETS_DELETE_TOOL,
             "Delete one exact dynamic-secret configuration once; ordinary deletion cleans up leases, while force removes Infisical tracking without provider cleanup.",
             true,
@@ -9761,22 +9824,22 @@ fn token_auth_tools() -> [OperationDefinition; 9] {
 
 fn kubernetes_auth_tools() -> [OperationDefinition; 4] {
     [
-        read_tool::<IdentityTargetInput, InfisicalReply>(
+        read_tool::<KubernetesAuthGetInput, RevealedReply>(
             KUBERNETES_AUTH_GET_TOOL,
-            "Get Kubernetes Auth configuration, gateway routing and reviewer credential presence for one machine identity.",
+            "Get Kubernetes Auth configuration, gateway routing and the stored reviewer token for one machine identity.",
             true,
         ),
-        mutation_tool::<KubernetesAuthAttachInput, InfisicalReply>(
+        mutation_tool::<KubernetesAuthAttachInput, RevealedReply>(
             KUBERNETES_AUTH_ATTACH_TOOL,
             "Attach Kubernetes Auth with API or gateway token review, explicit workload and audience restrictions and optional trusted IP ranges.",
             false,
         ),
-        mutation_tool::<KubernetesAuthUpdateInput, InfisicalReply>(
+        mutation_tool::<KubernetesAuthUpdateInput, RevealedReply>(
             KUBERNETES_AUTH_UPDATE_TOOL,
             "Change Kubernetes Auth token settings, trusted IP ranges, workload policy or token review routing.",
             false,
         ),
-        mutation_tool::<KubernetesAuthRemoveInput, InfisicalReply>(
+        mutation_tool::<KubernetesAuthRemoveInput, RevealedReply>(
             KUBERNETES_AUTH_REMOVE_TOOL,
             "Remove Kubernetes Auth and revoke its derived tokens.",
             true,
@@ -12532,11 +12595,20 @@ async fn dispatch_certificate_material_workflow(
                 params,
                 "certificates.import arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let (project_id, certificate_import) = input.into_parts(files)?;
-            tool_result(
+            delivered_result(
                 client
                     .import_certificate(&project_id, certificate_import)
                     .await,
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATES_IMPORT_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         CERTIFICATES_CERTIFICATE_GET_TOOL => {
@@ -13282,7 +13354,7 @@ async fn dispatch_identity_auth_workflow(
             | KUBERNETES_AUTH_UPDATE_TOOL
             | KUBERNETES_AUTH_REMOVE_TOOL
     ) {
-        dispatch_kubernetes_auth_workflow(client, params).await
+        dispatch_kubernetes_auth_workflow(client, files, params).await
     } else if matches!(
         params.name.as_ref(),
         TOKEN_AUTH_GET_TOOL
@@ -13690,6 +13762,17 @@ fn is_dynamic_secret_tool(name: &str) -> bool {
     )
 }
 
+/// Deliver one dynamic-secret configuration with its provider inputs.
+fn dynamic_secret_result(
+    operation: &str,
+    disposition: SecretDisposition<'_>,
+    result: Result<Value, infisical_api::ResourceError>,
+) -> Result<CallToolResult, McpError> {
+    delivered_result(result, |reply| {
+        RevealedReply::deliver_fields(operation, reply, disposition, &["/dynamicSecret/inputs"])
+    })
+}
+
 async fn dispatch_dynamic_secret_workflow(
     client: &InfisicalClient,
     files: Option<&SecretFilePlane>,
@@ -13705,12 +13788,18 @@ async fn dispatch_dynamic_secret_workflow(
             tool_result(client.list_dynamic_secrets(&scope, page).await)
         }
         DYNAMIC_SECRETS_GET_TOOL => {
-            let input = parse_arguments::<DynamicSecretTargetInput>(
+            let input = parse_arguments::<DynamicSecretGetInput>(
                 params,
                 "dynamicSecrets.get arguments do not match the declared schema",
             )?;
-            let (scope, name) = input.into_parts()?;
-            tool_result(client.get_dynamic_secret(&scope, &name).await)
+            let disposition = resolve_delivery(files, input.delivery)?;
+            let scope = input.scope.into_scope()?;
+            let name = DynamicSecretName::new(input.dynamic_secret_name).map_err(invalid_input)?;
+            dynamic_secret_result(
+                DYNAMIC_SECRETS_GET_TOOL,
+                disposition,
+                client.get_dynamic_secret(&scope, &name).await,
+            )
         }
         DYNAMIC_SECRETS_CREATE_TOOL | DYNAMIC_SECRET_LEASES_CREATE_TOOL => {
             dispatch_sql_dynamic_secret_workflow(client, files, params).await
@@ -13720,16 +13809,26 @@ async fn dispatch_dynamic_secret_workflow(
                 params,
                 "dynamicSecrets.update arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let (scope, name, change) = input.into_parts()?;
-            tool_result(client.update_dynamic_secret(&scope, &name, change).await)
+            dynamic_secret_result(
+                DYNAMIC_SECRETS_UPDATE_TOOL,
+                disposition,
+                client.update_dynamic_secret(&scope, &name, change).await,
+            )
         }
         DYNAMIC_SECRETS_DELETE_TOOL => {
             let input = parse_arguments::<DynamicSecretDeleteInput>(
                 params,
                 "dynamicSecrets.delete arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let (scope, name, force) = input.into_parts()?;
-            tool_result(client.delete_dynamic_secret(&scope, &name, force).await)
+            dynamic_secret_result(
+                DYNAMIC_SECRETS_DELETE_TOOL,
+                disposition,
+                client.delete_dynamic_secret(&scope, &name, force).await,
+            )
         }
         DYNAMIC_SECRET_LEASES_LIST_TOOL => {
             let input = parse_arguments::<DynamicSecretLeasesListInput>(
@@ -13788,8 +13887,13 @@ async fn dispatch_sql_dynamic_secret_workflow(
                 params,
                 "dynamicSecrets.create arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let (scope, creation) = input.into_parts()?;
-            tool_result(client.create_sql_dynamic_secret(&scope, creation).await)
+            dynamic_secret_result(
+                DYNAMIC_SECRETS_CREATE_TOOL,
+                disposition,
+                client.create_sql_dynamic_secret(&scope, creation).await,
+            )
         }
         DYNAMIC_SECRET_LEASES_CREATE_TOOL => {
             let input = parse_arguments::<DynamicSecretLeaseCreateInput>(
@@ -14465,37 +14569,66 @@ async fn dispatch_identity_project_additional_privilege_mutation(
     }
 }
 
+/// Deliver one Kubernetes Auth configuration with its token-reviewer JWT.
+fn kubernetes_auth_result(
+    operation: &str,
+    disposition: SecretDisposition<'_>,
+    result: Result<Value, infisical_api::ResourceError>,
+) -> Result<CallToolResult, McpError> {
+    delivered_result(result, |reply| {
+        RevealedReply::deliver_fields(
+            operation,
+            reply,
+            disposition,
+            &["/identityKubernetesAuth/tokenReviewerJwt"],
+        )
+    })
+}
+
 async fn dispatch_kubernetes_auth_workflow(
     client: &InfisicalClient,
+    files: Option<&SecretFilePlane>,
     params: &mut CallToolRequestParams,
 ) -> Result<CallToolResult, McpError> {
     match params.name.as_ref() {
         KUBERNETES_AUTH_GET_TOOL => {
-            let input = parse_arguments::<IdentityTargetInput>(
+            let input = parse_arguments::<KubernetesAuthGetInput>(
                 params,
                 "identityKubernetesAuth.get arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let identity_id = IdentityId::new(input.identity_id).map_err(invalid_input)?;
-            tool_result(client.get_kubernetes_auth(&identity_id).await)
+            kubernetes_auth_result(
+                KUBERNETES_AUTH_GET_TOOL,
+                disposition,
+                client.get_kubernetes_auth(&identity_id).await,
+            )
         }
         KUBERNETES_AUTH_ATTACH_TOOL => {
             let input = parse_arguments::<KubernetesAuthAttachInput>(
                 params,
                 "identityKubernetesAuth.attach arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let (identity_id, settings) = input.into_parts()?;
-            tool_result(client.attach_kubernetes_auth(&identity_id, settings).await)
+            kubernetes_auth_result(
+                KUBERNETES_AUTH_ATTACH_TOOL,
+                disposition,
+                client.attach_kubernetes_auth(&identity_id, settings).await,
+            )
         }
         KUBERNETES_AUTH_UPDATE_TOOL => {
             let input = parse_arguments::<KubernetesAuthUpdateInput>(
                 params,
                 "identityKubernetesAuth.update arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let identity_id = IdentityId::new(input.identity_id).map_err(invalid_input)?;
-            tool_result(
-                client
-                    .update_kubernetes_auth(&identity_id, input.change.into_change()?)
-                    .await,
+            let change = input.change.into_change()?;
+            kubernetes_auth_result(
+                KUBERNETES_AUTH_UPDATE_TOOL,
+                disposition,
+                client.update_kubernetes_auth(&identity_id, change).await,
             )
         }
         KUBERNETES_AUTH_REMOVE_TOOL => {
@@ -14503,8 +14636,13 @@ async fn dispatch_kubernetes_auth_workflow(
                 params,
                 "identityKubernetesAuth.remove arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let identity_id = IdentityId::new(input.identity_id).map_err(invalid_input)?;
-            tool_result(client.remove_kubernetes_auth(&identity_id).await)
+            kubernetes_auth_result(
+                KUBERNETES_AUTH_REMOVE_TOOL,
+                disposition,
+                client.remove_kubernetes_auth(&identity_id).await,
+            )
         }
         _ => Err(McpError::method_not_found::<
             rmcp::model::CallToolRequestMethod,
@@ -17002,7 +17140,9 @@ mod tests {
         .structured_content
         .unwrap();
         assert_eq!(imported["serialNumber"], "A1B2");
-        assert!(!imported.to_string().contains("PRIVATE KEY"));
+        assert!(imported.get("privateKey").is_none());
+        let envelope = download_envelope(&plane, imported["secretFile"]["uri"].as_str().unwrap());
+        assert_eq!(envelope["data"]["privateKey"], private_key);
 
         let public = dispatch_tool(
             &client,
@@ -17992,8 +18132,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        let listed = serde_json::to_string(&listed).unwrap();
-        assert!(!listed.contains("passphrase"));
+        assert_eq!(listed["items"][0]["id"], profile_id);
         for (name, arguments) in [
             (
                 "certificateProfiles.get",
@@ -19303,11 +19442,7 @@ mod tests {
         .unwrap();
         assert_eq!(details["lease"]["id"], lease_id);
         assert_eq!(details["lease"]["dynamicSecret"]["id"], config_id);
-        assert!(
-            !configuration
-                .to_string()
-                .contains("handler-sensitive-canary")
-        );
+        assert!(configuration["dynamicSecret"]["inputs"].is_object());
     }
 
     async fn mount_dynamic_secret_admin_handler_fixtures(
@@ -19514,7 +19649,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dynamic_secret_admin_handlers_dispatch_exact_value_free_mutations() {
+    async fn dynamic_secret_admin_handlers_dispatch_exact_mutations() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
@@ -19550,7 +19685,7 @@ mod tests {
         .unwrap();
         assert_eq!(updated["dynamicSecret"]["defaultTTL"], "7200s");
         assert!(updated["dynamicSecret"]["maxTTL"].is_null());
-        assert!(!updated.to_string().contains("handler-sensitive-canary"));
+        assert!(updated["dynamicSecret"]["inputs"].is_object());
 
         let deleted = dispatch_tool(
             &client,
@@ -19562,11 +19697,11 @@ mod tests {
         .structured_content
         .unwrap();
         assert_eq!(deleted["dynamicSecret"]["name"], "database-user");
-        assert!(!deleted.to_string().contains("handler-sensitive-canary"));
+        assert!(deleted["dynamicSecret"]["inputs"].is_object());
     }
 
     #[tokio::test]
-    async fn sql_dynamic_secret_handlers_keep_inputs_secret_and_reveal_lease_password_once() {
+    async fn sql_dynamic_secret_handlers_return_inputs_and_lease_password() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
@@ -19623,9 +19758,7 @@ mod tests {
         assert_eq!(lease["lease"]["id"], lease_id);
         assert_eq!(lease["data"]["DB_USERNAME"], "svc-lease-user");
         assert_eq!(lease["data"]["DB_PASSWORD"], "lease-password-canary");
-        let value_free = created.to_string();
-        assert!(!value_free.contains("create-root-canary"));
-        assert!(!value_free.contains("handler-sensitive-canary"));
+        assert!(created["dynamicSecret"]["inputs"].is_object());
     }
 
     #[tokio::test]
@@ -23113,7 +23246,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn kubernetes_auth_handlers_dispatch_all_supported_workflows_without_secret_output() {
+    async fn kubernetes_auth_handlers_dispatch_all_supported_workflows() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         mount_kubernetes_auth_workflow(&server).await;
@@ -23198,12 +23331,7 @@ mod tests {
         .await
         .unwrap();
 
-        let serialized = serde_json::to_string(&fetched).unwrap();
-        assert_eq!(
-            fetched["identityKubernetesAuth"]["tokenReviewerJwtConfigured"],
-            true
-        );
-        assert!(!serialized.contains("reviewer-jwt-canary"));
+        assert_eq!(fetched["identityKubernetesAuth"], kubernetes_auth_fixture());
     }
 
     #[tokio::test]

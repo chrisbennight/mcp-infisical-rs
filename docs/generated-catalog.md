@@ -34,7 +34,7 @@ authorization and does not prove every action changes durable configuration.
 
 | Profile | Enabled operations |
 | --- | ---: |
-| `metadata` | 100 |
+| `metadata` | 98 |
 | `secrets` | 56 |
 | `pkiSsh` | 106 |
 | `full` | 258 |
@@ -57,10 +57,10 @@ when the file plane is enabled. Inline errors remain inline.
 | `certificateRequests` | 4 | 1 | 1 | 0 | 3 | 0 |
 | `certificateSyncs` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `certificateTemplates` | 0 | 0 | 0 | 0 | 0 | 1 |
-| `certificates` | 11 | 4 | 4 | 1 | 7 | 0 |
+| `certificates` | 11 | 5 | 5 | 1 | 7 | 0 |
 | `codeSigners` | 23 | 0 | 0 | 0 | 22 | 2 |
 | `dynamicSecretLeases` | 5 | 1 | 1 | 0 | 4 | 1 |
-| `dynamicSecrets` | 5 | 0 | 0 | 0 | 5 | 1 |
+| `dynamicSecrets` | 5 | 4 | 4 | 0 | 5 | 1 |
 | `environments` | 6 | 0 | 0 | 0 | 5 | 0 |
 | `events` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `externalMigrations` | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -73,7 +73,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `identityAzureAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityGcpAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityJwtAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
-| `identityKubernetesAuth` | 4 | 0 | 0 | 0 | 7 | 0 |
+| `identityKubernetesAuth` | 4 | 4 | 4 | 0 | 7 | 0 |
 | `identityLdapAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityOciAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityOidcAuth` | 0 | 0 | 0 | 0 | 0 | 1 |

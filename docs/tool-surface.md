@@ -502,9 +502,9 @@ without authentication replay.
 
 `certificates.import` consumes the leaf certificate, optional private key, and
 optional issuer chain from governed upload references. The leaf, chain, and key
-must agree before the single import mutation. The reply is Infisical's, except
-that `privateKeyConfigured` stands for the private key it echoes back. This
-follows Infisical's
+must agree before the single import mutation. The reply is Infisical's
+and repeats the submitted private key, which takes the same `delivery` choice as
+a reveal. This follows Infisical's
 [import contract](https://infisical.com/docs/api-reference/endpoints/certificates/import-certificate).
 
 `certificates.certificate.get` returns the public leaf and issuer chain through
@@ -617,9 +617,8 @@ names or algorithms. `clearDefaults: true` still sends an explicit null for the
 whole defaults object. Basic constraints use `isCa` in tool inputs and
 Infisical's `isCA` spelling in upstream requests and replies.
 
-Results are Infisical's JSON reply unchanged, with one exception: the list route
-sends the stored hash of an EST passphrase, and `passphraseConfigured` stands in
-its place. The latest-bundle and ACME EAB operations return the private key and
+Results are Infisical's JSON reply unchanged; the list route also sends the
+stored hash of an EST passphrase. The latest-bundle and ACME EAB operations return the private key and
 the EAB secret through governed delivery. Get, update, delete, and the
 operations on a profile's certificates first check that the profile belongs to
 the stated project.
@@ -809,10 +808,9 @@ audit event. All four discovery tools therefore advertise `readOnlyHint:
 false`, `idempotentHint: false`, and `destructiveHint: false`, send the upstream
 GET once, and never replay it after authentication rejection.
 
-Results are Infisical's JSON reply unchanged, with one exception: Infisical
-sends the stored provider inputs, including the provider password, with a
-single configuration. No operation returns them; `inputsConfigured` stands in
-their place. The two unpaginated upstream collection routes return local pages
+Results are Infisical's JSON reply unchanged. With a single configuration,
+Infisical sends the stored provider inputs, including the provider password;
+they take the same `delivery` choice as a reveal. The two unpaginated upstream collection routes return local pages
 honoring positive requested counts, within the upstream response byte bound.
 These operations are reached through executors the manifest classifies high
 risk; lease external-entity identifiers are PII-bearing.
@@ -1149,9 +1147,8 @@ authentication-method removal are sent exactly once.
 
 The Kubernetes Auth family uses the pinned v1 routes under
 `/api/v1/auth/kubernetes-auth/identities/{identityId}`. Results are
-Infisical's JSON reply unchanged, with one exception: Infisical also sends the
-stored token-reviewer JWT. No operation returns it;
-`tokenReviewerJwtConfigured` stands in its place.
+Infisical's JSON reply unchanged. It includes the stored token-reviewer JWT,
+which takes the same `delivery` choice as a reveal.
 
 Attach requires namespace and service-account names or patterns, an exact
 token audience, and explicit token lifetimes and use limit. Supply `*` only
@@ -1194,7 +1191,11 @@ managed-key result of `certificates.renew`, `secretImports.values.read`,
 `kms.keys.privateKey.reveal`, `kms.keys.privateKeys.bulkReveal`,
 `certificates.bundle.reveal`, `certificates.privateKey.reveal`,
 `certificateProfiles.latestActiveBundle.reveal`, and
-`certificateProfiles.acmeEabSecret.reveal` operations. No result outside these
+`certificateProfiles.acmeEabSecret.reveal` operations. `dynamicSecrets.get`,
+`create`, `update`, and `delete` return the stored provider inputs,
+`identityKubernetesAuth.get`, `attach`, `update`, and `remove` return the stored
+token-reviewer JWT, and `certificates.import` returns the submitted private key.
+No result outside these
 named operations and `secrets.reveal` contains a generated credential, private
 key, decrypted plaintext, or current shared-secret value.
 

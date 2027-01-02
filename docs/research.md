@@ -308,8 +308,7 @@ configuration get, attach, update, and removal. API review supports direct and
 proxied connections. Gateway review uses the gateway's service account.
 The update route accepts an empty string to clear the CA certificate and
 requires a UUID for each non-null gateway selection. The route returns the decrypted CA bundle and token-reviewer
-JWT on reads, so the MCP boundary deliberately emits only configured booleans
-for those fields. The server additionally narrows the permissive upstream
+JWT on reads, and the tools pass both on. The server additionally narrows the permissive upstream
 strings to HTTPS endpoints, bounded PEM/JWT inputs, explicit workload patterns,
 and one exact audience. The implementation is grounded in the exact
 [v0.160.12 route source](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/identity-kubernetes-auth-router.ts)
@@ -338,7 +337,7 @@ Identity access tokens for configuration list/get/update/delete and lease
 list/get, renew, and revoke. Each of the four GET handlers creates an audit
 event, so none is a retryable read even though it does not change the
 requested resource. A single configuration also carries the stored provider
-inputs, which no operation returns. Unpaginated lists are locally bounded. The
+inputs. Unpaginated lists are locally bounded. The
 provider-neutral update surface narrows each call to a rename or complete
 lifetime policy and rejects incoherent lifetimes before the first call. The
 pinned service still validates the stored provider connection during either
