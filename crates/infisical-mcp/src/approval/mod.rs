@@ -198,8 +198,8 @@ pub struct ApprovalSession {
     pub mode: Option<ApprovalMode>,
     /// Exact project/environment restriction available for this operation.
     pub requested_scope: Option<ProjectEnvironment>,
-    /// Every submitted argument by its dotted name.
-    pub target: std::collections::BTreeMap<String, String>,
+    /// Every submitted argument by its dotted name, shared by every event of the session.
+    pub target: Arc<std::collections::BTreeMap<String, String>>,
     /// Independently authenticated human who decided.
     pub approved_by: Option<String>,
     /// Seconds since the request was created.
@@ -222,7 +222,7 @@ pub struct PreparedApproval {
     operation: &'static str,
     fingerprint: [u8; 32],
     scope: Option<ProjectEnvironment>,
-    target: std::collections::BTreeMap<String, String>,
+    target: Arc<std::collections::BTreeMap<String, String>>,
 }
 
 /// A human's decision; scoped approval always uses the request's proven scope.
@@ -383,7 +383,7 @@ impl Session {
             state: self.state,
             mode: self.mode,
             requested_scope: self.request.scope.clone(),
-            target: self.request.target.clone(),
+            target: Arc::clone(&self.request.target),
             approved_by: self.human.clone(),
             age_seconds: now.saturating_duration_since(self.created).as_secs(),
             remaining_seconds: remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0),
@@ -488,7 +488,7 @@ impl ApprovalStore {
             operation,
             fingerprint,
             scope,
-            target: std::collections::BTreeMap::new(),
+            target: Arc::default(),
         })
     }
 
