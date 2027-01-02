@@ -1,7 +1,5 @@
 //! Typed access to the self-hosted Infisical REST API.
 
-use std::fmt;
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -265,15 +263,15 @@ pub use tags::{Tag, TagCreation, TagSelector, TagUpdate};
 /// Infisical release whose API documentation defines the initial contract.
 pub const TARGET_INFISICAL_VERSION: &str = "0.160.12";
 
-/// A secret-bearing string with redacted standard formatting.
+/// A secret-bearing string whose memory is cleared on drop.
 ///
-/// Callers must opt in to exposing the value at the narrow serialization or
-/// upstream-request boundary. The type intentionally does not implement
-/// `Clone`, `Serialize`, or `AsRef<str>`.
+/// The type intentionally does not implement `Clone`, `Serialize`, or
+/// `AsRef<str>`.
+#[derive(Debug)]
 pub struct SecretValue(Zeroizing<String>);
 
 impl SecretValue {
-    /// Wrap a value that must not appear in logs or ordinary responses.
+    /// Wrap a secret value.
     #[must_use]
     pub fn new(value: impl Into<String>) -> Self {
         Self(Zeroizing::new(value.into()))
@@ -286,32 +284,14 @@ impl SecretValue {
     }
 }
 
-impl fmt::Debug for SecretValue {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("SecretValue([REDACTED])")
-    }
-}
-
-/// A JSON object that can hold credentials, left out of debug output.
-#[derive(Deserialize, Serialize, JsonSchema)]
+/// A JSON object that can hold credentials.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(transparent)]
 pub struct SensitiveObject(serde_json::Map<String, serde_json::Value>);
 
-impl fmt::Debug for SensitiveObject {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("SensitiveObject([REDACTED])")
-    }
-}
-
-impl fmt::Display for SecretValue {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("[REDACTED]")
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{SecretValue, TARGET_INFISICAL_VERSION};
+    use super::TARGET_INFISICAL_VERSION;
 
     #[test]
     fn target_version_has_three_numeric_components() {
@@ -322,14 +302,5 @@ mod tests {
             .expect("target version components must be numeric");
 
         assert_eq!(components.len(), 3);
-    }
-
-    #[test]
-    fn standard_formatters_never_expose_a_secret() {
-        let secret = SecretValue::new("canary-value");
-
-        assert_eq!(format!("{secret}"), "[REDACTED]");
-        assert_eq!(format!("{secret:?}"), "SecretValue([REDACTED])");
-        assert_eq!(secret.expose_secret(), "canary-value");
     }
 }

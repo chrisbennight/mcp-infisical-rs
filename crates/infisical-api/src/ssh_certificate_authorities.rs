@@ -857,7 +857,6 @@ mod tests {
 
     const PROJECT_ID: &str = "11111111-1111-4111-8111-111111111111";
     const CA_ID: &str = "22222222-2222-4222-8222-222222222222";
-    const PRIVATE_KEY_CANARY: &str = "b3BlbnNzaC1rZXktdjE";
 
     fn public_key() -> &'static str {
         include_str!("../test-fixtures/ssh-ed25519-public-key.txt").trim()
@@ -1027,7 +1026,7 @@ mod tests {
     }
 
     #[test]
-    fn ssh_ca_key_material_is_typed_and_secret_redacted() {
+    fn ssh_ca_key_material_is_typed() {
         assert_eq!(
             SshProjectId::new("../project").unwrap_err(),
             SshCertificateAuthorityInputError::InvalidProjectId
@@ -1043,14 +1042,11 @@ mod tests {
             )
             .is_err()
         );
-        let external = SshCaKeyMaterial::external(
+        SshCaKeyMaterial::external(
             SshPublicKey::new(public_key()).unwrap(),
             SecretValue::new(private_key()),
         )
         .unwrap();
-        let debug = format!("{external:?}");
-        assert!(debug.contains("[REDACTED]"));
-        assert!(!debug.contains(PRIVATE_KEY_CANARY));
         assert_eq!(
             SshCaKeyMaterial::external(
                 SshPublicKey::new(include_str!("../test-fixtures/ssh-rsa-2048-public-key.txt"))

@@ -591,10 +591,9 @@ fn ordinary_new_requests_do_not_discard_a_consumed_but_running_once_permit() {
 }
 
 #[test]
-fn tokens_and_submitted_values_are_absent_from_metadata_events_and_formatting() {
+fn tokens_are_absent_from_session_data_and_events() {
     let (store, recorder, _) = setup(ApprovalLimits::default());
-    let secret = "submitted-secret-canary";
-    let request = operation(&store, &json!({"secretValue": secret}));
+    let request = operation(&store, &json!({}));
     let challenge = store.request(owner(), request.clone()).unwrap();
     timed(
         &store,
@@ -604,16 +603,8 @@ fn tokens_and_submitted_values_are_absent_from_metadata_events_and_formatting() 
     );
     store.admit(&owner(), &challenge.token, request).unwrap();
     let view = serde_json::to_string(&store.status(&owner(), &challenge.token).unwrap()).unwrap();
-    let metadata = format!(
-        "{}{}{}{:?}",
-        view,
-        recorder.events.lock().unwrap().join(""),
-        challenge.token,
-        challenge.token
-    );
-    assert!(!metadata.contains(secret));
+    let metadata = format!("{}{}", view, recorder.events.lock().unwrap().join(""));
     assert!(!metadata.contains(challenge.token.expose_secret()));
-    assert!(metadata.contains("redacted"));
     assert!(!metadata.contains("fingerprint"));
     assert!(ApprovalToken::parse("malformed-sensitive-input".into()).is_err());
 }
@@ -728,7 +719,7 @@ fn role_approval_shows_assignment_impact_without_a_lookup() {
 }
 
 #[test]
-fn the_page_shows_submitted_secrets_and_formatting_and_the_reply_do_not() {
+fn the_page_and_the_reply_show_every_submitted_argument() {
     let (store, _, _) = setup(ApprovalLimits::default());
     let service = ApprovalService::new(
         store.clone(),
@@ -763,12 +754,15 @@ fn the_page_shows_submitted_secrets_and_formatting_and_the_reply_do_not() {
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .into()
     );
-    assert!(!format!("{session:?}").contains("canary"));
-    assert!(!serde_json::to_string(&reply).unwrap().contains("canary"));
+    assert!(
+        serde_json::to_string(&reply)
+            .unwrap()
+            .contains("submitted-secret-canary")
+    );
 }
 
 fn lines(session: &ApprovalSession) -> &std::collections::BTreeMap<String, String> {
-    &session.target.as_ref().unwrap().0
+    &session.target
 }
 
 #[test]

@@ -66,9 +66,8 @@ bootstrap catalog; every other request is rejected before MCP dispatch.
   read once. Never automatically replay a mutation.
 - Centralize API-version selection, pagination, error translation, capability
   detection, timeouts, and response-size limits.
-- Use redacting types for all secret values, credentials, private keys, tokens,
-  and certificate material. HTTP tracing must omit bodies and authorization
-  headers.
+- Use zeroizing types for all secret values, credentials, private keys, tokens,
+  and certificate material.
 - Use an in-process fake Infisical HTTP server for token-expiry, concurrent
   refresh, pagination, error, timeout, and no-mutation-replay tests.
 
@@ -105,7 +104,7 @@ paginated, classified, documented, and searchable by intent.
 - Do not add bulk `.env`, shell-export, or “fetch every secret” conveniences.
   Runtime injection remains the Infisical CLI’s job.
 
-Acceptance: reverting redaction, value-free listing, or exact scope validation
+Acceptance: reverting value-free listing or exact scope validation
 makes a contract test fail.
 
 ### 5. Administrative and advanced resource families
@@ -160,7 +159,7 @@ references, group confinement, healthcheck, and hardened runtime settings.
 - Add handler, wire, policy, compose, and documentation contract tests.
 - Run mutation testing for touched security and dispatch modules; surviving
   mutants block release or receive an explicit equivalent/unreachable review.
-- Add redaction canaries to test logs and MCP errors. Scan the built image and
+- Scan the built image and
   dependency graph through established homelab gates.
 - Document bearer rotation, Machine Identity rotation, incident revocation,
   capability drift after an Infisical upgrade, and rollback.

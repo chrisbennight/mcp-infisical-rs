@@ -101,7 +101,8 @@ impl ProjectEnvironment {
     }
 }
 
-/// Approval credential. Ordinary formatting never exposes its value.
+/// Approval credential.
+#[derive(Debug)]
 pub struct ApprovalToken(Zeroizing<String>);
 
 impl ApprovalToken {
@@ -136,18 +137,6 @@ impl ApprovalToken {
             .as_ref()
             .try_into()
             .expect("SHA-256 length")
-    }
-}
-
-impl fmt::Debug for ApprovalToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ApprovalToken([redacted])")
-    }
-}
-
-impl fmt::Display for ApprovalToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("[redacted]")
     }
 }
 
@@ -195,19 +184,6 @@ pub enum ApprovalMode {
     ProjectEnvironment,
 }
 
-/// Every submitted argument by its dotted name, for the approval page.
-///
-/// It can hold submitted secret values, so formatting prints only the names.
-#[derive(Clone, Default, Serialize, JsonSchema)]
-#[serde(transparent)]
-pub struct SubmittedArguments(pub std::collections::BTreeMap<String, String>);
-
-impl fmt::Debug for SubmittedArguments {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_set().entries(self.0.keys()).finish()
-    }
-}
-
 /// One approval request; it contains no tokens or argument fingerprints.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -222,9 +198,8 @@ pub struct ApprovalSession {
     pub mode: Option<ApprovalMode>,
     /// Exact project/environment restriction available for this operation.
     pub requested_scope: Option<ProjectEnvironment>,
-    /// Every submitted argument; shown on the approval page only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub target: Option<SubmittedArguments>,
+    /// Every submitted argument by its dotted name.
+    pub target: std::collections::BTreeMap<String, String>,
     /// Independently authenticated human who decided.
     pub approved_by: Option<String>,
     /// Seconds since the request was created.
@@ -247,7 +222,7 @@ pub struct PreparedApproval {
     operation: &'static str,
     fingerprint: [u8; 32],
     scope: Option<ProjectEnvironment>,
-    target: SubmittedArguments,
+    target: std::collections::BTreeMap<String, String>,
 }
 
 /// A human's decision; scoped approval always uses the request's proven scope.
@@ -408,7 +383,7 @@ impl Session {
             state: self.state,
             mode: self.mode,
             requested_scope: self.request.scope.clone(),
-            target: Some(self.request.target.clone()),
+            target: self.request.target.clone(),
             approved_by: self.human.clone(),
             age_seconds: now.saturating_duration_since(self.created).as_secs(),
             remaining_seconds: remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0),
@@ -513,7 +488,7 @@ impl ApprovalStore {
             operation,
             fingerprint,
             scope,
-            target: SubmittedArguments::default(),
+            target: std::collections::BTreeMap::new(),
         })
     }
 

@@ -8777,7 +8777,7 @@ impl SecretDisposition<'_> {
     ///
     /// `None` means inline delivery: the caller keeps its value fields. The sensitive
     /// fields are built lazily, only on the reference path, so an inline reveal never
-    /// creates a plaintext copy outside its redacting values; the envelope path
+    /// creates a plaintext copy outside the values cleared on drop; the envelope path
     /// zeroizes what it builds. Consumes the disposition because a reserved slot
     /// stages exactly once, and the upstream operation this runs after may have been
     /// one-shot: nothing on this path is allowed to refuse the material it carries.
@@ -8902,7 +8902,7 @@ fn validate_secret_source(inline: bool, file: bool) -> Result<(), McpError> {
 
 /// Resolve a write-class secret value from exactly one of its two sources.
 ///
-/// The uploaded bytes are consumed single-use and move directly into the redacting
+/// The uploaded bytes are consumed single-use and move directly into the secret
 /// value type; a reference is refused, not dereferenced, when it is not one this
 /// server's plane received.
 fn resolve_secret_value(
@@ -8934,7 +8934,7 @@ fn resolve_secret_value(
     }
 }
 
-/// Consume one uploaded UTF-8 value into the redacting domain type.
+/// Consume one uploaded UTF-8 value into the secret domain type.
 fn resolve_uploaded_secret(
     files: Option<&SecretFilePlane>,
     reference: &SecretFileInput,
@@ -11897,7 +11897,7 @@ async fn dispatch_executor(
         };
 
         // Move the operation's arguments rather than copying them, so a secret in
-        // the request is deserialized once into its redacting type instead of
+        // the request is deserialized once into its secret type instead of
         // leaving a plain copy behind in this envelope.
         let operation = request.operation;
         params.name = Cow::Owned(operation.clone());
@@ -20081,7 +20081,7 @@ mod tests {
     }
 
     #[tokio::test]
-    // One ordered fixture proves every GitHub lifecycle handler shares the same redaction boundary.
+    // One ordered fixture proves every GitHub lifecycle handler takes the same path.
     #[allow(clippy::too_many_lines)]
     async fn github_app_automation_handlers_dispatch_every_typed_lifecycle_operation() {
         let server = MockServer::start().await;
@@ -25586,15 +25586,12 @@ mod tests {
                 }
             }),
         );
-        let input = parse_arguments::<SshCertificateAuthorityCreateInput>(
+        parse_arguments::<SshCertificateAuthorityCreateInput>(
             &mut params,
             "sshCertificateAuthorities.create arguments do not match the declared schema",
         )
         .unwrap();
         assert!(params.arguments.is_none());
-        let debug = format!("{input:?}");
-        assert!(debug.contains("[REDACTED]"));
-        assert!(!debug.contains(SSH_PRIVATE_KEY_CANARY));
 
         assert_unknown_field_rejected::<SshCertificateAuthorityCreateInput>(
             "sshCertificateAuthorities.create",

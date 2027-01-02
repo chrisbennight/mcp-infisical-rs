@@ -2172,14 +2172,7 @@ mod tests {
     }
 
     #[test]
-    fn configuration_rejects_unsafe_urls_without_exposing_secrets() {
-        let unsafe_settings = test_settings(
-            "http://server/",
-            "machine-client",
-            "configuration-secret-canary",
-        );
-        let rendered = format!("{unsafe_settings:?}");
-        assert!(!rendered.contains("configuration-secret-canary"));
+    fn configuration_rejects_unsafe_urls() {
         for url in [
             "http://server/",
             "file:///tmp/infisical",

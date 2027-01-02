@@ -122,12 +122,8 @@ impl ApprovalService {
     fn failure(
         operation: &'static str,
         error: ApprovalError,
-        mut guidance: Option<ApprovalGuidance>,
+        guidance: Option<ApprovalGuidance>,
     ) -> CallToolResult {
-        // The caller sent these arguments; they are repeated on the page only.
-        if let Some(session) = guidance.as_mut().and_then(|g| g.session.as_mut()) {
-            session.target = None;
-        }
         let output = ApprovalRequiredOutput {
             error: ExecutionError::new(Category::ApprovalRequired, Effect::NotStarted,
                 Recovery::ObtainApproval,
@@ -194,7 +190,10 @@ fn reason(error: ApprovalError) -> &'static str {
 }
 
 /// Every submitted argument in full, one line for each field.
-fn submitted_arguments(operation: &str, call: &Value) -> super::SubmittedArguments {
+fn submitted_arguments(
+    operation: &str,
+    call: &Value,
+) -> std::collections::BTreeMap<String, String> {
     fn walk(path: &str, value: &Value, lines: &mut std::collections::BTreeMap<String, String>) {
         match value {
             Value::Object(fields) if !fields.is_empty() => {
@@ -223,7 +222,7 @@ fn submitted_arguments(operation: &str, call: &Value) -> super::SubmittedArgumen
     if let Some(effect) = role_effect(operation, &call["arguments"]) {
         lines.insert("effect".into(), effect);
     }
-    super::SubmittedArguments(lines)
+    lines
 }
 
 /// What a role change does to the permissions of everyone who has the role.

@@ -2086,7 +2086,7 @@ mod tests {
     }
 
     #[test]
-    fn kms_inputs_are_closed_bounded_and_redacted() {
+    fn kms_inputs_are_closed_and_bounded() {
         assert_eq!(
             KmsKeyId::new("not-a-uuid").unwrap_err(),
             KmsInputError::InvalidKeyId
@@ -2129,16 +2129,13 @@ mod tests {
             KmsKeyAlgorithm::Aes256Gcm,
         )
         .unwrap();
-        let entry = KmsBulkImportEntry::new(
+        KmsBulkImportEntry::new(
             KmsKeyName::new("imported-key").unwrap(),
             KmsKeyUsage::EncryptDecrypt,
             KmsKeyAlgorithm::Aes256Gcm,
             material,
         )
         .unwrap();
-        let debug = format!("{entry:?}");
-        assert!(debug.contains("SecretValue([REDACTED])"));
-        assert!(!debug.contains(&STANDARD.encode([7_u8; 32])));
 
         let rsa_material = KmsKeyMaterial::new(
             SecretValue::new(STANDARD.encode([9_u8; 32])),
@@ -2990,9 +2987,6 @@ mod tests {
             )
             .await
             .unwrap();
-        let debug = format!("{decrypted:?}");
-        assert!(debug.contains("SecretValue([REDACTED])"));
-        assert!(!debug.contains("plaintext-canary"));
         assert_eq!(
             decrypted.plaintext.expose_secret(),
             STANDARD.encode("plaintext-canary")
@@ -3077,7 +3071,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn signing_routes_reflect_exact_key_algorithm_and_keep_private_material_redacted() {
+    async fn signing_routes_reflect_exact_key_algorithm_and_return_private_material() {
         let server = MockServer::start().await;
         mount_login(&server, "kms-sign-token").await;
         mount_key(
@@ -3105,11 +3099,10 @@ mod tests {
                 .public_key,
             public_key
         );
-        let private = client
+        client
             .reveal_kms_private_key(&project_id(), &signing_key_id)
             .await
             .unwrap();
-        assert!(!format!("{private:?}").contains("private-key-canary"));
         assert_eq!(
             client
                 .list_kms_signing_algorithms(&project_id(), &signing_key_id)

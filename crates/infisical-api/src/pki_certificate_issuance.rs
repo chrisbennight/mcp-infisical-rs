@@ -1456,7 +1456,6 @@ mod tests {
         assert_eq!(certificate.certificate_id, CERTIFICATE_ID);
         assert_eq!(certificate.serial_number, "A1B2");
         assert!(certificate.private_key.is_some());
-        assert!(!format!("{certificate:?}").contains(private_key_fixture()));
     }
 
     #[tokio::test]

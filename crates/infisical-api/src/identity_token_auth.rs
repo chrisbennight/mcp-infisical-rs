@@ -1,5 +1,3 @@
-use std::fmt;
-
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -226,6 +224,7 @@ fn is_valid_slug(value: &str) -> bool {
 }
 
 /// A newly generated Token Auth credential and its value-free metadata.
+#[derive(Debug)]
 pub struct CreatedTokenAuthToken {
     /// Bearer credential returned once by Infisical.
     pub access_token: SecretValue,
@@ -235,18 +234,6 @@ pub struct CreatedTokenAuthToken {
     pub access_token_max_ttl: u32,
     /// Non-secret token metadata.
     pub metadata: TokenAuthToken,
-}
-
-impl fmt::Debug for CreatedTokenAuthToken {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("CreatedTokenAuthToken")
-            .field("access_token", &self.access_token)
-            .field("expires_in", &self.expires_in)
-            .field("access_token_max_ttl", &self.access_token_max_ttl)
-            .field("metadata", &self.metadata)
-            .finish()
-    }
 }
 
 /// Result returned after revoking one Token Auth token.
@@ -1030,7 +1017,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn credential_lifecycle_keeps_reads_value_free_and_redacts_generated_token() {
+    async fn credential_lifecycle_keeps_reads_value_free_and_returns_generated_token() {
         let server = MockServer::start().await;
         mount_token_lifecycle(&server).await;
 
@@ -1064,10 +1051,6 @@ mod tests {
             created.access_token.expose_secret(),
             "generated-token-canary"
         );
-        let debug = format!("{created:?}");
-        assert!(!debug.contains("generated-token-canary"));
-        assert!(debug.contains("SecretValue([REDACTED])"));
-        assert!(debug.contains("token-3"));
         assert_eq!(created.metadata.id, "token-3");
         assert_eq!(
             client

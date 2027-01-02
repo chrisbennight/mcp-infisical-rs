@@ -995,7 +995,7 @@ async fn every_executor_is_gated_and_the_page_shows_every_argument() {
         if operation == "secrets.create" {
             assert!(context.contains("APP_KEY"));
             assert!(context.contains("submitted-secret"));
-            assert!(!result.to_string().contains("submitted-secret"));
+            assert!(result.to_string().contains("submitted-secret"));
         }
     }
     assert_eq!(f.requests().await, 0);

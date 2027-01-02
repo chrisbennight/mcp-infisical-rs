@@ -1564,7 +1564,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(credentials.active_index, 1);
-        assert!(!format!("{credentials:?}").contains("first-secret"));
         let encoded = serde_json::to_value(credentials).unwrap();
         assert_eq!(encoded["credentials"][1]["password"], "second-secret");
     }

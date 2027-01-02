@@ -321,7 +321,7 @@ The five `appConnections.github.*` tools implement exact get, create, update,
 credential rotation, and delete for the pinned GitHub provider. Creation
 accepts closed GitHub App, OAuth, and personal-access-token credentials plus
 GitHub Cloud, an optional Enterprise Cloud host, or a validated GitHub
-Enterprise Server host. Secret values deserialize directly into redacting types
+Enterprise Server host. Secret values deserialize directly into secret types
 and never appear in results. Exact gets are audited observable reads.
 Credential update performs that exact read first and requires the replacement
 to preserve the stored authentication method because the pinned update route
@@ -414,7 +414,7 @@ PKCS#1 v1.5 and ECDSA; RSA-PSS and ML-DSA reject digest mode.
 
 Every KMS GET is an audited observable read and is never replayed. Every POST,
 PATCH, and DELETE is likewise sent once. Decrypted plaintext or private
-material is held in redacting types and serialized only by `kms.decrypt`,
+material is held in secret types and serialized only by `kms.decrypt`,
 `kms.keys.privateKey.reveal`, or `kms.keys.privateKeys.bulkReveal`. Every KMS
 operation is reached through an executor the manifest classifies high risk, and
 each is a recorded or mutating call because audited GETs create an upstream
@@ -693,7 +693,7 @@ configuration before one mutation. Self-signed issuance is restricted to API
 enrollment. An Azure AD CS template requires an Azure AD CS-backed CA, and
 every certificate in an EST bootstrap chain must assert CA Basic Constraints
 and `keyCertSign`. EST passphrases and SCEP challenge passwords deserialize
-directly into zeroizing redacted values.
+directly into zeroizing values.
 
 The pinned PATCH route cannot safely switch enrollment families: its service
 only updates a configuration row that already exists and does not create the
@@ -765,7 +765,7 @@ creation accepts a bounded matching public and unencrypted private key pair.
 The OpenSSH public key is structurally parsed to prove its exact RSA size, NIST
 curve, or Ed25519 family. OpenSSH, PKCS#1 RSA, SEC1 EC, and PKCS#8 private keys
 are structurally parsed and must match that family. The private key
-deserializes directly into a zeroizing, redacted value, is sent once to
+deserializes directly into a zeroizing value, is sent once to
 Infisical, and cannot enter structured or text output; Infisical remains
 responsible for proving the two halves are the same key. CA replacement is a
 complete name/status replacement. Exact reads and writes bind the response to
@@ -913,13 +913,13 @@ additionally reflect the requested or preserved certificate, CA, state, and
 key-family invariants.
 
 Signing accepts canonical padded base64 containing at most 128 decoded bytes;
-the redacting domain value plus its decoded and re-encoded validation buffers
+the domain value plus its decoded and re-encoded validation buffers
 zeroize on drop.
 RSA and ECDSA algorithm families must match the signer key. Digest mode accepts
 only exact SHA-256, SHA-384, or SHA-512 lengths for RSA PKCS #1 v1.5 or ECDSA;
 RSA-PSS requires message mode. The attached certificate must be active, within
 its validity interval, and report the exact signer key algorithm. Submitted
-data is zeroizing and redacted, is never emitted by MCP, and the mutation is
+data is zeroizing, is never emitted by MCP, and the mutation is
 attempted once. Signature, algorithm, and signer ID must exactly reflect the
 request. Certificate export validates a
 single non-CA PEM leaf, and public-key export accepts only bounded canonical
@@ -1323,7 +1323,7 @@ Client-secret list and get are locally bounded and return metadata only: ID,
 safe prefix, description, lifetime, usage counts, revocation state, and
 timestamps. Create is the sole credential-bearing operation in this family and
 returns the generated client secret exactly once in an explicitly sensitive
-field. The value is held in the same zeroizing, redacted type as other secrets
+field. The value is held in the same zeroizing type as other secrets
 until that narrow serialization boundary. Creation requires the caller to state
 both TTL and use-limit settings explicitly, including when intentionally
 selecting zero for no limit. Revoke requires exact identity and credential IDs;
@@ -1343,7 +1343,7 @@ lifetime counters, revocation state, scope, and timestamps. The pinned list
 route accepts offsets only through 100, so its schema narrows that bound and
 rejects a full terminal page rather than emitting an unusable continuation.
 Create is the sole credential-bearing Token Auth operation and returns the
-generated bearer exactly once from the same zeroizing, redacted secret type.
+generated bearer exactly once from the same zeroizing secret type.
 Later reads never return it. Update replaces one bounded non-secret token name.
 Token revocation and authentication-method removal are sent exactly once.
 
@@ -1354,7 +1354,7 @@ The Kubernetes Auth family uses the pinned v1 routes under
 upstream response into a value-free model: it returns workload policy, token
 settings, TLS and credential-presence booleans, and current gateway/trusted-IP
 metadata, but never the stored token-reviewer JWT or CA bundle. The reviewer
-JWT is held in the zeroizing redacted secret type until it is discarded.
+JWT is held in the zeroizing secret type until it is discarded.
 
 Attach requires namespace and service-account names or patterns, an exact
 token audience, and explicit token lifetimes and use limit. Supply `*` only

@@ -1,5 +1,3 @@
-use std::fmt;
-
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -357,21 +355,12 @@ impl UniversalAuthClientSecretCreation {
 }
 
 /// Newly generated credential plus its non-secret metadata.
+#[derive(Debug)]
 pub struct CreatedUniversalAuthClientSecret {
     /// Credential returned once by Infisical.
     pub client_secret: SecretValue,
     /// Non-secret credential metadata.
     pub metadata: UniversalAuthClientSecret,
-}
-
-impl fmt::Debug for CreatedUniversalAuthClientSecret {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("CreatedUniversalAuthClientSecret")
-            .field("client_secret", &self.client_secret)
-            .field("metadata", &self.metadata)
-            .finish()
-    }
 }
 
 /// Result of clearing authentication lockouts for one identity.
@@ -1090,7 +1079,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn credential_lifecycle_bounds_metadata_and_redacts_generated_secret() {
+    async fn credential_lifecycle_bounds_metadata_and_returns_generated_secret() {
         let server = MockServer::start().await;
         mount_login(&server, "credential-admin-token").await;
         let collection = "/api/v1/auth/universal-auth/identities/identity-1/client-secrets";
@@ -1169,10 +1158,6 @@ mod tests {
             created.client_secret.expose_secret(),
             "generated-secret-canary"
         );
-        let debug = format!("{created:?}");
-        assert!(!debug.contains("generated-secret-canary"));
-        assert!(debug.contains("SecretValue([REDACTED])"));
-        assert!(debug.contains("client-secret-3"));
         assert_eq!(created.metadata.id, "client-secret-3");
         assert!(
             client

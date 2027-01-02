@@ -424,7 +424,7 @@ impl CodeSignerListRequest {
 pub struct CodeSigningData(SecretValue, usize);
 
 impl CodeSigningData {
-    /// Validate and redact bounded code-signing data.
+    /// Validate bounded code-signing data.
     ///
     /// # Errors
     ///
@@ -2205,14 +2205,12 @@ mod tests {
     }
 
     #[test]
-    fn signer_inputs_are_closed_bounded_and_redacted() {
+    fn signer_inputs_are_closed_and_bounded() {
         assert!(CodeSignerName::new("release-signer").is_ok());
         assert!(CodeSignerName::new("Release Signer").is_err());
         assert!(CodeSignerName::new("release--signer").is_err());
         assert!(CodeSigningData::new(SecretValue::new("AQID")).is_ok());
         assert!(CodeSigningData::new(SecretValue::new("AQID\n")).is_err());
-        let data = CodeSigningData::new(SecretValue::new("AQID")).unwrap();
-        assert!(!format!("{data:?}").contains("AQID"));
         assert!(
             CodeSignerChange::new(None, None, Some(CodeSignerRenewBeforeChange::Set(31))).is_err()
         );

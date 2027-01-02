@@ -74,7 +74,7 @@ repository-environment destinations, complete options replacement, manual sync,
 manual removal, and a delete-time `removeSecrets` query flag. The provider
 fixes initial behavior to destination overwrite and declares import
 unsupported. The MCP contract makes each destructive or externally mutating
-choice explicit, validates scope before the mutation, redacts all credentials,
+choice explicit, validates scope before the mutation,
 and returns no provider job or status payload. The pinned connection endpoint
 also supports Machine Identity-authenticated credential rotation. Its typed
 lifecycle sends the bodyless mutation exactly once, and returns only value-free
@@ -117,7 +117,7 @@ enforces the `kmsPqc` plan for ML-DSA key creation, import, and use. The MCP
 contract keeps ML-DSA-44/65/87 in its closed key and signing enums so entitled
 deployments can use the exact upstream capability, but reports entitlement
 detection unavailable because no Machine-Identity-compatible plan probe exists.
-Plaintext and private-key responses are redacting types and cross MCP only
+Plaintext and private-key responses cross MCP only
 through the three explicit reveal tools.
 
 The pinned [general CA router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-authority-routers/general-certificate-authority-router.ts)

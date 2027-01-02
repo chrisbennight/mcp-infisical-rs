@@ -146,7 +146,10 @@ fn main() -> ExitCode {
 }
 
 fn init_tracing(level: &str) {
-    let filter = EnvFilter::try_new(level).unwrap_or_else(|_| EnvFilter::new("info"));
+    let (filter, invalid) = match EnvFilter::try_new(level) {
+        Ok(filter) => (filter, None),
+        Err(error) => (EnvFilter::new("info"), Some(error)),
+    };
     let _ = tracing_subscriber::registry()
         .with(filter)
         .with(
@@ -156,6 +159,9 @@ fn init_tracing(level: &str) {
                 .with_writer(std::io::stderr),
         )
         .try_init();
+    if let Some(error) = invalid {
+        tracing::error!(level, %error, "invalid log level, using info");
+    }
 }
 
 async fn run_stdio(settings: StdioSettings) -> anyhow::Result<ExitCode> {

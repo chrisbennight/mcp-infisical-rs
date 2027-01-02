@@ -3082,9 +3082,6 @@ mod tests {
         assert_eq!(serialized["instanceType"], "server");
         assert_eq!(serialized["host"], "github.example.com");
         assert_eq!(serialized["personalAccessToken"], "github-canary-token");
-        let debug = format!("{credentials:?}");
-        assert!(!debug.contains("github-canary-token"));
-        assert!(debug.contains("[REDACTED]"));
 
         assert!(
             GitHubAppConnectionCredentials::oauth(
@@ -3352,7 +3349,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn github_app_connection_create_and_get_use_typed_redacted_contracts() {
+    async fn github_app_connection_create_and_get_use_typed_contracts() {
         let server = MockServer::start().await;
         mount_login(&server, "github-token").await;
         let create_response = github_connection_fixture(PROJECT_ID);

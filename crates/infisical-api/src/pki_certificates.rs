@@ -173,7 +173,7 @@ pub struct CertificatePublicMaterial {
     pub certificate_chain: String,
 }
 
-/// Certificate bundle whose optional private key remains redacted.
+/// Certificate bundle with an optional private key.
 #[derive(Debug)]
 pub struct CertificateBundle {
     pub project_id: String,
@@ -2881,7 +2881,6 @@ mod tests {
         assert_eq!(renewed.previous_certificate_id, CERTIFICATE_ID);
         assert_eq!(renewed.certificate_id, renewed_id);
         assert_eq!(renewed.request_id, request_id);
-        assert!(!format!("{renewed:?}").contains(private_key_fixture()));
     }
 
     #[tokio::test]

@@ -11,7 +11,7 @@ use crate::{
     reply::local_page,
 };
 
-/// One validated name and redacting value in a batch create or update.
+/// One validated name and value in a batch create or update.
 #[derive(Debug)]
 pub struct SecretValueMutation {
     /// Exact secret name.
@@ -21,7 +21,7 @@ pub struct SecretValueMutation {
 }
 
 impl SecretValueMutation {
-    /// Pair a validated secret name with its redacting value.
+    /// Pair a validated secret name with its value.
     #[must_use]
     pub fn new(name: SecretName, value: SecretValue) -> Self {
         Self { name, value }

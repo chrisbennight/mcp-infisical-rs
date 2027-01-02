@@ -28,7 +28,6 @@ authenticated MCP user
   mcp-infisical-rs
   - authenticates every MCP request
   - validates and bounds typed operations
-  - redacts secret-bearing data
           |
           | private network B or verified HTTPS
           | dedicated Universal Auth access token
@@ -178,7 +177,7 @@ operations perform an exact audited preflight before a write or reveal. Key
 projections require the upstream disabled-state field instead of assuming that
 an incomplete response describes an active key. Validated import material
 retains its algorithm so later request construction cannot reinterpret it.
-Plaintext and private key material remain redacted until the MCP layer's three
+Plaintext and private key material leave through the MCP layer's three
 declared reveal serializers. Decoded data can reach Infisical's own one-MiB
 limit, which fits beneath the default 2 MiB ingress limit; bulk imports return
 Infisical's per-key messages. Signing-algorithm discovery requires the exact
@@ -321,7 +320,7 @@ exact signer and project. Non-delete mutations additionally validate the
 certificate, CA, state, and key-family invariants they were asked to preserve
 or change.
 
-Signing data enters a zeroizing redacted value, must be canonical base64, and
+Signing data enters a zeroizing value, must be canonical base64, and
 is bounded to 128 decoded bytes; both its decoded bytes and re-encoded
 canonicality check buffer also zeroize on drop. Digest length and RSA/ECDSA
 algorithm compatibility are checked before the exact signer preflight and
@@ -355,7 +354,7 @@ exact scope and lease UUID. SQL-database configuration creation uses an opaque
 typed model; every connection, password-policy, template, TLS, and route field
 is validated before authentication. Statement templates admit only the pinned
 provider's plain placeholders, while the root password is held in the same
-zeroizing, redacting secret type used elsewhere. SQL lease creation returns the
+zeroizing secret type used elsewhere. SQL lease creation returns the
 generated username and password through its declared one-time sensitive output
 only. It first performs the audited exact-configuration GET to prove the
 provider and binds the result to that configuration ID. It revokes an invalid
@@ -458,7 +457,7 @@ A change to one list leaves other fields untouched.
 Universal Auth updates replace token lifetimes, the use limit, lockout settings
 or a trusted IP list in a single request. Client-secret reads expose sanitized
 metadata only. Creation temporarily owns the one-time secret in a zeroizing,
-non-cloneable, redacted type and serializes it only in that tool's declared
+non-cloneable type and serializes it only in that tool's declared
 sensitive output. Removal, credential revocation, and lockout clearing are each
 attempted once after target validation.
 
@@ -536,7 +535,7 @@ uploaded bytes are verified against their declared size and digest, held in
 zeroizing memory under the same ceiling and TTL, and consumed exactly once when
 `secrets.create` or `secrets.update` names one through `secretValueFile`, or
 `certificates.import` names certificate, optional private-key, and optional
-chain uploads. Uploaded values must be UTF-8 and move directly into redacting
+chain uploads. Uploaded values must be UTF-8 and move directly into secret
 types. Certificate import validates the leaf, key, and issuer relationship
 before its upstream mutation.
 

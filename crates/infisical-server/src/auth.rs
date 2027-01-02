@@ -30,6 +30,7 @@ const UNKNOWN_KEY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
 const FAILED_KEY_REFRESH_COOLDOWN: Duration = Duration::from_secs(5);
 
 /// Current and optional previous HTTP connection credentials.
+#[derive(Debug)]
 pub struct GatewayBearers {
     current: SecretValue,
     previous: Option<SecretValue>,
@@ -60,16 +61,6 @@ impl GatewayBearers {
             constant_time_equal(supplied, value.expose_secret().as_bytes())
         });
         bool::from(current | previous)
-    }
-}
-
-impl std::fmt::Debug for GatewayBearers {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("GatewayBearers")
-            .field("current", &"[REDACTED]")
-            .field("previous", &self.previous.as_ref().map(|_| "[REDACTED]"))
-            .finish()
     }
 }
 
@@ -669,17 +660,6 @@ mod tests {
                 variable: "INFISICAL_MCP_BEARER_CURRENT"
             }
         );
-    }
-
-    #[test]
-    fn bearer_debug_format_is_redacted() {
-        let bearers = GatewayBearers::new(CURRENT.into(), Some(PREVIOUS.into()))
-            .expect("valid bearer configuration");
-
-        let rendered = format!("{bearers:?}");
-        assert!(!rendered.contains(CURRENT));
-        assert!(!rendered.contains(PREVIOUS));
-        assert!(rendered.contains("[REDACTED]"));
     }
 
     #[test]

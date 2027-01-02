@@ -5743,12 +5743,10 @@ mod tests {
             bundle.private_key.expose_secret(),
             profile_private_key_fixture()
         );
-        assert!(!format!("{bundle:?}").contains(profile_private_key_fixture()));
         let eab = client
             .reveal_certificate_profile_eab_secret(&project_id, &profile_id)
             .await
             .unwrap();
         assert_eq!(eab.eab_secret.expose_secret(), "eab-secret-canary");
-        assert!(!format!("{eab:?}").contains("eab-secret-canary"));
     }
 }

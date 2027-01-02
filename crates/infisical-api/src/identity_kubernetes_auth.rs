@@ -255,7 +255,7 @@ impl KubernetesAuthSettings {
 pub enum KubernetesTokenReviewerJwtChange {
     /// Preserve the existing credential without reading it first.
     Preserve,
-    /// Replace the existing credential with one exact redacting value.
+    /// Replace the existing credential with one exact value.
     Replace(SecretValue),
     /// Clear the stored credential.
     Clear,
@@ -814,7 +814,7 @@ impl InfisicalClient {
     /// Get value-free Kubernetes Auth configuration for one machine identity.
     ///
     /// The pinned upstream route returns the stored token-reviewer JWT. This
-    /// method consumes it into a redacting type and exposes only whether it is configured.
+    /// method consumes it and exposes only whether it is configured.
     ///
     /// # Errors
     ///
@@ -1042,7 +1042,6 @@ mod tests {
         );
         let settings = complete_settings();
         assert!(settings.allowed_namespaces.contains("payments"));
-        assert!(!format!("{settings:?}").contains(REVIEWER_JWT));
     }
 
     #[test]
@@ -1284,7 +1283,6 @@ mod tests {
         assert_eq!(read.allowed_namespaces, ["payments", "platform-*"]);
         let serialized = serde_json::to_string(&read).unwrap();
         assert!(!serialized.contains(REVIEWER_JWT));
-        assert!(!format!("{read:?}").contains(REVIEWER_JWT));
 
         client
             .attach_kubernetes_auth(&identity_id, complete_settings())

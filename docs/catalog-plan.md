@@ -46,7 +46,7 @@ became reachable through names dispatch already keys on.
 This preserves every property the current design exists to provide. There is no
 arbitrary HTTP method, URL, or body; an operation outside the served registry
 is rejected before the server authenticates to Infisical; and every ownership
-preflight, non-replay guarantee, and redaction boundary executes unchanged.
+preflight and non-replay guarantee executes unchanged.
 
 ## Invariants
 
@@ -127,7 +127,7 @@ confines them, rather than being grouped into an executor of their own.
 
 Because the envelope adds a deserialization step, the ownership transfer that
 keeps secret deserializers from leaving plaintext duplicates in the request map
-must be preserved and proven by redaction canaries through the executor path.
+must be preserved and proven through the executor path.
 
 ### 4. Hot-path promotion
 

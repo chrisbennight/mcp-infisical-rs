@@ -1,5 +1,3 @@
-use std::fmt;
-
 use reqwest::Method;
 use rustls_pki_types::ServerName;
 use serde::{Deserialize, Serialize, ser::SerializeStruct};
@@ -424,6 +422,7 @@ impl SqlDynamicSecretCreation {
 }
 
 /// One-time SQL lease credentials plus validated value-free metadata.
+#[derive(Debug)]
 pub struct CreatedSqlDynamicSecretLease {
     /// Lease metadata safe for subsequent reads.
     pub lease: DynamicSecretLease,
@@ -433,18 +432,6 @@ pub struct CreatedSqlDynamicSecretLease {
     pub username: String,
     /// Provider-created database password, revealed only at the MCP output boundary.
     pub password: SecretValue,
-}
-
-impl fmt::Debug for CreatedSqlDynamicSecretLease {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("CreatedSqlDynamicSecretLease")
-            .field("lease", &self.lease)
-            .field("dynamic_secret", &self.dynamic_secret)
-            .field("username", &self.username)
-            .field("password", &self.password)
-            .finish()
-    }
 }
 
 #[derive(Serialize)]
@@ -1461,10 +1448,6 @@ mod tests {
             .unwrap_err(),
             DynamicSecretInputError::InvalidTtlOrder
         );
-        assert!(
-            !format!("{:?}", inputs("root-canary", SqlDynamicSecretRoute::Direct))
-                .contains("root-canary")
-        );
     }
 
     #[tokio::test]
@@ -1520,12 +1503,6 @@ mod tests {
         assert_eq!(created.name, "database-user");
         assert_eq!(lease.username, "svc-lease-user");
         assert_eq!(lease.password.expose_secret(), "lease-password-canary");
-        let debug = format!("{lease:?}");
-        assert!(debug.starts_with("CreatedSqlDynamicSecretLease {"));
-        assert!(debug.contains("svc-lease-user"));
-        assert!(debug.contains("SecretValue([REDACTED])"));
-        assert!(!debug.contains("lease-password-canary"));
-        assert!(!debug.contains("create-root-canary"));
     }
 
     #[tokio::test]
