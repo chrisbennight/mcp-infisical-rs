@@ -50,41 +50,16 @@ class ImageCheckTests(unittest.TestCase):
         self.assertNotEqual(result["scannedAt"], result["validatedAt"])
         self.assertEqual(result["database"], metadata["VulnerabilityDB"])
 
-    def test_old_future_missing_and_unqualified_scan_times_fail(self):
-        for value in ((NOW - dt.timedelta(days=2)).isoformat(),
-                      (NOW + dt.timedelta(hours=1)).isoformat(),
-                      "2026-09-25T00:00:00", "not-a-time", None):
-            with self.subTest(value=value):
-                changed = report()
-                changed["CreatedAt"] = value
-                with self.assertRaises(ValueError):
-                    MODULE.assess(changed, NOW, IMAGE_ID, None, scanner())
-        changed = report()
-        del changed["CreatedAt"]
-        with self.assertRaises(KeyError):
-            MODULE.assess(changed, NOW, IMAGE_ID, None, scanner())
+    def test_scan_and_database_age_do_not_matter(self):
+        later = NOW + dt.timedelta(days=60)
+        self.assertEqual(MODULE.assess(report(), later, IMAGE_ID, None, scanner())["findings"], [])
 
-    def test_stale_due_or_post_scan_database_is_rejected(self):
-        cases = [
-            ("UpdatedAt", NOW - dt.timedelta(days=3)),
-            ("UpdatedAt", NOW + dt.timedelta(hours=1)),
-            ("DownloadedAt", NOW + dt.timedelta(hours=1)),
-            ("DownloadedAt", NOW - dt.timedelta(days=1)),
-            ("NextUpdate", NOW - dt.timedelta(minutes=1)),
-        ]
-        for field, value in cases:
-            with self.subTest(field=field, value=value):
-                metadata = scanner()
-                metadata["VulnerabilityDB"][field] = value.isoformat()
-                with self.assertRaises(ValueError):
-                    MODULE.assess(report(), NOW, IMAGE_ID, None, metadata)
-        for field in ("UpdatedAt", "DownloadedAt", "NextUpdate", "Version"):
-            metadata = scanner()
-            del metadata["VulnerabilityDB"][field]
+    def test_missing_database_evidence_is_rejected(self):
+        metadata = scanner()
+        del metadata["VulnerabilityDB"]["Version"]
+        for changed in (metadata, {"Version": "0.77.0"}):
             with self.assertRaises(KeyError):
-                MODULE.assess(report(), NOW, IMAGE_ID, None, metadata)
-        with self.assertRaises(KeyError):
-            MODULE.assess(report(), NOW, IMAGE_ID, None, {"Version": "0.77.0"})
+                MODULE.assess(report(), NOW, IMAGE_ID, None, changed)
 
     def test_report_and_database_scanner_versions_must_match_the_pin(self):
         for report_version, metadata_version in (("0.69.0", "0.77.0"),

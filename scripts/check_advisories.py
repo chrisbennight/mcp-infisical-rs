@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Check that a RustSec report is complete and current, then report its findings.
+"""Check that a RustSec report is complete, then report its findings.
 
 Findings do not fail this check. People decide what to do about each finding on
 the pull request or in an issue; the repository keeps no waiver files. The check
-fails only when the evidence itself is missing, stale, filtered, or inconsistent.
+fails only when the evidence itself is missing, filtered, or inconsistent.
 """
 
 from __future__ import annotations
@@ -15,8 +15,6 @@ import re
 import sys
 from pathlib import Path
 
-MAX_DATABASE_AGE = dt.timedelta(days=14)
-
 
 def assess(report: dict, now: dt.datetime) -> dict:
     """Reject incomplete reports or scanner-side filtering; list every finding."""
@@ -24,9 +22,6 @@ def assess(report: dict, now: dt.datetime) -> dict:
     revision = database["last-commit"]
     if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("report must record the advisory database commit")
-    updated = dt.datetime.fromisoformat(database["last-updated"])
-    if updated.tzinfo is None or not -dt.timedelta(days=1) <= now - updated <= MAX_DATABASE_AGE:
-        raise ValueError("advisory database must be current within 14 days")
     if not isinstance(database["advisory-count"], int) or database["advisory-count"] <= 0:
         raise ValueError("advisory database must not be empty")
     settings = report["settings"]

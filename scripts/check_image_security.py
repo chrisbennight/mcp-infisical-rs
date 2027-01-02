@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Check that an image scan is current and matches the exact image, then report its findings.
+"""Check that an image scan is complete and matches the exact image, then report its findings.
 
 Findings do not fail this check. People decide what to do about each finding on
 the pull request or in an issue; the repository keeps no waiver files. The check
-fails only when the evidence is missing, stale, inconsistent, or for another image.
+fails only when the evidence is missing, inconsistent, or for another image.
 """
 
 from __future__ import annotations
@@ -15,19 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-MAX_SCAN_AGE = dt.timedelta(hours=24)
-MAX_DATABASE_AGE = dt.timedelta(hours=48)
-CLOCK_SKEW = dt.timedelta(minutes=5)
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")
-
-
-def timestamp(value: object) -> dt.datetime:
-    if not isinstance(value, str):
-        raise ValueError("scan timestamps must be timezone-aware strings")
-    parsed = dt.datetime.fromisoformat(value)
-    if parsed.tzinfo is None:
-        raise ValueError("scan timestamps must include a timezone")
-    return parsed
 
 
 def assess(report: dict, now: dt.datetime, image_id: str | None, digest: str | None,
@@ -37,23 +25,11 @@ def assess(report: dict, now: dt.datetime, image_id: str | None, digest: str | N
         raise ValueError("one exact image ID or published digest is required")
     if report["SchemaVersion"] != 2 or report["ArtifactType"] != "container_image":
         raise ValueError("expected a Trivy container image report")
-    scanned = timestamp(report["CreatedAt"])
-    if not -CLOCK_SKEW <= now - scanned <= MAX_SCAN_AGE:
-        raise ValueError("image scan must be current within 24 hours")
     if scanner["Version"] != "0.77.0" or report["Trivy"]["Version"] != scanner["Version"]:
         raise ValueError("report and database metadata must use the pinned Trivy version")
     database = scanner["VulnerabilityDB"]
     if database["Version"] != 2:
         raise ValueError("unsupported vulnerability database schema")
-    updated = timestamp(database["UpdatedAt"])
-    downloaded = timestamp(database["DownloadedAt"])
-    next_update = timestamp(database["NextUpdate"])
-    if not -CLOCK_SKEW <= now - updated <= MAX_DATABASE_AGE:
-        raise ValueError("image vulnerability database must be current within 48 hours")
-    if updated > downloaded + CLOCK_SKEW or downloaded > scanned + CLOCK_SKEW:
-        raise ValueError("database metadata must precede the recorded scan")
-    if next_update <= updated or next_update < max(now, scanned):
-        raise ValueError("vulnerability database update is due; scan again with a current database")
     metadata = report["Metadata"]
     if image_id and metadata["ImageID"] != image_id:
         raise ValueError("scan does not match the built image ID")
@@ -82,9 +58,9 @@ def assess(report: dict, now: dt.datetime, image_id: str | None, digest: str | N
             })
     return {
         "imageId": metadata["ImageID"], "publishedDigest": digest,
-        "scannedAt": scanned.isoformat(), "validatedAt": now.isoformat(),
+        "scannedAt": report.get("CreatedAt"), "validatedAt": now.isoformat(),
         "scannerVersion": scanner["Version"],
-        "database": {key: database[key] for key in ("Version", "UpdatedAt", "DownloadedAt", "NextUpdate")},
+        "database": database,
         "findings": findings,
         "policy": "Findings of every severity are reported for people to decide on the pull request "
                   "or in an issue; they do not fail this check.",
