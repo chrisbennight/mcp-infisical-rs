@@ -21,7 +21,7 @@ another executor.
 | --- | --- | --- |
 | Stdio | The local process boundary and its configured machine identity | Inline; no HTTP listener or file plane |
 | Standalone HTTP | Bearer on every request, then the configured machine identity upstream | Inline, or file references when the instance enables its file plane |
-| Gateway HTTP | Bearer and identity JWT, or a configured Authentik access token, on every request, gateway policy, then the configured machine identity upstream | Inline, or file references when both the instance and intermediary support transfer |
+| Gateway HTTP | Shared key or a configured Authentik access token on every MCP request, gateway policy, then the configured machine identity upstream | Inline, or file references when both the instance and intermediary support transfer |
 
 See [standalone setup](standalone.md), [HTTP
 configuration](http-configuration.md), and [operation
@@ -30,7 +30,8 @@ credentials.
 
 For reveal operations, `delivery: "reference"` keeps credential values outside
 the tool result. With file transfer enabled, reference delivery is the default
-for supported reveals. Explicit inline delivery can put the value in model
+for supported reveals. The configuration replies of `dynamicSecrets.get`,
+`create`, `update`, and `delete` keep their values inline by default. Explicit inline delivery can put the value in model
 context, client history, and client logs. A deployment without file transfer
 cannot accept an explicit reference request.
 

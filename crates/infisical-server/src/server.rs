@@ -30,7 +30,7 @@ use tower_http::trace::TraceLayer;
 
 use crate::{
     auth::{IdentityVerifier, IdentityVerifierError, IngressAuth, require_mcp_authentication},
-    config::Settings,
+    config::{HttpProfile, Settings},
 };
 
 #[derive(Debug, Serialize)]
@@ -67,11 +67,6 @@ pub fn build_router(
             )
         })
         .transpose()?;
-    let verifier = settings
-        .identity
-        .clone()
-        .map(IdentityVerifier::new)
-        .transpose()?;
     let authentik = settings
         .authentik
         .clone()
@@ -79,7 +74,6 @@ pub fn build_router(
         .transpose()?;
     let auth = IngressAuth::new(
         Arc::clone(&settings.bearers),
-        verifier,
         authentik,
         settings.allowed_hosts.clone(),
         settings.allowed_origins.clone(),
@@ -106,10 +100,9 @@ pub fn build_router(
             upload_ttl,
         )
     });
-    let profile = if settings.identity.is_some() {
-        infisical_mcp::runtime::HttpProfile::Gateway
-    } else {
-        infisical_mcp::runtime::HttpProfile::Standalone
+    let profile = match settings.profile {
+        HttpProfile::Gateway => infisical_mcp::runtime::HttpProfile::Gateway,
+        HttpProfile::Standalone => infisical_mcp::runtime::HttpProfile::Standalone,
     };
     let handler = InfisicalMcp::new(settings.infisical.clone())
         .with_operation_profile(settings.operation_profile)
@@ -389,17 +382,9 @@ mod tests {
         routing::post,
     };
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-    use ed25519_dalek::{SigningKey, pkcs8::EncodePrivateKey};
     use infisical_api::{ClientSettings, InfisicalClient, SecretValue};
     use infisical_mcp::{InfisicalMcp, MCP_INSTRUCTIONS, MCP_SERVER_NAME, approval::ApprovalOwner};
-    use jsonwebtoken::{
-        Algorithm, EncodingKey, Header, encode,
-        jwk::{
-            AlgorithmParameters, CommonParameters, EllipticCurve, Jwk, JwkSet, KeyAlgorithm,
-            OctetKeyPairParameters, OctetKeyPairType, PublicKeyUse,
-        },
-    };
-    use serde::Serialize;
+    use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
     use serde_json::{Value, json};
     use tokio_util::sync::CancellationToken;
     use tower::ServiceExt;
@@ -414,62 +399,16 @@ mod tests {
 
     use crate::{
         auth::{
-            GatewayBearers, IdentityVerifier, IdentityVerifierSettings, IngressAuth,
-            require_mcp_authentication,
+            GatewayBearers, IdentityPrincipal, IdentityVerifier, IdentityVerifierSettings,
+            IngressAuth, require_mcp_authentication,
         },
-        config::Settings,
+        config::{HttpProfile, Settings},
         server::build_router,
     };
 
     const CURRENT: &str = "0123456789abcdef0123456789abcdef";
     const PREVIOUS: &str = "fedcba9876543210fedcba9876543210";
-    const ISSUER: &str = "https://mcp.test";
     const AUDIENCE: &str = MCP_SERVER_NAME;
-    const KEY_ID: &str = "gateway-main";
-
-    struct TestKey {
-        signing: SigningKey,
-        jwk: Jwk,
-    }
-
-    #[derive(Serialize)]
-    struct TestAct<'a> {
-        sub: &'a str,
-    }
-
-    #[derive(Serialize)]
-    struct TestClaims<'a> {
-        iss: &'a str,
-        sub: &'a str,
-        aud: &'a str,
-        iat: i64,
-        exp: i64,
-        groups: Vec<&'a str>,
-        act: TestAct<'a>,
-    }
-
-    fn test_key() -> TestKey {
-        test_key_with(KEY_ID, 7)
-    }
-
-    fn test_key_with(key_id: &str, key_byte: u8) -> TestKey {
-        let signing = SigningKey::from_bytes(&[key_byte; 32]);
-        let x = URL_SAFE_NO_PAD.encode(signing.verifying_key().to_bytes());
-        let jwk = Jwk {
-            common: CommonParameters {
-                public_key_use: Some(PublicKeyUse::Signature),
-                key_algorithm: Some(KeyAlgorithm::EdDSA),
-                key_id: Some(key_id.to_owned()),
-                ..Default::default()
-            },
-            algorithm: AlgorithmParameters::OctetKeyPair(OctetKeyPairParameters {
-                key_type: OctetKeyPairType::OctetKeyPair,
-                curve: EllipticCurve::Ed25519,
-                x,
-            }),
-        };
-        TestKey { signing, jwk }
-    }
 
     fn unix_timestamp() -> i64 {
         i64::try_from(
@@ -481,50 +420,16 @@ mod tests {
         .expect("test timestamp fits i64")
     }
 
-    fn sign_identity(key: &TestKey, audience: &str, issued_at: i64, expires_at: i64) -> String {
-        sign_identity_with_key_id(key, KEY_ID, audience, issued_at, expires_at)
-    }
-
-    fn sign_identity_with_key_id(
-        key: &TestKey,
-        key_id: &str,
-        audience: &str,
-        issued_at: i64,
-        expires_at: i64,
-    ) -> String {
-        let claims = TestClaims {
-            iss: ISSUER,
-            sub: "user-123",
-            aud: audience,
-            iat: issued_at,
-            exp: expires_at,
-            groups: vec!["infisical-admin"],
-            act: TestAct {
-                sub: "mcp-tool-search-gateway",
-            },
-        };
-        let mut header = Header::new(Algorithm::EdDSA);
-        header.kid = Some(key_id.to_owned());
-        let private_key = key
-            .signing
-            .to_pkcs8_der()
-            .expect("encode deterministic test key")
-            .to_bytes();
-        encode(&header, &claims, &EncodingKey::from_ed_der(&private_key))
-            .expect("sign test identity")
-    }
-
-    async fn test_router() -> (Router, TestKey, MockServer) {
-        test_router_with_timing(Duration::from_secs(5), Duration::ZERO).await
+    async fn test_router() -> (Router, MockServer) {
+        test_router_with(Duration::from_secs(5), None).await
     }
 
     /// A router whose reveal transfer plane is on, dialable at the loopback origin the
     /// descriptor will name. The origin's host is arbitrary for `Router::oneshot` tests,
     /// which never dial it.
-    async fn test_router_with_files() -> (Router, TestKey, MockServer) {
+    async fn test_router_with_files() -> (Router, MockServer) {
         test_router_with(
             Duration::from_secs(5),
-            Duration::ZERO,
             Some(crate::config::FileSettings {
                 public_origin: "http://localhost:8000".into(),
                 client_upload_origin: None,
@@ -536,21 +441,12 @@ mod tests {
         .await
     }
 
-    async fn test_router_with_timing(
-        request_timeout: Duration,
-        jwks_delay: Duration,
-    ) -> (Router, TestKey, MockServer) {
-        test_router_with(request_timeout, jwks_delay, None).await
-    }
-
     async fn test_router_with(
         request_timeout: Duration,
-        jwks_delay: Duration,
         files: Option<crate::config::FileSettings>,
-    ) -> (Router, TestKey, MockServer) {
+    ) -> (Router, MockServer) {
         test_router_with_profile(
             request_timeout,
-            jwks_delay,
             files,
             infisical_mcp::policy::OperationProfile::Full,
         )
@@ -559,41 +455,12 @@ mod tests {
 
     async fn test_router_with_profile(
         request_timeout: Duration,
-        jwks_delay: Duration,
         files: Option<crate::config::FileSettings>,
         operation_profile: infisical_mcp::policy::OperationProfile,
-    ) -> (Router, TestKey, MockServer) {
-        test_router_with_audience(
-            request_timeout,
-            jwks_delay,
-            files,
-            operation_profile,
-            AUDIENCE,
-        )
-        .await
-    }
-
-    async fn test_router_with_audience(
-        request_timeout: Duration,
-        jwks_delay: Duration,
-        files: Option<crate::config::FileSettings>,
-        operation_profile: infisical_mcp::policy::OperationProfile,
-        audience: &str,
-    ) -> (Router, TestKey, MockServer) {
-        let key = test_key();
-        let jwks_server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/jwks"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_delay(jwks_delay)
-                    .set_body_json(JwkSet {
-                        keys: vec![key.jwk.clone()],
-                    }),
-            )
-            .mount(&jwks_server)
-            .await;
+    ) -> (Router, MockServer) {
+        let upstream = MockServer::start().await;
         let settings = Settings {
+            profile: HttpProfile::Gateway,
             approval: None,
             operation_profile,
             host: "127.0.0.1".into(),
@@ -608,19 +475,9 @@ mod tests {
                 GatewayBearers::new(CURRENT.into(), Some(PREVIOUS.into()))
                     .expect("valid test bearer configuration"),
             ),
-            identity: Some(IdentityVerifierSettings {
-                jwks_url: Url::parse(&format!("{}/jwks", jwks_server.uri()))
-                    .expect("wiremock URL is valid"),
-                issuer: ISSUER.into(),
-                audience: audience.into(),
-                actor: None,
-                request_timeout: Duration::from_secs(2),
-                allow_private_http: false,
-                cache_ttl: Duration::from_mins(1),
-            }),
             authentik: None,
             infisical: InfisicalClient::new(ClientSettings::new(
-                Url::parse(&jwks_server.uri()).expect("wiremock URL is valid"),
+                Url::parse(&upstream.uri()).expect("wiremock URL is valid"),
                 "server-test-client".into(),
                 SecretValue::new("server-test-client-secret"),
             ))
@@ -629,7 +486,7 @@ mod tests {
         };
         let cancellation = CancellationToken::new();
         let router = build_router(&settings, &cancellation).expect("build test router");
-        (router, key, jwks_server)
+        (router, upstream)
     }
 
     /// Address a `tools/call` the way a client must.
@@ -665,15 +522,11 @@ mod tests {
         body
     }
 
-    fn mcp_request(body: &Value, bearer: Option<&str>, identity: Option<&str>) -> Request<Body> {
-        raw_mcp_request(&address_through_executor(body), bearer, identity)
+    fn mcp_request(body: &Value, bearer: Option<&str>) -> Request<Body> {
+        raw_mcp_request(&address_through_executor(body), bearer)
     }
 
-    fn raw_mcp_request(
-        body: &Value,
-        bearer: Option<&str>,
-        identity: Option<&str>,
-    ) -> Request<Body> {
+    fn raw_mcp_request(body: &Value, bearer: Option<&str>) -> Request<Body> {
         let mut builder = Request::builder()
             .method("POST")
             .uri("/mcp")
@@ -682,9 +535,6 @@ mod tests {
             .header(header::ACCEPT, "application/json, text/event-stream");
         if let Some(bearer) = bearer {
             builder = builder.header(header::AUTHORIZATION, format!("Bearer {bearer}"));
-        }
-        if let Some(identity) = identity {
-            builder = builder.header("x-mcp-identity", identity);
         }
         builder
             .body(Body::from(body.to_string()))
@@ -713,7 +563,6 @@ mod tests {
 
     async fn call_authenticated_tool(
         router: Router,
-        identity: &str,
         id: u64,
         name: &str,
         arguments: Value,
@@ -727,7 +576,6 @@ mod tests {
                     "params": { "name": name, "arguments": arguments }
                 }),
                 Some(CURRENT),
-                Some(identity),
             ))
             .await
             .expect("authenticated tool response");
@@ -737,7 +585,6 @@ mod tests {
 
     async fn upload_authenticated_file(
         router: Router,
-        identity: &str,
         id: u64,
         name: &str,
         bytes: Vec<u8>,
@@ -752,7 +599,6 @@ mod tests {
                     "params": { "name": name, "mimeType": "application/x-pem-file" }
                 }),
                 Some(CURRENT),
-                Some(identity),
             ))
             .await
             .expect("files/authorizeUpload response");
@@ -924,13 +770,10 @@ mod tests {
 
     #[tokio::test]
     async fn operation_discovery_and_executor_refusals_are_local_on_the_wire() {
-        let (router, key, upstream) = test_router().await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
+        let (router, upstream) = test_router().await;
         for tier in ["read", "readAudited", "write", "destroy"] {
             let response = call_authenticated_tool(
                 router.clone(),
-                &identity,
                 2,
                 "operations_list",
                 json!({"tier": tier}),
@@ -952,7 +795,6 @@ mod tests {
         for operation in ["secrets.delete", "unknown.operation"] {
             let response = call_authenticated_tool(
                 router.clone(),
-                &identity,
                 3,
                 "infisical_read",
                 json!({"operation": operation, "arguments": {}}),
@@ -961,24 +803,19 @@ mod tests {
             assert_eq!(response["error"]["code"], -32602);
         }
         let requests = upstream.received_requests().await.unwrap();
-        assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].url.path(), "/jwks");
+        assert!(requests.is_empty());
     }
 
     #[tokio::test]
     async fn metadata_profile_hides_and_refuses_reveal_on_every_wire_entry_point() {
-        let (router, key, upstream) = test_router_with_profile(
+        let (router, upstream) = test_router_with_profile(
             Duration::from_secs(5),
-            Duration::ZERO,
             None,
             infisical_mcp::policy::OperationProfile::Metadata,
         )
         .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let listed = call_authenticated_tool(
             router.clone(),
-            &identity,
             2,
             "operations_list",
             json!({"namePrefix":"secrets."}),
@@ -1009,20 +846,19 @@ mod tests {
                         "projectId":"project-1", "environment":"prod", "secretPath":"/", "secretName":"profile-secret-canary"
                     }}
                 }
-            }),Some(CURRENT),Some(&identity))).await.unwrap();
+            }),Some(CURRENT))).await.unwrap();
             assert_eq!(response.status(), StatusCode::OK);
             let response = json_body(response).await;
             assert!(response.get("error").is_some());
             assert!(!response.to_string().contains("profile-secret-canary"));
         }
         let requests = upstream.received_requests().await.unwrap();
-        assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].url.path(), "/jwks");
+        assert!(requests.is_empty());
     }
 
     #[tokio::test]
     async fn collection_projections_preserve_identity_and_refetch_each_local_page() {
-        let (router, key, upstream) = test_router().await;
+        let (router, upstream) = test_router().await;
         Mock::given(method("POST"))
             .and(path("/api/v1/auth/universal-auth/login"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -1048,11 +884,8 @@ mod tests {
             })
             .expect(2)
             .mount(&upstream).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let first = call_authenticated_tool(
             router.clone(),
-            &identity,
             2,
             "infisical_read",
             json!({"operation": "projects.list", "arguments": {"limit": 1}}),
@@ -1066,7 +899,6 @@ mod tests {
         assert_eq!(page["items"][0]["environments"][0]["slug"], "prod");
         let second = call_authenticated_tool(
             router.clone(),
-            &identity,
             3,
             "infisical_read",
             json!({"operation": "projects.list", "arguments": {"limit": 1, "offset": 1}}),
@@ -1081,7 +913,6 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         let description = call_authenticated_tool(
             router,
-            &identity,
             5,
             "operations_describe",
             json!({"operation": "projects.list", "includeOutputSchema": false}),
@@ -1095,7 +926,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_secret_list_returns_every_field_and_names_the_reveal() {
-        let (router, key, upstream) = test_router().await;
+        let (router, upstream) = test_router().await;
         Mock::given(method("POST"))
             .and(path("/api/v1/auth/universal-auth/login"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -1122,11 +953,8 @@ mod tests {
                 "tags": [{"id": "tag-1", "name": "Payments team", "slug": "team"}]
             }]})))
             .expect(1).mount(&upstream).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let response = call_authenticated_tool(
             router.clone(),
-            &identity,
             2,
             "infisical_read",
             json!({"operation": "secrets.metadata.list", "arguments": {
@@ -1147,12 +975,9 @@ mod tests {
 
     #[tokio::test]
     async fn discovery_pages_and_input_only_schemas_work_on_the_wire() {
-        let (router, key, upstream) = test_router().await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
+        let (router, upstream) = test_router().await;
         let found = call_authenticated_tool(
             router.clone(),
-            &identity,
             2,
             "operations_list",
             json!({"query": "rotate database password", "limit": 1}),
@@ -1164,7 +989,6 @@ mod tests {
         );
         let page = call_authenticated_tool(
             router.clone(),
-            &identity,
             3,
             "operations_list",
             json!({"namePrefix": "secrets.", "limit": 1}),
@@ -1180,7 +1004,6 @@ mod tests {
         assert_eq!(page["result"]["structuredContent"]["nextOffset"], 1);
         let described = call_authenticated_tool(
             router.clone(),
-            &identity,
             4,
             "operations_describe",
             json!({"operation": "projects.list", "includeOutputSchema": false}),
@@ -1190,32 +1013,22 @@ mod tests {
         assert!(output["inputSchema"].is_object());
         assert!(output.get("outputSchema").is_none());
         let invalid =
-            call_authenticated_tool(router, &identity, 5, "operations_list", json!({"limit": 0}))
-                .await;
+            call_authenticated_tool(router, 5, "operations_list", json!({"limit": 0})).await;
         assert_eq!(invalid["error"]["code"], -32602);
         let requests = upstream.received_requests().await.unwrap();
-        assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].url.path(), "/jwks");
+        assert!(requests.is_empty());
     }
 
     #[tokio::test]
     async fn gateway_discovery_reports_effective_limits_and_file_requirements() {
         for files_enabled in [false, true] {
-            let (router, key, upstream) = if files_enabled {
+            let (router, upstream) = if files_enabled {
                 test_router_with_files().await
             } else {
                 test_router().await
             };
-            let now = unix_timestamp();
-            let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-            let response = call_authenticated_tool(
-                router.clone(),
-                &identity,
-                2,
-                "server_capabilities",
-                json!({}),
-            )
-            .await;
+            let response =
+                call_authenticated_tool(router.clone(), 2, "server_capabilities", json!({})).await;
             let runtime = &response["result"]["structuredContent"]["runtime"];
             assert_eq!(runtime["transport"], "streamable-http");
             assert_eq!(runtime["httpProfile"], "gateway");
@@ -1236,7 +1049,6 @@ mod tests {
             }
             let described = call_authenticated_tool(
                 router,
-                &identity,
                 3,
                 "operations_describe",
                 json!({"operation": "certificates.import"}),
@@ -1261,100 +1073,55 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unavailable_identity_keys_refuse_requests_and_return_bounded_retry_guidance() {
-        let (router, key, upstream) = test_router().await;
-        Mock::given(method("GET"))
-            .and(path("/jwks"))
-            .respond_with(ResponseTemplate::new(503).set_body_string("jwks-error-canary"))
-            .with_priority(1)
-            .expect(1)
-            .mount(&upstream)
-            .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        for attempt in 0..3 {
-            let response = router
-                .clone()
-                .oneshot(mcp_request(
-                    &initialize_body(),
-                    Some(CURRENT),
-                    Some(&identity),
-                ))
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-            if attempt > 0 {
-                let retry = response.headers()[header::RETRY_AFTER]
-                    .to_str()
-                    .unwrap()
-                    .parse::<u64>()
-                    .unwrap();
-                assert!((1..=5).contains(&retry));
-            }
-            let reason = json_body(response).await["reason"].to_string();
-            assert!(reason.contains("503"), "{reason}");
-            assert!(reason.contains("/jwks"), "{reason}");
-            assert!(reason.contains("jwks-error-canary"), "{reason}");
-        }
-        assert_eq!(upstream.received_requests().await.unwrap().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn authentik_token_identifies_the_caller_and_the_gateway_path_still_works() {
+    async fn an_authentik_token_identifies_its_user_and_the_shared_key_is_one_caller() {
         let rsa = RsaKeyPair::generate(KeySize::Rsa2048).unwrap();
         let der: Pkcs8V1Der = rsa.as_der().unwrap();
         // The PKCS#1 key the encoder expects follows a fixed 26-byte PKCS#8 header.
         let signing = EncodingKey::from_rsa_der(&der.as_ref()[26..]);
         let modulus = rsa.public_key().modulus();
-        let gateway_key = test_key();
         let server = MockServer::start().await;
-        for (route, key) in [
-            ("/jwks", json!(gateway_key.jwk)),
-            (
-                "/authentik",
-                json!({"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "authentik",
-                    "n": URL_SAFE_NO_PAD.encode(modulus.big_endian_without_leading_zero()),
-                    "e": "AQAB"}),
-            ),
-        ] {
-            Mock::given(method("GET"))
-                .and(path(route))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"keys": [key]})))
-                .mount(&server)
-                .await;
-        }
-        let verifier = |route: &str, issuer: &str, actor: Option<&str>| {
-            IdentityVerifier::new(IdentityVerifierSettings {
-                jwks_url: Url::parse(&format!("{}{route}", server.uri())).unwrap(),
-                issuer: issuer.into(),
-                audience: AUDIENCE.into(),
-                actor: actor.map(str::to_owned),
-                request_timeout: Duration::from_secs(2),
-                allow_private_http: false,
-                cache_ttl: Duration::from_mins(1),
-            })
-            .unwrap()
-        };
+        Mock::given(method("GET"))
+            .and(path("/jwks"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"keys": [{
+                "kty": "RSA", "alg": "RS256", "use": "sig", "kid": "authentik",
+                "n": URL_SAFE_NO_PAD.encode(modulus.big_endian_without_leading_zero()),
+                "e": "AQAB"
+            }]})))
+            .mount(&server)
+            .await;
+        let verifier = IdentityVerifier::new(IdentityVerifierSettings {
+            jwks_url: Url::parse(&format!("{}/jwks", server.uri())).unwrap(),
+            issuer: "https://auth.test/".into(),
+            audience: AUDIENCE.into(),
+            actor: "agw".into(),
+            request_timeout: Duration::from_secs(2),
+            cache_ttl: Duration::from_mins(1),
+        })
+        .unwrap();
         let router = Router::new()
             .route(
                 "/mcp",
-                post(|Extension(owner): Extension<ApprovalOwner>| async move { Json(owner) }),
+                post(
+                    |Extension(owner): Extension<ApprovalOwner>, request: Request<Body>| async move {
+                        let program = request
+                            .extensions()
+                            .get::<IdentityPrincipal>()
+                            .and_then(|principal| principal.program.clone());
+                        Json(json!({"owner": owner, "program": program}))
+                    },
+                ),
             )
             .layer(middleware::from_fn_with_state(
                 IngressAuth::new(
                     Arc::new(GatewayBearers::new(CURRENT.into(), None).unwrap()),
-                    Some(verifier("/jwks", ISSUER, None)),
-                    Some(verifier("/authentik", "https://auth.test/", Some("agw"))),
+                    Some(verifier),
                     vec!["localhost".into()],
                     vec![],
                 ),
                 require_mcp_authentication,
             ));
-        let send = |bearer: Option<&str>, identity: Option<&str>| {
-            router
-                .clone()
-                .oneshot(raw_mcp_request(&json!({}), bearer, identity))
-        };
+        let send =
+            |bearer: Option<&str>| router.clone().oneshot(raw_mcp_request(&json!({}), bearer));
 
         let now = unix_timestamp();
         let token = |changes: Value| {
@@ -1368,11 +1135,12 @@ mod tests {
             header.kid = Some("authentik".into());
             encode(&header, &claims, &signing).unwrap()
         };
-        let accepted = send(Some(&token(json!({}))), None).await.unwrap();
+        let accepted = send(Some(&token(json!({})))).await.unwrap();
         assert_eq!(accepted.status(), StatusCode::OK);
         assert_eq!(
             json_body(accepted).await,
-            json!({"issuer": "https://auth.test/", "subject": "alice", "actor": "agw"})
+            json!({"owner": {"issuer": "https://auth.test/", "subject": "alice", "actor": "agw"},
+                "program": "harness"})
         );
         for wrong in [
             json!({"iss": "https://other.test/"}),
@@ -1382,37 +1150,33 @@ mod tests {
             json!({"iat": now - 120, "exp": now - 60}),
             json!({"nbf": now + 120, "exp": now + 180}),
         ] {
-            let refused = send(Some(&token(wrong.clone())), None).await.unwrap();
+            let refused = send(Some(&token(wrong.clone()))).await.unwrap();
             assert_eq!(refused.status(), StatusCode::UNAUTHORIZED, "{wrong}");
         }
 
-        let identity = sign_identity(&gateway_key, AUDIENCE, now, now + 60);
-        let gateway = send(Some(CURRENT), Some(&identity)).await.unwrap();
-        assert_eq!(gateway.status(), StatusCode::OK);
-        assert_eq!(json_body(gateway).await["subject"], "user-123");
-        for (bearer, identity) in [
-            (None, None),
-            (Some(CURRENT), None),
-            (Some(identity.as_str()), None),
-        ] {
-            let refused = send(bearer, identity).await.unwrap();
+        let shared = send(Some(CURRENT)).await.unwrap();
+        assert_eq!(shared.status(), StatusCode::OK);
+        assert_eq!(
+            json_body(shared).await,
+            json!({"owner": {"issuer": "shared-key", "subject": "shared-key", "actor": "shared-key"},
+                "program": null})
+        );
+        for bearer in [None, Some("not-the-bearer")] {
+            let refused = send(bearer).await.unwrap();
             assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+            assert_eq!(
+                refused.headers().get(header::WWW_AUTHENTICATE).unwrap(),
+                "Bearer"
+            );
         }
     }
 
     #[tokio::test]
     async fn authenticated_streamable_http_initializes_and_lists_bootstrap_catalog() {
-        let (router, key, jwks_server) = test_router().await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
+        let (router, _upstream) = test_router().await;
         let initialize = router
             .clone()
-            .oneshot(mcp_request(
-                &initialize_body(),
-                Some(CURRENT),
-                Some(&identity),
-            ))
+            .oneshot(mcp_request(&initialize_body(), Some(CURRENT)))
             .await
             .expect("initialize response");
         assert_eq!(initialize.status(), StatusCode::OK);
@@ -1434,7 +1198,6 @@ mod tests {
                     "params": {}
                 }),
                 Some(PREVIOUS),
-                Some(&identity),
             ))
             .await
             .expect("tools/list response");
@@ -1451,19 +1214,17 @@ mod tests {
                     "params": { "name": "server_info", "arguments": {} }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("tools/call response");
         assert_eq!(call.status(), StatusCode::OK);
         let call_json = json_body(call).await;
         assert_eq!(call_json, expected_call_response());
-        assert_eq!(jwks_server.received_requests().await.unwrap().len(), 1);
     }
 
     #[tokio::test]
     async fn authenticated_tool_call_uses_the_dedicated_infisical_client() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         Mock::given(method("POST"))
             .and(path("/api/v1/auth/universal-auth/login"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -1491,9 +1252,6 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
         let response = router
             .oneshot(mcp_request(
                 &json!({
@@ -1506,7 +1264,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("projects.list response");
@@ -1519,17 +1276,14 @@ mod tests {
         );
         assert_eq!(body["result"]["structuredContent"]["total"], 1);
         assert_eq!(body["result"]["isError"], false);
-        assert_eq!(upstream_server.received_requests().await.unwrap().len(), 3);
+        assert_eq!(upstream_server.received_requests().await.unwrap().len(), 2);
     }
 
     #[tokio::test]
     async fn known_argument_errors_are_structured_and_unknown_operations_remain_protocol_errors() {
-        let (router, key, upstream) = test_router().await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
+        let (router, upstream) = test_router().await;
         let invalid = call_authenticated_tool(
             router.clone(),
-            &identity,
             2,
             "infisical_read",
             json!({"operation": "projects.list", "arguments": {"limit": "many"}}),
@@ -1549,7 +1303,6 @@ mod tests {
         assert!(error["correction"].as_str().unwrap().contains("many"));
         let unknown = call_authenticated_tool(
             router.clone(),
-            &identity,
             3,
             "infisical_read",
             json!({"operation": "unknown-operation-canary", "arguments": {}}),
@@ -1559,7 +1312,6 @@ mod tests {
         assert!(unknown.to_string().contains("unknown-operation-canary"));
         let missing = call_authenticated_tool(
             router.clone(),
-            &identity,
             4,
             "infisical_read",
             json!({"operation_id":"projects.get", "arguments":{}}),
@@ -1574,7 +1326,6 @@ mod tests {
         assert_eq!(error["effect"], "notStarted");
         let nested = call_authenticated_tool(
             router.clone(),
-            &identity,
             5,
             "infisical_write",
             json!({"operation_id":"secrets.create", "arguments":{
@@ -1591,7 +1342,6 @@ mod tests {
         assert!(!nested.to_string().contains("sensitive-nested-value-canary"));
         let nullable = call_authenticated_tool(
             router,
-            &identity,
             6,
             "infisical_write",
             json!({"operation_id":"secrets.create", "arguments":{
@@ -1607,8 +1357,7 @@ mod tests {
         assert!(correction.contains("null"));
         assert_eq!(error["effect"], "notStarted");
         let requests = upstream.received_requests().await.unwrap();
-        assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].url.path(), "/jwks");
+        assert!(requests.is_empty());
     }
 
     #[tokio::test]
@@ -1618,7 +1367,7 @@ mod tests {
             (404, "notFound", "correctRequest"),
             (429, "rateLimited", "wait"),
         ] {
-            let (router, key, upstream) = test_router().await;
+            let (router, upstream) = test_router().await;
             Mock::given(method("POST"))
                 .and(path("/api/v1/auth/universal-auth/login"))
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -1639,11 +1388,8 @@ mod tests {
                 .expect(1)
                 .mount(&upstream)
                 .await;
-            let now = unix_timestamp();
-            let identity = sign_identity(&key, AUDIENCE, now, now + 60);
             let response = call_authenticated_tool(
                 router,
-                &identity,
                 2,
                 "infisical_read",
                 json!({"operation":"projects.list", "arguments":{}}),
@@ -1669,7 +1415,7 @@ mod tests {
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn authenticated_certificate_policy_lifecycle_preserves_the_streamable_http_contract() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let policy_id = "22222222-2222-4222-8222-222222222222";
         Mock::given(method("POST"))
@@ -1744,11 +1490,8 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let rejected_update = call_authenticated_tool(
             router.clone(),
-            &identity,
             36,
             "certificatePolicies.update",
             json!({
@@ -1767,7 +1510,6 @@ mod tests {
         );
         let response = call_authenticated_tool(
             router.clone(),
-            &identity,
             38,
             "certificatePolicies.list",
             json!({ "projectId": project_id }),
@@ -1784,7 +1526,6 @@ mod tests {
         );
         let updated = call_authenticated_tool(
             router.clone(),
-            &identity,
             39,
             "certificatePolicies.update",
             json!({
@@ -1800,7 +1541,6 @@ mod tests {
         );
         let deleted = call_authenticated_tool(
             router,
-            &identity,
             40,
             "certificatePolicies.delete",
             json!({
@@ -1817,7 +1557,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_certificate_inventory_preserves_the_streamable_http_contract() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let certificate_id = "22222222-2222-4222-8222-222222222222";
         Mock::given(method("POST"))
@@ -1858,11 +1598,8 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let response = call_authenticated_tool(
             router,
-            &identity,
             39,
             "certificates.list",
             json!({ "projectId": project_id, "limit": 50 }),
@@ -1891,7 +1628,7 @@ mod tests {
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn authenticated_certificate_material_transfer_preserves_the_streamable_http_contract() {
-        let (router, key, upstream_server) = test_router_with_files().await;
+        let (router, upstream_server) = test_router_with_files().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let certificate_id = "22222222-2222-4222-8222-222222222222";
         let certificate = include_str!("../../infisical-api/test-fixtures/profile-cert.txt")
@@ -1972,11 +1709,8 @@ mod tests {
             .mount(&upstream_server)
             .await;
 
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let certificate_uri = upload_authenticated_file(
             router.clone(),
-            &identity,
             50,
             "certificate.pem",
             certificate.as_bytes().to_vec(),
@@ -1984,23 +1718,16 @@ mod tests {
         .await;
         let private_key_uri = upload_authenticated_file(
             router.clone(),
-            &identity,
             51,
             "private-key.pem",
             private_key.as_bytes().to_vec(),
         )
         .await;
-        let chain_uri = upload_authenticated_file(
-            router.clone(),
-            &identity,
-            52,
-            "chain.pem",
-            issuer.as_bytes().to_vec(),
-        )
-        .await;
+        let chain_uri =
+            upload_authenticated_file(router.clone(), 52, "chain.pem", issuer.as_bytes().to_vec())
+                .await;
         let imported = call_authenticated_tool(
             router.clone(),
-            &identity,
             53,
             "certificates.import",
             json!({
@@ -2021,7 +1748,6 @@ mod tests {
 
         let revealed = call_authenticated_tool(
             router.clone(),
-            &identity,
             54,
             "certificates.privateKey.reveal",
             json!({
@@ -2044,7 +1770,6 @@ mod tests {
                     "params": {"uri": uri}
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("files/authorizeDownload response");
@@ -2079,7 +1804,7 @@ mod tests {
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn authenticated_certificate_lifecycle_preserves_the_streamable_http_contract() {
-        let (router, key, upstream_server) = test_router_with_files().await;
+        let (router, upstream_server) = test_router_with_files().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let certificate_id = "22222222-2222-4222-8222-222222222222";
         let profile_id = "33333333-3333-4333-8333-333333333333";
@@ -2185,11 +1910,8 @@ mod tests {
             .mount(&upstream_server)
             .await;
 
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let renewed = call_authenticated_tool(
             router.clone(),
-            &identity,
             49,
             "certificates.renew",
             json!({
@@ -2210,7 +1932,6 @@ mod tests {
 
         let revoked = call_authenticated_tool(
             router.clone(),
-            &identity,
             50,
             "certificates.revoke",
             json!({
@@ -2225,7 +1946,6 @@ mod tests {
         );
         let configured = call_authenticated_tool(
             router.clone(),
-            &identity,
             51,
             "certificates.renewalConfiguration.update",
             json!({
@@ -2240,7 +1960,6 @@ mod tests {
         );
         let deleted = call_authenticated_tool(
             router.clone(),
-            &identity,
             52,
             "certificates.delete",
             json!({
@@ -2263,7 +1982,6 @@ mod tests {
                     "params": { "uri": uri }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("files/authorizeDownload response");
@@ -2299,7 +2017,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_certificate_request_status_is_whole_and_project_bound() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let other_project_id = "22222222-2222-4222-8222-222222222222";
         let request_id = "33333333-3333-4333-8333-333333333333";
@@ -2365,12 +2083,8 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
         let listed = call_authenticated_tool(
             router.clone(),
-            &identity,
             40,
             "certificateRequests.list",
             json!({ "projectId": project_id, "status": "pending_approval" }),
@@ -2387,7 +2101,6 @@ mod tests {
 
         let wrong_scope = call_authenticated_tool(
             router,
-            &identity,
             41,
             "certificateRequests.get",
             json!({ "projectId": other_project_id, "requestId": request_id }),
@@ -2404,7 +2117,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_certificate_request_cancellation_is_preflighted_and_non_replayed() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let request_id = "22222222-2222-4222-8222-222222222222";
         Mock::given(method("POST"))
@@ -2454,11 +2167,8 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let response = call_authenticated_tool(
             router,
-            &identity,
             42,
             "certificateRequests.cancel",
             json!({
@@ -2475,7 +2185,7 @@ mod tests {
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn authenticated_certificate_request_result_uses_the_reveal_transfer_plane() {
-        let (router, key, upstream_server) = test_router_with_files().await;
+        let (router, upstream_server) = test_router_with_files().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let request_id = "22222222-2222-4222-8222-222222222222";
         let certificate_id = "33333333-3333-4333-8333-333333333333";
@@ -2541,11 +2251,8 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let reveal = call_authenticated_tool(
             router.clone(),
-            &identity,
             43,
             "certificateRequests.result.reveal",
             json!({
@@ -2570,7 +2277,6 @@ mod tests {
                     "params": { "uri": uri }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("files/authorizeDownload response");
@@ -2603,7 +2309,7 @@ mod tests {
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn authenticated_policy_profile_and_issuance_form_a_usable_wire_path() {
-        let (router, key, upstream_server) = test_router_with_files().await;
+        let (router, upstream_server) = test_router_with_files().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let policy_id = "22222222-2222-4222-8222-222222222222";
         let profile_id = "33333333-3333-4333-8333-333333333333";
@@ -2710,12 +2416,8 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
         let policy = call_authenticated_tool(
             router.clone(),
-            &identity,
             45,
             "certificatePolicies.get",
             json!({ "projectId": project_id, "policyId": policy_id }),
@@ -2727,7 +2429,6 @@ mod tests {
         );
         let profile = call_authenticated_tool(
             router.clone(),
-            &identity,
             46,
             "certificateProfiles.get",
             json!({ "projectId": project_id, "profileId": profile_id }),
@@ -2739,7 +2440,6 @@ mod tests {
         );
         let issuance_result = call_authenticated_tool(
             router.clone(),
-            &identity,
             47,
             "certificates.issue",
             json!({
@@ -2771,7 +2471,6 @@ mod tests {
                     "params": { "uri": uri }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("files/authorizeDownload response");
@@ -2805,7 +2504,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_certificate_profile_list_preserves_the_streamable_http_contract() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let profile_id = "22222222-2222-4222-8222-222222222222";
         Mock::given(method("POST"))
@@ -2848,11 +2547,8 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let response = call_authenticated_tool(
             router,
-            &identity,
             37,
             "certificateProfiles.list",
             json!({ "projectId": project_id }),
@@ -2867,7 +2563,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_external_ssh_ca_create_consumes_private_key_without_echoing_it() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let ca_id = "22222222-2222-4222-8222-222222222222";
         let public_key =
@@ -2909,11 +2605,8 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let response = call_authenticated_tool(
             router,
-            &identity,
             40,
             "sshCertificateAuthorities.create",
             json!({
@@ -2948,7 +2641,7 @@ mod tests {
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn authenticated_ssh_host_inventories_preserve_the_streamable_http_contract() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let host_id = "22222222-2222-4222-8222-222222222222";
         let group_id = "33333333-3333-4333-8333-333333333333";
@@ -3008,12 +2701,8 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
         let hosts = call_authenticated_tool(
             router.clone(),
-            &identity,
             42,
             "sshHosts.list",
             json!({ "projectId": project_id }),
@@ -3038,7 +2727,6 @@ mod tests {
 
         let groups = call_authenticated_tool(
             router,
-            &identity,
             43,
             "sshHostGroups.list",
             json!({ "projectId": project_id }),
@@ -3064,7 +2752,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_code_signer_sign_preserves_the_streamable_http_contract() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let signer_id = "22222222-2222-4222-8222-222222222222";
         let certificate_id = "33333333-3333-4333-8333-333333333333";
@@ -3130,11 +2818,8 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let response = call_authenticated_tool(
             router,
-            &identity,
             38,
             "codeSigners.sign",
             json!({
@@ -3160,7 +2845,7 @@ mod tests {
     #[allow(clippy::too_many_lines)]
     async fn authenticated_code_signer_governance_mutation_preserves_the_streamable_http_contract()
     {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let signer_id = "22222222-2222-4222-8222-222222222222";
         let certificate_id = "33333333-3333-4333-8333-333333333333";
@@ -3239,11 +2924,8 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let response = call_authenticated_tool(
             router,
-            &identity,
             39,
             "codeSigners.members.add",
             json!({
@@ -3270,7 +2952,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_kms_decrypt_preserves_the_streamable_http_reveal_contract() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let kms_key_id = "22222222-2222-4222-8222-222222222222";
         Mock::given(method("POST"))
@@ -3316,11 +2998,8 @@ mod tests {
             .mount(&upstream_server)
             .await;
 
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let body = call_authenticated_tool(
             router,
-            &identity,
             41,
             "kms.decrypt",
             json!({
@@ -3348,7 +3027,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_certificate_authority_inventory_returns_the_provider_configuration() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let ca_id = "22222222-2222-4222-8222-222222222222";
         Mock::given(method("POST"))
@@ -3381,11 +3060,8 @@ mod tests {
             .mount(&upstream_server)
             .await;
 
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let body = call_authenticated_tool(
             router,
-            &identity,
             42,
             "certificateAuthorities.list",
             json!({ "projectId": project_id }),
@@ -3409,7 +3085,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_internal_ca_csr_read_preserves_scope_and_wire_contract() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let ca_id = "22222222-2222-4222-8222-222222222222";
         let csr = include_str!("../../infisical-api/test-fixtures/ca-csr.txt")
@@ -3464,11 +3140,8 @@ mod tests {
             .mount(&upstream_server)
             .await;
 
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let body = call_authenticated_tool(
             router,
-            &identity,
             43,
             "certificateAuthorities.internal.csr.get",
             json!({ "projectId": project_id, "caId": ca_id }),
@@ -3534,11 +3207,8 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_admin_tools_preserve_project_defaults_and_soft_environment_delete() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         mount_admin_wire_fixtures(&upstream_server).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
         let create = router
             .clone()
             .oneshot(mcp_request(
@@ -3555,7 +3225,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("projects.create response");
@@ -3583,7 +3252,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("environments.delete response");
@@ -3698,10 +3366,8 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_folder_and_tag_mutations_preserve_pinned_wire_contracts() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         mount_folder_tag_wire_fixtures(&upstream_server).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         for (id, name, arguments, expected_id) in [
             (
                 32,
@@ -3757,7 +3423,6 @@ mod tests {
                         "params": { "name": name, "arguments": arguments }
                     }),
                     Some(CURRENT),
-                    Some(&identity),
                 ))
                 .await
                 .expect("folder/tag tool response");
@@ -3869,10 +3534,8 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_identity_tools_preserve_pinned_wire_contracts() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         mount_identity_wire_fixtures(&upstream_server).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         for (id, name, arguments) in [
             (
                 36,
@@ -3909,7 +3572,6 @@ mod tests {
                         "params": { "name": name, "arguments": arguments }
                     }),
                     Some(CURRENT),
-                    Some(&identity),
                 ))
                 .await
                 .expect("identity tool response");
@@ -3983,10 +3645,8 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_project_membership_tools_preserve_pinned_wire_contracts() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         mount_project_membership_wire_fixtures(&upstream_server).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         for (id, name, arguments) in [
             (
                 41,
@@ -4013,7 +3673,6 @@ mod tests {
                         "params": {"name": name, "arguments": arguments}
                     }),
                     Some(CURRENT),
-                    Some(&identity),
                 ))
                 .await
                 .expect("project membership tool response");
@@ -4131,10 +3790,8 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_role_reads_preserve_pinned_streamable_http_contracts() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         mount_role_wire_fixtures(&upstream_server).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         for (id, name, arguments) in [
             (
                 43,
@@ -4159,7 +3816,6 @@ mod tests {
                         "params": {"name": name, "arguments": arguments}
                     }),
                     Some(CURRENT),
-                    Some(&identity),
                 ))
                 .await
                 .expect("role tool response");
@@ -4173,9 +3829,7 @@ mod tests {
 
     #[tokio::test]
     async fn role_edits_keep_certificate_scope_and_clear_organization_rules_on_the_wire() {
-        let (router, key, upstream) = test_router().await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
+        let (router, upstream) = test_router().await;
         Mock::given(method("POST")).and(path("/api/v1/auth/universal-auth/login"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"accessToken":"wire-role-test","expiresIn":60,"accessTokenMaxTTL":120,"tokenType":"Bearer"}))).expect(1).mount(&upstream).await;
         for (op, base, scope, owner, permissions) in [
@@ -4209,7 +3863,7 @@ mod tests {
             }
             let response=router.clone().oneshot(mcp_request(&json!({
                 "jsonrpc":"2.0","id":47,"method":"tools/call","params":{"name":op,"arguments":args}
-            }),Some(CURRENT),Some(&identity))).await.unwrap();
+            }),Some(CURRENT))).await.unwrap();
             let body = json_body(response).await;
             assert_eq!(body["result"]["isError"], false, "{op}");
             assert_eq!(
@@ -4350,7 +4004,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_group_operations_preserve_pinned_streamable_http_contracts() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         mount_group_wire_fixtures(&upstream_server).await;
         let mut org = project_group_membership_wire_fixture();
         org.as_object_mut().unwrap().remove("projectId");
@@ -4379,8 +4033,6 @@ mod tests {
                 .mount(&upstream_server)
                 .await;
         }
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         for (id, name, arguments) in [
             (53, "organizationGroupMemberships.list", json!({"limit":1})),
             (
@@ -4426,7 +4078,6 @@ mod tests {
                         "params": {"name": name, "arguments": arguments}
                     }),
                     Some(CURRENT),
-                    Some(&identity),
                 ))
                 .await
                 .expect("group tool response");
@@ -4629,10 +4280,8 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_additional_privileges_preserve_the_complete_v2_lifecycle() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         mount_additional_privilege_wire_fixtures(&upstream_server).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         for (id, name, arguments) in [
             (
                 53,
@@ -4705,7 +4354,6 @@ mod tests {
                         "params": {"name": name, "arguments": arguments}
                     }),
                     Some(CURRENT),
-                    Some(&identity),
                 ))
                 .await
                 .expect("additional privilege tool response");
@@ -4731,7 +4379,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_audit_log_listing_preserves_the_bounded_observable_wire_contract() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         Mock::given(method("POST"))
             .and(path("/api/v1/auth/universal-auth/login"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -4779,8 +4427,6 @@ mod tests {
             .mount(&upstream_server)
             .await;
 
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let response = router
             .oneshot(mcp_request(
                 &json!({
@@ -4802,7 +4448,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("audit log tool response");
@@ -4946,7 +4591,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_app_automation_inventory_returns_provider_details() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
         let connection_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
         let folder_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -4970,8 +4615,6 @@ mod tests {
         )
         .await;
 
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         for (id, name) in [
             (60, "appConnections.list"),
             (61, "secretSyncs.list"),
@@ -4979,7 +4622,6 @@ mod tests {
         ] {
             let body = call_authenticated_tool(
                 router.clone(),
-                &identity,
                 id,
                 name,
                 json!({ "projectId": project_id, "limit": 10 }),
@@ -5000,7 +4642,7 @@ mod tests {
     // One authenticated wire fixture proves both provider creations preserve the same secret boundary.
     #[allow(clippy::too_many_lines)]
     async fn authenticated_typed_github_creations_preserve_secret_boundaries() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let project_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
         let connection_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
         let folder_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -5140,11 +4782,8 @@ mod tests {
             .mount(&upstream_server)
             .await;
 
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let connection = call_authenticated_tool(
             router.clone(),
-            &identity,
             63,
             "appConnections.github.create",
             json!({
@@ -5164,7 +4803,6 @@ mod tests {
         .await;
         let rotation = call_authenticated_tool(
             router.clone(),
-            &identity,
             65,
             "appConnections.github.rotateCredentials",
             json!({
@@ -5174,7 +4812,6 @@ mod tests {
         .await;
         let sync = call_authenticated_tool(
             router,
-            &identity,
             67,
             "secretSyncs.github.create",
             json!({
@@ -5356,15 +4993,13 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_dynamic_secret_lifecycle_is_exactly_once() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
         let folder_id = "573a2b87-7f44-4fb4-81ca-851679a7419f";
         let lease_id = "4d40b103-d45a-44ca-a95f-57d7361a4d2a";
         mount_dynamic_secret_lifecycle_fixtures(&upstream_server, config_id, folder_id, lease_id)
             .await;
 
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let scope = json!({
             "projectSlug": "platform",
             "environmentSlug": "prod",
@@ -5383,7 +5018,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("dynamic-secret list response");
@@ -5410,7 +5044,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("dynamic-secret lease renew response");
@@ -5431,12 +5064,10 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_dynamic_secret_admin_mutations_are_exactly_once() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
         let folder_id = "573a2b87-7f44-4fb4-81ca-851679a7419f";
         mount_dynamic_secret_admin_wire_fixtures(&upstream_server, config_id, folder_id).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let target = json!({
             "scope": {
                 "projectSlug": "platform",
@@ -5466,7 +5097,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("dynamic-secret update response");
@@ -5491,7 +5121,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("dynamic-secret delete response");
@@ -5620,14 +5249,12 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_sql_dynamic_secret_workflows_preserve_secret_boundaries() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
         let folder_id = "573a2b87-7f44-4fb4-81ca-851679a7419f";
         let lease_id = "4d40b103-d45a-44ca-a95f-57d7361a4d2a";
         mount_sql_dynamic_secret_wire_fixtures(&upstream_server, config_id, folder_id, lease_id)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         let scope = json!({
             "projectSlug": "platform",
             "environmentSlug": "prod",
@@ -5640,7 +5267,6 @@ mod tests {
 
         let created = call_authenticated_tool(
             router.clone(),
-            &identity,
             64,
             "dynamicSecrets.create",
             json!({
@@ -5654,7 +5280,6 @@ mod tests {
         .await;
         let lease = call_authenticated_tool(
             router,
-            &identity,
             65,
             "dynamicSecretLeases.create",
             json!({
@@ -5947,11 +5572,9 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_universal_auth_tools_preserve_pinned_wire_contracts() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         mount_universal_auth_config_wire_fixtures(&upstream_server).await;
         mount_universal_auth_client_secret_wire_fixtures(&upstream_server).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         for (id, name, arguments) in universal_auth_wire_calls() {
             let response = router
                 .clone()
@@ -5963,7 +5586,6 @@ mod tests {
                         "params": { "name": name, "arguments": arguments }
                     }),
                     Some(CURRENT),
-                    Some(&identity),
                 ))
                 .await
                 .expect("Universal Auth tool response");
@@ -6210,11 +5832,9 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_token_auth_tools_preserve_pinned_wire_contracts() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         mount_token_auth_config_wire_fixtures(&upstream_server).await;
         mount_token_auth_token_wire_fixtures(&upstream_server).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         for (id, name, arguments) in token_auth_wire_calls() {
             let response = router
                 .clone()
@@ -6226,7 +5846,6 @@ mod tests {
                         "params": { "name": name, "arguments": arguments }
                     }),
                     Some(CURRENT),
-                    Some(&identity),
                 ))
                 .await
                 .expect("Token Auth tool response");
@@ -6411,10 +6030,8 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_kubernetes_auth_tools_preserve_pinned_wire_contracts() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         mount_kubernetes_auth_wire_fixtures(&upstream_server).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
         for (id, name, arguments) in kubernetes_auth_wire_calls() {
             let response = router
                 .clone()
@@ -6426,7 +6043,6 @@ mod tests {
                         "params": { "name": name, "arguments": arguments }
                     }),
                     Some(CURRENT),
-                    Some(&identity),
                 ))
                 .await
                 .expect("Kubernetes Auth tool response");
@@ -6538,7 +6154,7 @@ mod tests {
             .await;
     }
 
-    async fn assert_single_secret_wire_contract(router: &Router, identity: &str) {
+    async fn assert_single_secret_wire_contract(router: &Router) {
         let target = json!({
             "projectId": "project-1",
             "environment": "prod",
@@ -6559,7 +6175,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(identity),
             ))
             .await
             .expect("secrets.reveal response");
@@ -6592,7 +6207,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(identity),
             ))
             .await
             .expect("secrets.update response");
@@ -6608,7 +6222,7 @@ mod tests {
         }
     }
 
-    async fn assert_batch_secret_wire_contract(router: &Router, identity: &str) {
+    async fn assert_batch_secret_wire_contract(router: &Router) {
         let batch_create = router
             .clone()
             .oneshot(mcp_request(
@@ -6632,7 +6246,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(identity),
             ))
             .await
             .expect("secrets.batch.create response");
@@ -6648,7 +6261,7 @@ mod tests {
         }
     }
 
-    async fn assert_secret_import_wire_contract(router: &Router, identity: &str) {
+    async fn assert_secret_import_wire_contract(router: &Router) {
         let create = router
             .clone()
             .oneshot(mcp_request(
@@ -6672,7 +6285,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(identity),
             ))
             .await
             .expect("secretImports.create response");
@@ -6687,20 +6299,17 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_secret_workflows_preserve_reveal_and_no_echo_wire_contracts() {
-        let (router, key, upstream_server) = test_router().await;
+        let (router, upstream_server) = test_router().await;
         mount_secret_wire_fixtures(&upstream_server).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
-        assert_single_secret_wire_contract(&router, &identity).await;
-        assert_batch_secret_wire_contract(&router, &identity).await;
-        assert_secret_import_wire_contract(&router, &identity).await;
+        assert_single_secret_wire_contract(&router).await;
+        assert_batch_secret_wire_contract(&router).await;
+        assert_secret_import_wire_contract(&router).await;
     }
 
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn the_reveal_transfer_plane_serves_a_staged_secret_end_to_end() {
-        let (router, key, upstream_server) = test_router_with_files().await;
+        let (router, upstream_server) = test_router_with_files().await;
         Mock::given(method("POST"))
             .and(path("/api/v1/auth/universal-auth/login"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -6728,9 +6337,6 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
         // With the plane on, the default reveal result carries a reference and no part
         // of the MCP response carries the value.
         let reveal = router
@@ -6751,7 +6357,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("secrets.reveal response");
@@ -6779,7 +6384,6 @@ mod tests {
                     "params": { "uri": uri }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("files/authorizeDownload response");
@@ -6868,7 +6472,7 @@ mod tests {
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn the_upload_plane_accepts_a_value_and_a_write_references_it() {
-        let (router, key, upstream_server) = test_router_with_files().await;
+        let (router, upstream_server) = test_router_with_files().await;
         Mock::given(method("POST"))
             .and(path("/api/v1/auth/universal-auth/login"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -6900,9 +6504,6 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
         // The gateway obtains an upload descriptor over the authenticated MCP channel.
         let authorized = router
             .clone()
@@ -6914,7 +6515,6 @@ mod tests {
                     "params": { "name": "STRIPE_API_KEY", "mimeType": "text/plain" }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("files/authorizeUpload response");
@@ -6982,7 +6582,6 @@ mod tests {
                     }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("secrets.create response");
@@ -6997,10 +6596,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_upload_longer_than_declared_spends_its_ticket() {
-        let (router, key, _upstream_server) = test_router_with_files().await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
+        let (router, _upstream_server) = test_router_with_files().await;
         let authorized = router
             .clone()
             .oneshot(mcp_request(
@@ -7011,7 +6607,6 @@ mod tests {
                     "params": {"size": 8}
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("files/authorizeUpload response");
@@ -7057,10 +6652,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_authorize_download_method_is_absent_without_the_plane() {
-        let (router, key, _upstream_server) = test_router().await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
+        let (router, _upstream_server) = test_router().await;
         let response = router
             .oneshot(mcp_request(
                 &json!({
@@ -7070,7 +6662,6 @@ mod tests {
                     "params": { "uri": "mcp-file://infisical/absent" }
                 }),
                 Some(CURRENT),
-                Some(&identity),
             ))
             .await
             .expect("authorizeDownload response");
@@ -7082,162 +6673,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unknown_key_ids_reuse_the_fresh_jwks_cache() {
-        let (router, key, jwks_server) = test_router().await;
-        let now = unix_timestamp();
-        let identity = sign_identity_with_key_id(&key, "unknown-key", AUDIENCE, now, now + 60);
-
-        for _ in 0..2 {
-            let response = router
-                .clone()
-                .oneshot(mcp_request(
-                    &initialize_body(),
-                    Some(CURRENT),
-                    Some(&identity),
-                ))
-                .await
-                .expect("unknown key response");
-            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-        }
-        assert_eq!(jwks_server.received_requests().await.unwrap().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn newly_published_identity_key_is_refreshed_once_for_concurrent_callers() {
-        let (router, initial_key, jwks_server) = test_router().await;
-        let now = unix_timestamp();
-        let initial_identity = sign_identity(&initial_key, AUDIENCE, now, now + 60);
-        let initial_response = router
-            .clone()
-            .oneshot(mcp_request(
-                &initialize_body(),
-                Some(CURRENT),
-                Some(&initial_identity),
-            ))
-            .await
-            .expect("initial identity response");
-        assert_eq!(initial_response.status(), StatusCode::OK);
-
-        jwks_server.reset().await;
-        let rotated_key = test_key_with("gateway-rotated", 9);
-        Mock::given(method("GET"))
-            .and(path("/jwks"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_delay(Duration::from_millis(50))
-                    .set_body_json(JwkSet {
-                        keys: vec![initial_key.jwk.clone(), rotated_key.jwk.clone()],
-                    }),
-            )
-            .mount(&jwks_server)
-            .await;
-        let rotated_identity =
-            sign_identity_with_key_id(&rotated_key, "gateway-rotated", AUDIENCE, now, now + 60);
-
-        let request_one = router.clone().oneshot(mcp_request(
-            &initialize_body(),
-            Some(CURRENT),
-            Some(&rotated_identity),
-        ));
-        let request_two = router.clone().oneshot(mcp_request(
-            &initialize_body(),
-            Some(CURRENT),
-            Some(&rotated_identity),
-        ));
-        let (response_one, response_two) = tokio::join!(request_one, request_two);
-
-        assert_eq!(
-            response_one.expect("first rotated response").status(),
-            StatusCode::OK
-        );
-        assert_eq!(
-            response_two.expect("second rotated response").status(),
-            StatusCode::OK
-        );
-        assert_eq!(jwks_server.received_requests().await.unwrap().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn missing_malformed_stale_and_wrong_audience_credentials_never_dispatch() {
-        let (router, key, _jwks_server) = test_router().await;
-        let now = unix_timestamp();
-        let valid = sign_identity(&key, AUDIENCE, now, now + 60);
-        let expired = sign_identity(&key, AUDIENCE, now - 120, now - 60);
-        let wrong_audience = sign_identity(&key, "another-server", now, now + 60);
-
-        let cases = [
-            (None, Some(valid.as_str())),
-            (Some("not-the-bearer"), Some(valid.as_str())),
-            (Some(CURRENT), None),
-            (Some(CURRENT), Some("not-a-jwt")),
-            (Some(CURRENT), Some(expired.as_str())),
-            (Some(CURRENT), Some(wrong_audience.as_str())),
-        ];
-        for (bearer, identity) in cases {
-            let response = router
-                .clone()
-                .oneshot(mcp_request(&initialize_body(), bearer, identity))
-                .await
-                .expect("authentication rejection response");
-            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-            assert_eq!(
-                response.headers().get(header::WWW_AUTHENTICATE).unwrap(),
-                "Bearer"
-            );
-            let body = json_body(response).await;
-            assert!(body.get("error").is_some());
-            assert!(body.get("jsonrpc").is_none());
-        }
-    }
-
-    #[tokio::test]
-    async fn configured_audience_replaces_the_default_audience() {
-        let (router, key, _jwks_server) = test_router_with_audience(
-            Duration::from_secs(5),
-            Duration::ZERO,
-            None,
-            infisical_mcp::policy::OperationProfile::Full,
-            "infisical_parents",
-        )
-        .await;
-        let now = unix_timestamp();
-        let configured = sign_identity(&key, "infisical_parents", now, now + 60);
-        let default_audience = sign_identity(&key, AUDIENCE, now, now + 60);
-
-        let accepted = router
-            .clone()
-            .oneshot(mcp_request(
-                &initialize_body(),
-                Some(CURRENT),
-                Some(&configured),
-            ))
-            .await
-            .unwrap();
-        assert_eq!(accepted.status(), StatusCode::OK);
-
-        let rejected = router
-            .oneshot(mcp_request(
-                &initialize_body(),
-                Some(CURRENT),
-                Some(&default_audience),
-            ))
-            .await
-            .unwrap();
-        assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
-    }
-
-    #[tokio::test]
     async fn host_and_origin_are_checked_before_dispatch() {
-        let (router, key, _jwks_server) = test_router().await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-
+        let (router, _upstream) = test_router().await;
         let wrong_host = Request::builder()
             .method("POST")
             .uri("/mcp")
             .header(header::HOST, "attacker.test")
             .header(header::AUTHORIZATION, format!("Bearer {CURRENT}"))
-            .header("x-mcp-identity", &identity)
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(initialize_body().to_string()))
             .unwrap();
@@ -7251,7 +6693,7 @@ mod tests {
             })
         );
 
-        let mut allowed_origin = mcp_request(&initialize_body(), Some(CURRENT), Some(&identity));
+        let mut allowed_origin = mcp_request(&initialize_body(), Some(CURRENT));
         allowed_origin
             .headers_mut()
             .insert(header::ORIGIN, "https://gateway.test".parse().unwrap());
@@ -7265,7 +6707,7 @@ mod tests {
             StatusCode::OK
         );
 
-        let mut wrong_origin = mcp_request(&initialize_body(), Some(CURRENT), Some(&identity));
+        let mut wrong_origin = mcp_request(&initialize_body(), Some(CURRENT));
         wrong_origin
             .headers_mut()
             .insert(header::ORIGIN, "https://attacker.test".parse().unwrap());
@@ -7282,9 +6724,7 @@ mod tests {
 
     #[tokio::test]
     async fn oversized_mcp_body_is_rejected_after_authentication() {
-        let (router, key, _jwks_server) = test_router().await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
+        let (router, _upstream) = test_router().await;
         let mut body = initialize_body().to_string();
         body.push_str(&" ".repeat(16 * 1024));
         let request = Request::builder()
@@ -7292,7 +6732,6 @@ mod tests {
             .uri("/mcp")
             .header(header::HOST, "localhost")
             .header(header::AUTHORIZATION, format!("Bearer {CURRENT}"))
-            .header("x-mcp-identity", identity)
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::ACCEPT, "application/json, text/event-stream")
             .body(Body::from(body))
@@ -7303,12 +6742,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn request_deadline_includes_identity_key_resolution() {
-        let (router, key, _jwks_server) =
-            test_router_with_timing(Duration::from_millis(20), Duration::from_millis(200)).await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        let request = mcp_request(&initialize_body(), Some(CURRENT), Some(&identity));
+    async fn request_deadline_includes_the_infisical_call() {
+        let (router, upstream) = test_router_with(Duration::from_millis(50), None).await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(1)))
+            .mount(&upstream)
+            .await;
+        let call = json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": { "name": "projects.list", "arguments": {} }
+        });
+        let request = mcp_request(&call, Some(CURRENT));
 
         let response = router.oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
@@ -7316,7 +6762,7 @@ mod tests {
 
     #[tokio::test]
     async fn health_endpoint_is_minimal_and_does_not_require_mcp_credentials() {
-        let (router, _key, _jwks_server) = test_router().await;
+        let (router, _upstream) = test_router().await;
         let response = router
             .oneshot(
                 Request::builder()

@@ -20,6 +20,7 @@ const DEFAULT_FILE_TTL_SECONDS: u64 = 120;
 const DEFAULT_FILE_MAX_STAGED: usize = 16;
 
 pub struct Settings {
+    pub profile: HttpProfile,
     pub approval: Option<crate::human_approval::ApprovalSettings>,
     pub operation_profile: infisical_mcp::policy::OperationProfile,
     pub host: String,
@@ -31,8 +32,7 @@ pub struct Settings {
     pub max_concurrent_requests: usize,
     pub max_body_bytes: usize,
     pub bearers: Arc<GatewayBearers>,
-    pub identity: Option<IdentityVerifierSettings>,
-    /// Authentik access tokens accepted in place of the bearer and identity token.
+    /// Authentik access tokens accepted in place of the shared key.
     pub authentik: Option<IdentityVerifierSettings>,
     pub infisical: InfisicalClient,
     pub files: Option<FileSettings>,
@@ -164,31 +164,6 @@ impl Settings {
         let current = required_secret("INFISICAL_MCP_BEARER_CURRENT")?;
         let previous = optional_secret("INFISICAL_MCP_BEARER_PREVIOUS");
         let bearers = Arc::new(GatewayBearers::new(current, previous)?);
-        let identity = if profile == HttpProfile::Gateway {
-            let jwks_url = parse_url(
-                "INFISICAL_MCP_IDENTITY_JWKS_URL",
-                &required("INFISICAL_MCP_IDENTITY_JWKS_URL")?,
-            )?;
-            let issuer = required("INFISICAL_MCP_IDENTITY_ISSUER")?;
-            let audience = parse_identity_audience(identity_audience_from_env()?)?;
-            let identity_allow_private_http =
-                optional_exact("INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP")?;
-            Some(IdentityVerifierSettings {
-                jwks_url,
-                issuer,
-                audience,
-                actor: None,
-                allow_private_http: parse_boolean(
-                    "INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP",
-                    identity_allow_private_http.as_deref(),
-                    false,
-                )?,
-                request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
-                cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
-            })
-        } else {
-            None
-        };
         let authentik = if profile == HttpProfile::Gateway {
             authentik_from_env()?
         } else {
@@ -197,6 +172,7 @@ impl Settings {
         let infisical = infisical_from_env()?;
 
         Ok(Self {
+            profile,
             host: listener.host,
             approval: approval_settings_from_env()?,
             operation_profile: operation_profile_from_env()?,
@@ -225,7 +201,6 @@ impl Settings {
                 1024,
             )?,
             bearers,
-            identity,
             authentik,
             infisical,
             files: file_settings_from_env()?,
@@ -530,8 +505,7 @@ fn authentik_from_env() -> Result<Option<IdentityVerifierSettings>, SettingsErro
                 jwks_url: parse_url(JWKS_URL, &jwks_url)?,
                 issuer,
                 audience,
-                actor: Some(actor),
-                allow_private_http: false,
+                actor,
                 request_timeout: Duration::from_secs(IDENTITY_REQUEST_TIMEOUT_SECONDS),
                 cache_ttl: Duration::from_secs(IDENTITY_CACHE_SECONDS),
             }))
@@ -541,43 +515,6 @@ fn authentik_from_env() -> Result<Option<IdentityVerifierSettings>, SettingsErro
             message: "set all of ISSUER, JWKS_URL, AUDIENCE and ACTOR, or none".into(),
         }),
     }
-}
-
-const IDENTITY_AUDIENCE_VARIABLE: &str = "INFISICAL_MCP_IDENTITY_AUDIENCE";
-
-/// Read the audience without trimming, so a set but empty or padded value is
-/// refused instead of silently falling back to the default name. Falling back
-/// would let a second instance accept the first instance's tokens.
-fn identity_audience_from_env() -> Result<Option<String>, SettingsError> {
-    match env::var(IDENTITY_AUDIENCE_VARIABLE) {
-        Ok(value) => Ok(Some(value)),
-        Err(env::VarError::NotPresent) => Ok(None),
-        Err(env::VarError::NotUnicode(_)) => Err(invalid_identity_audience()),
-    }
-}
-
-fn invalid_identity_audience() -> SettingsError {
-    SettingsError::Invalid {
-        variable: IDENTITY_AUDIENCE_VARIABLE,
-        message: "use visible ASCII characters with no spaces".into(),
-    }
-}
-
-/// The identity token audience to accept, defaulting to the published server name
-/// only when the variable is unset.
-///
-/// The gateway issues each token for the name this server is registered under, so a
-/// second instance registered under another name must accept that name instead. The
-/// value is compared exactly, so empty values, whitespace and control characters
-/// are refused at startup rather than silently rejecting every call.
-fn parse_identity_audience(value: Option<String>) -> Result<String, SettingsError> {
-    let Some(audience) = value else {
-        return Ok(infisical_mcp::MCP_SERVER_NAME.to_owned());
-    };
-    if audience.is_empty() || !audience.bytes().all(|byte| byte.is_ascii_graphic()) {
-        return Err(invalid_identity_audience());
-    }
-    Ok(audience)
 }
 
 fn parse_url(variable: &'static str, value: &str) -> Result<Url, SettingsError> {
@@ -642,31 +579,8 @@ fn parse_csv(value: &str) -> impl Iterator<Item = &str> {
 mod tests {
     use super::{
         parse_allowed_hosts, parse_allowed_origins, parse_boolean, parse_client_upload_origin,
-        parse_file_origin, parse_identity_audience,
+        parse_file_origin,
     };
-
-    #[test]
-    fn identity_audience_defaults_to_the_server_name_and_accepts_an_override() {
-        assert_eq!(parse_identity_audience(None).unwrap(), "infisical");
-        assert_eq!(
-            parse_identity_audience(Some("infisical_parents".into())).unwrap(),
-            "infisical_parents"
-        );
-        for invalid in [
-            "",
-            " ",
-            " infisical_parents",
-            "infisical_parents ",
-            "infisical parents",
-            "infisical\tparents",
-            "é",
-        ] {
-            assert!(
-                parse_identity_audience(Some(invalid.to_owned())).is_err(),
-                "{invalid}"
-            );
-        }
-    }
 
     #[test]
     fn file_public_origins_are_normalized_including_ipv6_brackets() {

@@ -22,9 +22,6 @@ fn configured_server_command(api_url: &str) -> Command {
             "current-gateway-bearer-value-0001",
         )
         .env_remove("INFISICAL_MCP_BEARER_PREVIOUS")
-        .env("INFISICAL_MCP_IDENTITY_JWKS_URL", "http://127.0.0.1:9/jwks")
-        .env("INFISICAL_MCP_IDENTITY_ISSUER", "https://gateway.test")
-        .env_remove("INFISICAL_MCP_IDENTITY_AUDIENCE")
         .env("INFISICAL_API_URL", api_url)
         .env_remove("INFISICAL_API_ALLOW_PRIVATE_HTTP")
         .env("INFISICAL_UNIVERSAL_AUTH_CLIENT_ID", "cli-test-client")
@@ -73,8 +70,6 @@ fn server_fails_closed_when_gateway_credentials_are_missing() {
     let output = Command::new(server_binary())
         .env_remove("INFISICAL_MCP_BEARER_CURRENT")
         .env_remove("INFISICAL_MCP_BEARER_PREVIOUS")
-        .env_remove("INFISICAL_MCP_IDENTITY_ISSUER")
-        .env_remove("INFISICAL_MCP_IDENTITY_JWKS_URL")
         .env_remove("INFISICAL_API_ALLOW_PRIVATE_HTTP")
         .output()
         .expect("server command must start");
@@ -94,9 +89,6 @@ fn server_fails_closed_when_infisical_credentials_are_missing() {
             "INFISICAL_MCP_BEARER_CURRENT",
             "current-gateway-bearer-value-0001",
         )
-        .env("INFISICAL_MCP_IDENTITY_JWKS_URL", "http://127.0.0.1:9/jwks")
-        .env("INFISICAL_MCP_IDENTITY_ISSUER", "https://gateway.test")
-        .env_remove("INFISICAL_MCP_IDENTITY_AUDIENCE")
         .env_remove("INFISICAL_API_URL")
         .env_remove("INFISICAL_UNIVERSAL_AUTH_CLIENT_ID")
         .env_remove("INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET")
@@ -111,42 +103,6 @@ fn server_fails_closed_when_infisical_credentials_are_missing() {
         String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
         "configuration error: missing required environment variable INFISICAL_API_URL\n"
     );
-}
-
-#[test]
-fn server_rejects_a_malformed_identity_private_http_opt_in() {
-    for invalid in ["", " ", " true ", "false ", "TRUE", "yes"] {
-        let output = configured_server_command("http://127.0.0.1:9")
-            .env("INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP", invalid)
-            .output()
-            .expect("server command must start");
-
-        assert_eq!(output.status.code(), Some(2), "{invalid:?}");
-        assert!(output.stdout.is_empty(), "{invalid:?}");
-        assert_eq!(
-            String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
-            "configuration error: invalid value for INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP: expected true or false\n",
-            "{invalid:?}"
-        );
-    }
-}
-
-#[test]
-fn server_rejects_a_set_but_unusable_identity_audience() {
-    for invalid in ["", " ", " infisical_parents", "infisical parents"] {
-        let output = configured_server_command("http://127.0.0.1:9")
-            .env("INFISICAL_MCP_IDENTITY_AUDIENCE", invalid)
-            .output()
-            .expect("server command must start");
-
-        assert_eq!(output.status.code(), Some(2), "{invalid:?}");
-        assert!(output.stdout.is_empty(), "{invalid:?}");
-        assert_eq!(
-            String::from_utf8(output.stderr).expect("bootstrap error must be UTF-8"),
-            "configuration error: invalid value for INFISICAL_MCP_IDENTITY_AUDIENCE: use visible ASCII characters with no spaces\n",
-            "{invalid:?}"
-        );
-    }
 }
 
 #[test]
@@ -214,8 +170,6 @@ async fn native_healthcheck_needs_only_the_listener_coordinates() {
             .env_remove("no_proxy")
             .env_remove("INFISICAL_MCP_BEARER_CURRENT")
             .env_remove("INFISICAL_MCP_BEARER_PREVIOUS")
-            .env_remove("INFISICAL_MCP_IDENTITY_ISSUER")
-            .env_remove("INFISICAL_MCP_IDENTITY_JWKS_URL")
             .env_remove("INFISICAL_API_ALLOW_PRIVATE_HTTP")
             .output()
             .expect("healthcheck command must start")

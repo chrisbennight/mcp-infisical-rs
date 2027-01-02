@@ -54,12 +54,14 @@ The human follows the link through Authentik; the host retries explicitly with
 the original token after approval. Do not translate this into an automatic
 mutation retry or substitute a gateway-wide approval token.
 
-Each call still requires the service bearer and signed caller identity.
+Each call still requires a bearer: the shared key or an Authentik access token.
 Approval belongs to the verified issuer, subject, and calling actor. Preserve
-those identities across retries; another caller cannot borrow permission or
-close the session. Permit authenticated discovery and `approval_session` while
-work is pending. A compatible gateway needs no custom approval HTTP header,
-elicitation support, or persistent MCP transport session.
+those identities across retries; another verified caller cannot borrow
+permission or close the session. Callers that send only the shared key count as
+one caller, `shared-key`, so they can use or close each other's sessions.
+Permit authenticated discovery and `approval_session` while work is pending. A
+compatible gateway needs no custom approval HTTP header, elicitation support,
+or persistent MCP transport session.
 
 That is coarser than it was. The gateway authorizes on the tool name, and an
 executor carries every operation of its tier, so the gateway can no longer tell
@@ -134,12 +136,7 @@ mcp-gateway -- infisical_mcp_private --> infisical-mcp
 
 The gateway never joins `infisical_api_private`. The MCP server never joins the
 Infisical backend network containing Postgres and Redis. The stack exposes port
-8000 only to Docker networks and has no host mapping or Traefik labels. The
-sidecar reads the gateway JWKS over `infisical_mcp_private` with
-`INFISICAL_MCP_IDENTITY_ALLOW_PRIVATE_HTTP=true`; the validating resolver
-requires every `mcp-gateway` DNS answer to remain RFC 1918 or IPv6 unique-local
-and rejects the IPv6 instance-metadata endpoint before the connector can send
-the request.
+8000 only to Docker networks and has no host mapping or Traefik labels.
 
 The runtime follows the established sidecar hardening pattern: numeric non-root
 user, read-only filesystem, small `noexec,nosuid,nodev` tmpfs, all capabilities

@@ -36,7 +36,6 @@ url.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-ed25519-dalek.workspace = true
 wiremock.workspace = true
 
 [lints]

@@ -191,8 +191,6 @@ jobs:
             -e INFISICAL_UNIVERSAL_AUTH_CLIENT_ID=smoke-client \
             -e INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET=smoke-client-secret \
             -e INFISICAL_MCP_BEARER_CURRENT=0123456789abcdef0123456789abcdef \
-            -e INFISICAL_MCP_IDENTITY_ISSUER=https://gateway.test \
-            -e INFISICAL_MCP_IDENTITY_JWKS_URL=http://127.0.0.1:65533/jwks \
             -e INFISICAL_MCP_ALLOWED_HOSTS=infisical-mcp,infisical-mcp:8000 \
             "$SMOKE_IMAGE" >/dev/null
           ready=

@@ -9,9 +9,9 @@ use serde::Serialize;
 use crate::files::SecretFilePlane;
 
 /// Revision of the discovery schemas; clients must include it in cache keys.
-pub const SCHEMA_REVISION: &str = "2027-01-02.1";
+pub const SCHEMA_REVISION: &str = "2027-01-02.2";
 
-/// gateway: signed token, or shared key with an optional identity JWT; standalone: bearer only.
+/// gateway: signed token or shared key; standalone: bearer only.
 #[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum HttpProfile {
@@ -86,6 +86,7 @@ struct RuntimeLimits {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct DeliveryCapabilities {
+    /// Default for operations whose `delivery` argument does not state another default.
     default_secret_delivery: &'static str,
     secret_modes: Vec<&'static str>,
     // Whole-result delivery modes.

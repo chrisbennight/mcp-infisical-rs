@@ -4536,9 +4536,9 @@ struct DynamicSecretCreateInput {
     max_ttl_seconds: Option<u32>,
     /// One exact provider-tagged configuration.
     provider: DynamicSecretProviderInput,
-    /// Optional delivery mode for the returned credential: reference stages an
-    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
-    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    /// Optional delivery mode for the provider inputs: inlineValue, the default, leaves
+    /// them in the reply; reference moves them to an out-of-context file and requires this
+    /// server's transfer plane.
     #[serde(default)]
     delivery: Option<SecretDeliveryMode>,
 }
@@ -4639,9 +4639,9 @@ struct DynamicSecretGetInput {
     /// Exact canonical dynamic-secret name.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
     dynamic_secret_name: String,
-    /// Optional delivery mode for the returned credential: reference stages an
-    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
-    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    /// Optional delivery mode for the provider inputs: inlineValue, the default, leaves
+    /// them in the reply; reference moves them to an out-of-context file and requires this
+    /// server's transfer plane.
     #[serde(default)]
     delivery: Option<SecretDeliveryMode>,
 }
@@ -4724,9 +4724,9 @@ struct DynamicSecretUpdateInput {
     target: DynamicSecretTargetInput,
     /// Exactly one change.
     change: DynamicSecretChangeInput,
-    /// Optional delivery mode for the returned credential: reference stages an
-    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
-    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    /// Optional delivery mode for the provider inputs: inlineValue, the default, leaves
+    /// them in the reply; reference moves them to an out-of-context file and requires this
+    /// server's transfer plane.
     #[serde(default)]
     delivery: Option<SecretDeliveryMode>,
 }
@@ -4748,9 +4748,9 @@ struct DynamicSecretDeleteInput {
     /// Bypass provider cleanup and remove Infisical tracking immediately.
     #[serde(default)]
     force: bool,
-    /// Optional delivery mode for the returned credential: reference stages an
-    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
-    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    /// Optional delivery mode for the provider inputs: inlineValue, the default, leaves
+    /// them in the reply; reference moves them to an out-of-context file and requires this
+    /// server's transfer plane.
     #[serde(default)]
     delivery: Option<SecretDeliveryMode>,
 }
@@ -13762,6 +13762,14 @@ fn is_dynamic_secret_tool(name: &str) -> bool {
     )
 }
 
+/// Provider inputs stay in the reply unless the caller asks for a file.
+fn dynamic_secret_delivery(
+    files: Option<&SecretFilePlane>,
+    requested: Option<SecretDeliveryMode>,
+) -> Result<SecretDisposition<'_>, McpError> {
+    resolve_delivery(files, requested.or(Some(SecretDeliveryMode::InlineValue)))
+}
+
 /// Deliver one dynamic-secret configuration with its provider inputs.
 fn dynamic_secret_result(
     operation: &str,
@@ -13792,7 +13800,7 @@ async fn dispatch_dynamic_secret_workflow(
                 params,
                 "dynamicSecrets.get arguments do not match the declared schema",
             )?;
-            let disposition = resolve_delivery(files, input.delivery)?;
+            let disposition = dynamic_secret_delivery(files, input.delivery)?;
             let scope = input.scope.into_scope()?;
             let name = DynamicSecretName::new(input.dynamic_secret_name).map_err(invalid_input)?;
             dynamic_secret_result(
@@ -13809,7 +13817,7 @@ async fn dispatch_dynamic_secret_workflow(
                 params,
                 "dynamicSecrets.update arguments do not match the declared schema",
             )?;
-            let disposition = resolve_delivery(files, input.delivery)?;
+            let disposition = dynamic_secret_delivery(files, input.delivery)?;
             let (scope, name, change) = input.into_parts()?;
             dynamic_secret_result(
                 DYNAMIC_SECRETS_UPDATE_TOOL,
@@ -13822,7 +13830,7 @@ async fn dispatch_dynamic_secret_workflow(
                 params,
                 "dynamicSecrets.delete arguments do not match the declared schema",
             )?;
-            let disposition = resolve_delivery(files, input.delivery)?;
+            let disposition = dynamic_secret_delivery(files, input.delivery)?;
             let (scope, name, force) = input.into_parts()?;
             dynamic_secret_result(
                 DYNAMIC_SECRETS_DELETE_TOOL,
@@ -13887,7 +13895,7 @@ async fn dispatch_sql_dynamic_secret_workflow(
                 params,
                 "dynamicSecrets.create arguments do not match the declared schema",
             )?;
-            let disposition = resolve_delivery(files, input.delivery)?;
+            let disposition = dynamic_secret_delivery(files, input.delivery)?;
             let (scope, creation) = input.into_parts()?;
             dynamic_secret_result(
                 DYNAMIC_SECRETS_CREATE_TOOL,
@@ -19698,6 +19706,84 @@ mod tests {
         .unwrap();
         assert_eq!(deleted["dynamicSecret"]["name"], "database-user");
         assert!(deleted["dynamicSecret"]["inputs"].is_object());
+    }
+
+    #[tokio::test]
+    async fn dynamic_secret_inputs_move_to_a_file_only_on_request() {
+        let server = MockServer::start().await;
+        let client = client(&server).await;
+        let plane = test_plane();
+        let configuration = dynamic_secret_handler_configuration(
+            "0b30c3c2-6a13-485f-9775-9768d8d2708a",
+            "573a2b87-7f44-4fb4-81ca-851679a7419f",
+        );
+        Mock::given(path("/api/v1/dynamic-secrets/database-user"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "dynamicSecret": configuration.clone() })),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(path("/api/v1/dynamic-secrets"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "dynamicSecret": configuration.clone() })),
+            )
+            .mount(&server)
+            .await;
+        let scope = dynamic_secret_scope_input();
+        let target = json!({ "scope": scope, "dynamicSecretName": "database-user" });
+        for (operation, arguments) in [
+            ("dynamicSecrets.get", target.clone()),
+            (
+                "dynamicSecrets.create",
+                json!({
+                    "scope": scope,
+                    "name": "database-user",
+                    "defaultTtlSeconds": 3600,
+                    "provider": {
+                        "type": "sqlDatabase",
+                        "inputs": sql_provider_input("root-password", &json!({ "kind": "direct" }))
+                    }
+                }),
+            ),
+            (
+                "dynamicSecrets.update",
+                json!({
+                    "target": target,
+                    "change": { "kind": "rename", "newName": "database-writer" }
+                }),
+            ),
+            ("dynamicSecrets.delete", json!({ "target": target })),
+        ] {
+            let reply = dispatch_tool(&client, Some(&plane), request(operation, &arguments))
+                .await
+                .unwrap()
+                .structured_content
+                .unwrap();
+            assert_eq!(
+                reply,
+                json!({ "dynamicSecret": configuration.clone() }),
+                "{operation}"
+            );
+
+            let mut by_file = arguments;
+            by_file["delivery"] = json!("reference");
+            let reply = dispatch_tool(&client, Some(&plane), request(operation, &by_file))
+                .await
+                .unwrap()
+                .structured_content
+                .unwrap();
+            assert!(
+                reply["dynamicSecret"].get("inputs").is_none(),
+                "{operation}"
+            );
+            let envelope = download_envelope(&plane, reply["secretFile"]["uri"].as_str().unwrap());
+            assert_eq!(
+                envelope["data"]["inputs"], configuration["inputs"],
+                "{operation}"
+            );
+        }
     }
 
     #[tokio::test]
