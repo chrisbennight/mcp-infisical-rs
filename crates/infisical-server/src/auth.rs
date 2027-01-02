@@ -1069,18 +1069,6 @@ mod tests {
         .expect("valid Ed25519 JWK fixture")
     }
 
-    fn valid_claims(now: i64) -> IdentityClaims {
-        IdentityClaims {
-            sub: "user-123".into(),
-            iat: now,
-            exp: now + 60,
-            groups: vec!["infisical-admin".into()],
-            act: ActClaim {
-                sub: "mcp-gateway".into(),
-            },
-        }
-    }
-
     fn authorization(value: &'static str) -> HeaderMap {
         let mut headers = HeaderMap::new();
         headers.insert(header::AUTHORIZATION, HeaderValue::from_static(value));
