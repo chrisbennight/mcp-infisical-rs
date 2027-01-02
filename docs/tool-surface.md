@@ -810,7 +810,8 @@ GET once, and never replay it after authentication rejection.
 
 Results are Infisical's JSON reply unchanged. With a single configuration,
 Infisical sends the stored provider inputs, including the provider password;
-they take the same `delivery` choice as a reveal. The two unpaginated upstream collection routes return local pages
+they stay in the reply unless the caller passes `delivery: "reference"`, which
+moves them to a file. The two unpaginated upstream collection routes return local pages
 honoring positive requested counts, within the upstream response byte bound.
 These operations are reached through executors the manifest classifies high
 risk; lease external-entity identifiers are PII-bearing.
@@ -1207,7 +1208,8 @@ is fetched out-of-band through `files/authorizeDownload` and consumed by a
 single download. `delivery: "inlineValue"` restores the inline result, and is
 the only way to receive a value in-band on such a deployment. Without the
 plane, delivery defaults to `inlineValue` and `reference` is refused before any
-upstream call.
+upstream call. The four `dynamicSecrets` operations named above default to
+`inlineValue` on every deployment.
 
 The write direction mirrors this. `secrets.create` and `secrets.update` take
 exactly one of `secretValue` (inline, unchanged) and `secretValueFile`.

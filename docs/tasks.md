@@ -30,7 +30,8 @@ credentials.
 
 For reveal operations, `delivery: "reference"` keeps credential values outside
 the tool result. With file transfer enabled, reference delivery is the default
-for supported reveals. Explicit inline delivery can put the value in model
+for supported reveals. The configuration replies of `dynamicSecrets.get`,
+`create`, `update`, and `delete` keep their values inline by default. Explicit inline delivery can put the value in model
 context, client history, and client logs. A deployment without file transfer
 cannot accept an explicit reference request.
 

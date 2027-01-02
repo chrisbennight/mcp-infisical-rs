@@ -250,8 +250,8 @@ boundary. Infisical writes an audit event for each corresponding GET, so these
 operations use the same non-replaying client path as first-page audit-log
 discovery rather than the retryable read path. Results are Infisical's JSON
 reply unchanged. Replies with a single configuration include the stored provider
-inputs, with the provider's credentials, which cross the reveal transfer
-boundary.
+inputs, with the provider's credentials; they move to a file only when the
+caller asks for it.
 Renewal accepts only a bounded whole-second lifetime; revocation validates the
 exact scope and lease UUID. SQL-database configuration creation uses an opaque
 typed model; every connection, password-policy, template, TLS, and route field

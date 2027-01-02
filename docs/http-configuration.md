@@ -171,7 +171,9 @@ keep it out of logs.
 
 `INFISICAL_MCP_FILE_PUBLIC_URL` also makes secret results default to file
 references. A client that cannot download them must pass
-`delivery: "inlineValue"`.
+`delivery: "inlineValue"`. The provider inputs that `dynamicSecrets.get`,
+`create`, `update`, and `delete` return stay in the reply unless the caller
+passes `delivery: "reference"`.
 
 ### Client downloads
 
