@@ -893,16 +893,13 @@ pub enum ResourceError {
     },
     #[error(transparent)]
     Client(#[from] ClientError),
+    /// A record read before the request does not fit it, so the request was not sent.
+    #[error("{0}")]
+    Precondition(String),
     #[error(transparent)]
     Pagination(#[from] PaginationError),
     #[error("Infisical collection cannot be represented by the bounded paginator")]
     CollectionTooLarge,
-    #[error("Infisical collection total did not match the returned records")]
-    CollectionCountMismatch,
-    #[error(
-        "Infisical returned a different project; verify the requested project and upstream service"
-    )]
-    InvalidProjectResponse,
     #[error("tagSlugs must contain distinct validated tag slugs")]
     InvalidSecretTagFilter,
     #[error("secret batches must contain at least one entry")]
@@ -921,44 +918,12 @@ pub enum ResourceError {
     InvalidFolderBatchSize,
     #[error("folder batches must not contain duplicate folder IDs")]
     DuplicateFolderId,
-    #[error("Infisical mutation response omitted the affected resource")]
-    MissingMutationResource,
-    #[error("Infisical role response omitted or mismatched its owning scope")]
-    InvalidRoleScope,
-    #[error(
-        "Infisical returned a different role or permissions. Check the current role before another change"
-    )]
-    InvalidRoleResponse,
-    #[error("Infisical exact-role response omitted permission rules")]
-    MissingRolePermissions,
     #[error("{0}")]
     InvalidGroupInput(&'static str),
-    #[error("Infisical group membership omitted or mismatched its owning scope")]
-    InvalidGroupMembershipScope,
-    #[error("Infisical group response mismatched the requested identifier or member type")]
-    InvalidGroupResponse,
-    #[error("Infisical group project response mismatched the requested assignment filter")]
-    InvalidGroupProjectAssignment,
-    #[error("Infisical additional privilege response mismatched its requested scope")]
-    InvalidAdditionalPrivilegeScope,
-    #[error("Infisical additional privilege response contained an incoherent lifetime")]
-    InvalidAdditionalPrivilegeLifetime,
-    #[error("Infisical additional privilege response contained malformed permission rules")]
-    InvalidAdditionalPrivilegePermissions,
-    #[error("Infisical audit-log response violated the requested bounded contract")]
-    InvalidAuditLogResponse,
-    #[error(
-        "Infisical app-connection, secret-sync, or secret-rotation response violated the bounded value-free contract"
-    )]
-    InvalidAppAutomationResponse,
     #[error("audit environment, secret-path, and secret-key filters require a project ID")]
     AuditLogMetadataFilterRequiresProject,
     #[error("audit metadata filters require at least one filterable secret event type")]
     AuditLogMetadataFilterRequiresSecretEvent,
-    #[error("Infisical dynamic-secret response violated the bounded value-free contract")]
-    InvalidDynamicSecretResponse,
-    #[error("Infisical dynamic-secret lease response violated the bounded value-free contract")]
-    InvalidDynamicSecretLeaseResponse,
     #[error(
         "the requested GitHub app-automation resource does not belong to the supplied project or environment"
     )]
@@ -967,159 +932,20 @@ pub enum ResourceError {
     DynamicSecretRenameWouldBeNoop,
     #[error("SQL secret-rotation target and change providers must match")]
     SqlSecretRotationProviderMismatch,
-    #[error("the KMS key does not belong to the supplied project")]
-    InvalidKmsKeyScope,
-    #[error("the KMS key usage does not support the requested operation")]
-    InvalidKmsKeyUsage,
-    #[error("the KMS key is disabled")]
-    KmsKeyDisabled,
     #[error(transparent)]
     KmsInput(#[from] crate::kms::KmsInputError),
-    #[error(
-        "KMS bulk preflight failed after validating {validated} of {requested} keys: {source}; other preflight reads may have created access events, but the bulk private-key request was not sent"
-    )]
-    KmsBulkPreflightFailed {
-        validated: usize,
-        requested: usize,
-        #[source]
-        source: Box<ResourceError>,
-    },
-    #[error(
-        "KMS bulk preflight deadline expired after validating {validated} of {requested} keys; other preflight reads may have created access events, but the bulk private-key request was not sent"
-    )]
-    KmsBulkPreflightTimeout { validated: usize, requested: usize },
-    #[error("Infisical KMS response violated the bounded typed contract")]
-    InvalidKmsResponse,
-    #[error("the certificate authority does not belong to the supplied project")]
-    InvalidCertificateAuthorityScope,
-    #[error(
-        "the certificate authority state or hierarchy does not support this certificate operation"
-    )]
-    InvalidCertificateAuthorityCertificateState,
-    #[error("certificate-authority operations require a Certificate Manager project")]
-    InvalidCertificateAuthorityProjectKind,
-    #[error("Infisical certificate-authority response violated the bounded typed contract")]
-    InvalidCertificateAuthorityResponse,
-    #[error("the certificate policy does not belong to the supplied Certificate Manager project")]
-    InvalidCertificatePolicyScope,
-    #[error("Infisical certificate-policy response violated the bounded typed contract")]
-    InvalidCertificatePolicyResponse,
-    #[error("the certificate does not belong to the supplied Certificate Manager project")]
-    InvalidCertificateInventoryScope,
-    #[error("Infisical certificate inventory violated the bounded typed contract")]
-    InvalidCertificateInventoryResponse,
-    #[error("the selected certificate has no stored private key")]
-    CertificatePrivateKeyUnavailable,
-    #[error("Infisical certificate material violated the bounded typed contract")]
-    InvalidCertificateMaterialResponse,
-    #[error(
-        "certificate import may have been applied; search the project for the imported serial before retrying"
-    )]
-    CertificateImportOutcomeUnknown,
-    #[error("the certificate state does not support the requested lifecycle operation")]
-    InvalidCertificateLifecycleState,
-    #[error("Infisical certificate lifecycle response violated the bounded typed contract")]
-    InvalidCertificateLifecycleResponse,
-    #[error(
-        "certificate renewal may have been applied; inspect the source certificate and recent certificate requests before retrying"
-    )]
-    CertificateRenewalOutcomeUnknown,
-    #[error(
-        "certificate revocation may have been applied; retrieve the certificate state before retrying"
-    )]
-    CertificateRevocationOutcomeUnknown,
-    #[error(
-        "certificate renewal configuration may have changed; retrieve the certificate before retrying"
-    )]
-    CertificateRenewalConfigurationOutcomeUnknown,
-    #[error("certificate deletion may have been applied; retrieve the certificate before retrying")]
-    CertificateDeletionOutcomeUnknown,
-    #[error("Infisical certificate-request inventory violated the bounded typed contract")]
-    InvalidCertificateRequestInventoryResponse,
     #[error("the certificate request was not found in the supplied Certificate Manager project")]
     InvalidCertificateRequestScope,
-    #[error("the certificate request state does not support the requested operation")]
-    InvalidCertificateRequestState,
-    #[error("Infisical certificate-request material violated the bounded typed contract")]
-    InvalidCertificateRequestMaterialResponse,
-    #[error("Infisical certificate-request cancellation response violated the typed contract")]
-    InvalidCertificateRequestCancellationResponse,
-    #[error("certificate issuance requires a project-owned profile with API enrollment")]
-    InvalidCertificateIssuanceProfile,
-    #[error("Infisical certificate issuance response violated the bounded typed contract")]
-    InvalidCertificateIssuanceResponse,
-    #[error(
-        "certificate issuance may have been applied; search certificate requests for the profile before retrying"
-    )]
-    CertificateIssuanceOutcomeUnknown,
     #[error(
         "certificate issuance response for request {request_id} could not be verified; inspect that request before retrying"
     )]
     CertificateIssuanceResponseUnverified { request_id: String },
-    #[error("the certificate profile does not belong to the supplied Certificate Manager project")]
-    InvalidCertificateProfileScope,
-    #[error("the certificate profile state does not support the requested operation")]
-    InvalidCertificateProfileState,
-    #[error("Infisical certificate-profile response violated the bounded typed contract")]
-    InvalidCertificateProfileResponse,
-    #[error("the code signer does not belong to the supplied Certificate Manager project")]
-    InvalidCodeSignerScope,
-    #[error("the code signer state does not support the requested operation")]
-    InvalidCodeSignerState,
-    #[error("the code-signer certificate state does not support the requested operation")]
-    InvalidCodeSignerCertificateState,
-    #[error("code-signer creation requires a certificate whose private key is stored in Infisical")]
-    MissingCodeSignerCertificatePrivateKey,
     #[error("code-signing input violates the bounded data, digest, or algorithm contract")]
     InvalidCodeSigningInput,
-    #[error("Infisical code-signer response violated the bounded typed contract")]
-    InvalidCodeSignerResponse,
-    #[error("Infisical code-signer governance response violated the bounded typed contract")]
-    InvalidCodeSignerGovernanceResponse,
-    #[error("the SSH certificate authority does not belong to the supplied project")]
-    InvalidSshCertificateAuthorityScope,
-    #[error("the SSH certificate authority state does not support this operation")]
-    InvalidSshCertificateAuthorityState,
-    #[error("Infisical SSH certificate-authority response violated the bounded typed contract")]
-    InvalidSshCertificateAuthorityResponse,
-    #[error("the SSH certificate template does not belong to the supplied authority or project")]
-    InvalidSshCertificateTemplateScope,
-    #[error("Infisical SSH certificate-template response violated the bounded typed contract")]
-    InvalidSshCertificateTemplateResponse,
-    #[error("the SSH certificate template state does not support signing or issuance")]
-    InvalidSshCertificateTemplateState,
-    #[error("the SSH certificate type is disabled by the selected template")]
-    SshCertificateTypeNotAllowed,
-    #[error("one or more SSH certificate principals are not allowed by the selected template")]
-    SshCertificatePrincipalNotAllowed,
-    #[error("the requested SSH certificate TTL exceeds the selected template maximum")]
-    SshCertificateTtlNotAllowed,
-    #[error("the selected SSH certificate template does not allow a custom key ID")]
-    SshCertificateCustomKeyIdNotAllowed,
-    #[error("Infisical SSH certificate response violated the signed bounded contract")]
-    InvalidSshCertificateResponse,
-    #[error("the SSH host does not belong to the supplied project")]
-    InvalidSshHostScope,
-    #[error("Infisical SSH host response violated the bounded typed contract")]
-    InvalidSshHostResponse,
-    #[error("the SSH host group does not belong to the supplied project")]
-    InvalidSshHostGroupScope,
-    #[error("Infisical SSH host-group response violated the bounded typed contract")]
-    InvalidSshHostGroupResponse,
-    #[error("Infisical SSH host-group membership response violated the bounded typed contract")]
-    InvalidSshHostGroupMembershipResponse,
 }
 
 #[cfg(test)]
-impl ResourceError {
-    /// The uncertain outcome without its cause.
-    pub(crate) fn outcome(self) -> Self {
-        match self {
-            Self::OutcomeUnknown { outcome, .. } => *outcome,
-            other => other,
-        }
-    }
-}
+impl ResourceError {}
 
 #[cfg(test)]
 mod tests {

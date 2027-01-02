@@ -10,22 +10,23 @@ use pkcs8::der::Decode;
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, Serializer};
+use serde_json::Value;
 use thiserror::Error;
-use url::Url;
 use x509_parser::prelude::{FromDer, X509Certificate};
 use x509_parser::time::ASN1Time;
 use zeroize::Zeroizing;
 
 use crate::{
-    CertificateAuthorityId, CertificateAuthorityProjectId, CertificateAuthorityStatus,
-    CertificateAuthorityType, CertificateKeyAlgorithm, InfisicalClient, MutationOperation,
-    ObservableReadOperation, Page, PageRequest, ResourceError, SecretValue,
+    CertificateAuthorityId, CertificateAuthorityProjectId, CertificateKeyAlgorithm,
+    InfisicalClient, MutationOperation, ObservableReadOperation, Page, PageRequest, ResourceError,
+    SecretValue,
     certificate::{
-        certificate_bundle_der, certificate_serial_matches, is_valid_ca_signing_certificate_bundle,
-        normalize_pem, verify_certificate_signature_with_algorithm_fallback,
+        certificate_bundle_der, is_valid_ca_signing_certificate_bundle, normalize_pem,
+        verify_certificate_signature_with_algorithm_fallback,
     },
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_text, is_uuid, utc_timestamp_millis},
+    reply::{require, upstream_page},
+    resources::is_uuid,
 };
 
 // Infisical's own limits (`certificate-profiles-router.ts`).
@@ -439,13 +440,6 @@ impl CertificateProfileExternalConfig {
     }
 }
 
-fn azure_template_matches_provider(
-    template_present: bool,
-    ca_type: Option<CertificateAuthorityType>,
-) -> bool {
-    !template_present || ca_type == Some(CertificateAuthorityType::AzureAdCs)
-}
-
 /// SCEP challenge mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -795,14 +789,6 @@ impl CertificateProfileChange {
             defaults,
         })
     }
-
-    fn sets_azure_template(&self) -> bool {
-        matches!(
-            self.external_configs.as_ref(),
-            Some(CertificateProfileExternalConfigChange::Set(value))
-                if value.has_azure_template()
-        )
-    }
 }
 
 /// One profile list request with bounded pagination and filters.
@@ -909,127 +895,6 @@ impl CertificateProfileCertificateListRequest {
     }
 }
 
-/// Value-free certificate-authority reference attached to a profile.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CertificateProfileAuthorityReference {
-    pub id: String,
-    pub status: CertificateAuthorityStatus,
-    pub name: String,
-    pub is_external: Option<bool>,
-    pub external_type: Option<CertificateAuthorityType>,
-}
-
-/// Value-free certificate-policy reference attached to a profile.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CertificateProfilePolicyReference {
-    pub id: String,
-    pub project_id: String,
-    pub name: String,
-    pub description: Option<String>,
-}
-
-/// Aggregate certificate counts returned by profile listing.
-#[allow(clippy::struct_field_names)]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CertificateProfileMetrics {
-    pub total_certificates: u64,
-    pub active_certificates: u64,
-    pub expired_certificates: u64,
-    pub expiring_certificates: u64,
-    pub revoked_certificates: u64,
-}
-
-/// Sanitized enrollment metadata; passphrases and encrypted fields are absent.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum CertificateProfileEnrollmentMetadata {
-    Api {
-        id: String,
-        auto_renew: bool,
-        renew_before_days: Option<u8>,
-    },
-    Est {
-        id: String,
-        disable_bootstrap_ca_validation: bool,
-        ca_chain: Option<String>,
-    },
-    Acme {
-        id: String,
-        directory_url: String,
-        skip_dns_ownership_verification: bool,
-        skip_eab_binding: bool,
-    },
-    Scep {
-        id: String,
-        scep_endpoint_url: String,
-        ra_certificate_pem: String,
-        ra_cert_expires_at: String,
-        include_ca_cert_in_response: bool,
-        allow_cert_based_renewal: bool,
-        challenge_type: CertificateProfileScepChallengeType,
-        challenge_endpoint_url: Option<String>,
-        dynamic_challenge_expiry_minutes: Option<u16>,
-        dynamic_challenge_max_pending: Option<u16>,
-    },
-}
-
-/// One bounded, sanitized certificate profile.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CertificateProfile {
-    pub id: String,
-    pub project_id: String,
-    pub ca_id: Option<String>,
-    pub certificate_policy_id: String,
-    pub slug: String,
-    pub description: Option<String>,
-    pub enrollment_type: CertificateProfileEnrollmentType,
-    pub issuer_type: CertificateProfileIssuerType,
-    pub external_configs: Option<CertificateProfileExternalConfig>,
-    pub defaults: Option<CertificateProfileDefaults>,
-    pub created_at: String,
-    pub updated_at: String,
-    pub certificate_authority: Option<CertificateProfileAuthorityReference>,
-    pub certificate_policy: Option<CertificateProfilePolicyReference>,
-    pub metrics: Option<CertificateProfileMetrics>,
-    pub enrollment: Option<CertificateProfileEnrollmentMetadata>,
-}
-
-/// One certificate issued through a profile.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CertificateProfileCertificate {
-    pub id: String,
-    pub serial_number: String,
-    pub common_name: String,
-    pub status: CertificateProfileCertificateStatus,
-    pub not_before: String,
-    pub not_after: String,
-    pub revoked_at: Option<String>,
-    pub created_at: String,
-}
-
-/// Explicit latest-active certificate bundle reveal.
-#[derive(Debug)]
-pub struct CertificateProfileBundle {
-    pub profile_id: String,
-    pub certificate: String,
-    pub certificate_chain: String,
-    pub private_key: SecretValue,
-    pub serial_number: String,
-}
-
-/// Explicit ACME External Account Binding secret reveal.
-#[derive(Debug)]
-pub struct CertificateProfileEabSecret {
-    pub profile_id: String,
-    pub eab_kid: String,
-    pub eab_secret: SecretValue,
-}
-
 fn validate_description(value: Option<&str>) -> Result<(), CertificateProfileInputError> {
     if value.is_some_and(|value| {
         crate::resources::text_length(value) > MAX_PROFILE_DESCRIPTION_BYTES
@@ -1118,34 +983,6 @@ fn validate_scep(
     }
 }
 
-fn validate_scep_change_against_current(
-    change: &CertificateProfileEnrollmentChange,
-    current: Option<&CertificateProfileEnrollmentMetadata>,
-) -> Result<(), ResourceError> {
-    let CertificateProfileEnrollmentChange::Scep {
-        challenge_type,
-        challenge_password,
-        ..
-    } = change
-    else {
-        return Ok(());
-    };
-    let Some(CertificateProfileEnrollmentMetadata::Scep {
-        challenge_type: current_challenge_type,
-        ..
-    }) = current
-    else {
-        return Err(ResourceError::InvalidCertificateProfileState);
-    };
-    if challenge_type.is_some_and(|value| value != *current_challenge_type)
-        || (*current_challenge_type == CertificateProfileScepChallengeType::Dynamic
-            && challenge_password.is_some())
-    {
-        return Err(ResourceError::InvalidCertificateProfileState);
-    }
-    Ok(())
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ListProfilesQuery {
@@ -1162,12 +999,6 @@ struct ListProfilesQuery {
     ca_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     application_id: Option<String>,
-}
-
-#[derive(Serialize)]
-struct ApplicationProfilesQuery {
-    #[serde(skip_serializing)]
-    application_id: CertificateProfileApplicationId,
 }
 
 #[derive(Serialize)]
@@ -1195,156 +1026,6 @@ struct ProfileCertificatesQuery {
     status: Option<CertificateProfileCertificateStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     search: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ListProfilesResponse {
-    certificate_profiles: Vec<ProfileWire>,
-    total_count: u64,
-}
-
-#[derive(Deserialize)]
-struct ApplicationProfilesResponse {
-    profiles: Vec<ApplicationProfileWire>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ApplicationProfileWire {
-    application_id: String,
-    profile_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ProfileResponse {
-    certificate_profile: ProfileWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ProfileWire {
-    id: String,
-    project_id: String,
-    #[serde(default)]
-    ca_id: Option<String>,
-    certificate_policy_id: String,
-    slug: String,
-    #[serde(default)]
-    description: Option<String>,
-    enrollment_type: CertificateProfileEnrollmentType,
-    #[serde(default)]
-    est_config_id: Option<String>,
-    #[serde(default)]
-    api_config_id: Option<String>,
-    created_at: String,
-    updated_at: String,
-    #[serde(default)]
-    acme_config_id: Option<String>,
-    issuer_type: CertificateProfileIssuerType,
-    #[serde(default)]
-    external_configs: Option<CertificateProfileExternalConfig>,
-    #[serde(default)]
-    defaults: Option<CertificateProfileDefaults>,
-    #[serde(default)]
-    scep_config_id: Option<String>,
-    #[serde(default)]
-    certificate_authority: Option<ProfileAuthorityWire>,
-    #[serde(default)]
-    certificate_policy: Option<ProfilePolicyWire>,
-    #[serde(default)]
-    metrics: Option<ProfileMetricsWire>,
-    #[serde(default)]
-    est_config: Option<EstConfigWire>,
-    #[serde(default)]
-    api_config: Option<ApiConfigWire>,
-    #[serde(default)]
-    acme_config: Option<AcmeConfigWire>,
-    #[serde(default)]
-    scep_config: Option<ScepConfigWire>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ProfileAuthorityWire {
-    id: String,
-    status: CertificateAuthorityStatus,
-    name: String,
-    #[serde(default)]
-    is_external: Option<bool>,
-    #[serde(default)]
-    external_type: Option<CertificateAuthorityType>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ProfilePolicyWire {
-    id: String,
-    project_id: String,
-    name: String,
-    #[serde(default)]
-    description: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ProfileMetricsWire {
-    profile_id: String,
-    total_certificates: u64,
-    active_certificates: u64,
-    expired_certificates: u64,
-    expiring_certificates: u64,
-    revoked_certificates: u64,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct EstConfigWire {
-    id: String,
-    disable_bootstrap_ca_validation: bool,
-    #[serde(default, deserialize_with = "deserialize_optional_secret")]
-    passphrase: Option<SecretValue>,
-    #[serde(default)]
-    ca_chain: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ApiConfigWire {
-    id: String,
-    auto_renew: bool,
-    #[serde(default)]
-    renew_before_days: Option<u8>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AcmeConfigWire {
-    id: String,
-    directory_url: String,
-    #[serde(default)]
-    skip_dns_ownership_verification: bool,
-    #[serde(default)]
-    skip_eab_binding: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ScepConfigWire {
-    id: String,
-    scep_endpoint_url: String,
-    ra_certificate_pem: String,
-    ra_cert_expires_at: String,
-    include_ca_cert_in_response: bool,
-    allow_cert_based_renewal: bool,
-    challenge_type: CertificateProfileScepChallengeType,
-    #[serde(default)]
-    challenge_endpoint_url: Option<String>,
-    #[serde(default)]
-    dynamic_challenge_expiry_minutes: Option<u16>,
-    #[serde(default)]
-    dynamic_challenge_max_pending: Option<u16>,
 }
 
 #[derive(Serialize)]
@@ -1504,47 +1185,6 @@ struct DeleteProfileRequest {
     profile_id: CertificateProfileId,
 }
 
-#[derive(Deserialize)]
-struct ProfileCertificatesResponse {
-    certificates: Vec<ProfileCertificateWire>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ProfileCertificateWire {
-    id: String,
-    serial_number: String,
-    #[serde(rename = "cn")]
-    common_name: String,
-    status: CertificateProfileCertificateStatus,
-    not_before: String,
-    not_after: String,
-    #[serde(default)]
-    revoked_at: Option<String>,
-    created_at: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct BundleWire {
-    #[serde(default)]
-    certificate: Option<String>,
-    #[serde(default)]
-    certificate_chain: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_optional_secret")]
-    private_key: Option<SecretValue>,
-    #[serde(default)]
-    serial_number: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct EabWire {
-    eab_kid: String,
-    #[serde(deserialize_with = "deserialize_secret")]
-    eab_secret: SecretValue,
-}
-
 fn serialize_secret<S>(value: &SecretValue, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
@@ -1566,20 +1206,6 @@ where
     }
 }
 
-fn deserialize_secret<'de, D>(deserializer: D) -> Result<SecretValue, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    String::deserialize(deserializer).map(SecretValue::new)
-}
-
-fn deserialize_optional_secret<'de, D>(deserializer: D) -> Result<Option<SecretValue>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Option::<String>::deserialize(deserializer).map(|value| value.map(SecretValue::new))
-}
-
 macro_rules! profile_read {
     ($operation:ident, $query:ty, $output:ty, $segments:expr) => {
         struct $operation;
@@ -1598,24 +1224,13 @@ macro_rules! profile_read {
 profile_read!(
     ListProfiles,
     ListProfilesQuery,
-    ListProfilesResponse,
+    Value,
     |_query: &ListProfilesQuery| ["cert-manager".to_owned(), "certificate-profiles".to_owned()]
-);
-profile_read!(
-    ListApplicationProfiles,
-    ApplicationProfilesQuery,
-    ApplicationProfilesResponse,
-    |query: &ApplicationProfilesQuery| [
-        "cert-manager".to_owned(),
-        "applications".to_owned(),
-        query.application_id.as_str().to_owned(),
-        "profiles".to_owned()
-    ]
 );
 profile_read!(
     GetProfile,
     ExactProfileQuery,
-    ProfileResponse,
+    Value,
     |query: &ExactProfileQuery| [
         "cert-manager".to_owned(),
         "certificate-profiles".to_owned(),
@@ -1625,7 +1240,7 @@ profile_read!(
 profile_read!(
     GetProfileBySlug,
     ProfileBySlugQuery,
-    ProfileResponse,
+    Value,
     |query: &ProfileBySlugQuery| [
         "cert-manager".to_owned(),
         "certificate-profiles".to_owned(),
@@ -1636,7 +1251,7 @@ profile_read!(
 profile_read!(
     ListProfileCertificates,
     ProfileCertificatesQuery,
-    ProfileCertificatesResponse,
+    Value,
     |query: &ProfileCertificatesQuery| [
         "cert-manager".to_owned(),
         "certificate-profiles".to_owned(),
@@ -1647,7 +1262,7 @@ profile_read!(
 profile_read!(
     GetLatestBundle,
     ExactProfileQuery,
-    BundleWire,
+    Value,
     |query: &ExactProfileQuery| [
         "cert-manager".to_owned(),
         "certificate-profiles".to_owned(),
@@ -1659,7 +1274,7 @@ profile_read!(
 profile_read!(
     RevealEabSecret,
     ExactProfileQuery,
-    EabWire,
+    Value,
     |query: &ExactProfileQuery| [
         "cert-manager".to_owned(),
         "certificate-profiles".to_owned(),
@@ -1675,7 +1290,7 @@ macro_rules! profile_mutation {
         impl sealed::Sealed for $operation {}
         impl MutationOperation for $operation {
             type Input = $input;
-            type Output = ProfileResponse;
+            type Output = Value;
 
             fn method() -> Method {
                 $method
@@ -1715,356 +1330,9 @@ profile_mutation!(
     ]
 );
 
-fn profile_from_wire(
-    wire: ProfileWire,
-    project_id: &CertificateAuthorityProjectId,
-    expected_id: Option<&CertificateProfileId>,
-    expected_slug: Option<&CertificateProfileSlug>,
-) -> Result<CertificateProfile, ResourceError> {
-    let id = CertificateProfileId::new(wire.id)
-        .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    let slug = CertificateProfileSlug::new(wire.slug)
-        .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    let policy_id = CertificatePolicyId::new(wire.certificate_policy_id)
-        .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    let ca_id = wire
-        .ca_id
-        .map(CertificateAuthorityId::new)
-        .transpose()
-        .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    validate_description(wire.description.as_deref())
-        .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    if wire.project_id != project_id.as_str()
-        || expected_id.is_some_and(|expected| expected.as_str() != id.as_str())
-        || expected_slug.is_some_and(|expected| expected.as_str() != slug.as_str())
-        || utc_timestamp_millis(&wire.created_at).is_none()
-        || utc_timestamp_millis(&wire.updated_at).is_none()
-        || utc_timestamp_millis(&wire.updated_at) < utc_timestamp_millis(&wire.created_at)
-    {
-        return Err(ResourceError::InvalidCertificateProfileScope);
-    }
-    let config_ids = [
-        wire.api_config_id.as_deref(),
-        wire.est_config_id.as_deref(),
-        wire.acme_config_id.as_deref(),
-        wire.scep_config_id.as_deref(),
-    ];
-    if config_ids
-        .into_iter()
-        .flatten()
-        .any(|value| !is_uuid(value))
-    {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    let expected_config_id = match wire.enrollment_type {
-        CertificateProfileEnrollmentType::Api => wire.api_config_id.as_deref(),
-        CertificateProfileEnrollmentType::Est => wire.est_config_id.as_deref(),
-        CertificateProfileEnrollmentType::Acme => wire.acme_config_id.as_deref(),
-        CertificateProfileEnrollmentType::Scep => wire.scep_config_id.as_deref(),
-    };
-    if expected_config_id.is_none()
-        || config_ids.into_iter().flatten().count() != 1
-        || (wire.issuer_type == CertificateProfileIssuerType::CertificateAuthority
-            && ca_id.is_none())
-        || (wire.issuer_type == CertificateProfileIssuerType::SelfSigned
-            && (ca_id.is_some() || wire.enrollment_type != CertificateProfileEnrollmentType::Api))
-    {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    let external_configs = wire
-        .external_configs
-        .map(|value| CertificateProfileExternalConfig::new(value.template))
-        .transpose()
-        .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    let defaults = wire
-        .defaults
-        .map(CertificateProfileDefaults::validate)
-        .transpose()
-        .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    let certificate_authority = wire
-        .certificate_authority
-        .map(|authority| authority_from_wire(authority, ca_id.as_ref()))
-        .transpose()?;
-    let certificate_policy = wire
-        .certificate_policy
-        .map(|policy| policy_reference_from_wire(policy, project_id, &policy_id))
-        .transpose()?;
-    let metrics = wire
-        .metrics
-        .as_ref()
-        .map(|metrics| metrics_from_wire(metrics, &id))
-        .transpose()?;
-    let enrollment = enrollment_from_wire(
-        wire.enrollment_type,
-        expected_config_id.expect("validated profile configuration ID"),
-        wire.est_config,
-        wire.api_config,
-        wire.acme_config,
-        wire.scep_config,
-    )?;
-    Ok(CertificateProfile {
-        id: id.as_str().to_owned(),
-        project_id: project_id.as_str().to_owned(),
-        ca_id: ca_id.map(|value| value.as_str().to_owned()),
-        certificate_policy_id: policy_id.as_str().to_owned(),
-        slug: slug.as_str().to_owned(),
-        description: wire.description,
-        enrollment_type: wire.enrollment_type,
-        issuer_type: wire.issuer_type,
-        external_configs,
-        defaults,
-        created_at: wire.created_at,
-        updated_at: wire.updated_at,
-        certificate_authority,
-        certificate_policy,
-        metrics,
-        enrollment,
-    })
-}
-
-fn authority_from_wire(
-    wire: ProfileAuthorityWire,
-    expected_id: Option<&CertificateAuthorityId>,
-) -> Result<CertificateProfileAuthorityReference, ResourceError> {
-    let id = CertificateAuthorityId::new(wire.id)
-        .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    if expected_id != Some(&id) {
-        return Err(ResourceError::InvalidCertificateProfileScope);
-    }
-    if !is_text(&wire.name)
-        || wire.external_type == Some(CertificateAuthorityType::Internal)
-        || wire.is_external.unwrap_or(false) != wire.external_type.is_some()
-    {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    Ok(CertificateProfileAuthorityReference {
-        id: id.as_str().to_owned(),
-        status: wire.status,
-        name: wire.name,
-        is_external: wire.is_external,
-        external_type: wire.external_type,
-    })
-}
-
-fn application_profile_ids(
-    response: ApplicationProfilesResponse,
-    expected_application_id: &CertificateProfileApplicationId,
-) -> Result<HashSet<String>, ResourceError> {
-    let mut profile_ids = HashSet::with_capacity(response.profiles.len());
-    for relationship in response.profiles {
-        let application_id = CertificateProfileApplicationId::new(relationship.application_id)
-            .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-        let profile_id = CertificateProfileId::new(relationship.profile_id)
-            .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-        if &application_id != expected_application_id {
-            return Err(ResourceError::InvalidCertificateProfileScope);
-        }
-        if !profile_ids.insert(profile_id.as_str().to_owned()) {
-            return Err(ResourceError::InvalidCertificateProfileResponse);
-        }
-    }
-    Ok(profile_ids)
-}
-
-fn profile_matches_list_filters(
-    profile: &CertificateProfile,
-    enrollment_type: Option<CertificateProfileEnrollmentType>,
-    issuer_type: Option<CertificateProfileIssuerType>,
-    ca_id: Option<&CertificateAuthorityId>,
-    application_profile_ids: Option<&HashSet<String>>,
-) -> bool {
-    enrollment_type.is_none_or(|expected| profile.enrollment_type == expected)
-        && issuer_type.is_none_or(|expected| profile.issuer_type == expected)
-        && ca_id.is_none_or(|expected| profile.ca_id.as_deref() == Some(expected.as_str()))
-        && application_profile_ids.is_none_or(|ids| ids.contains(&profile.id))
-}
-
-fn policy_reference_from_wire(
-    wire: ProfilePolicyWire,
-    project_id: &CertificateAuthorityProjectId,
-    expected_id: &CertificatePolicyId,
-) -> Result<CertificateProfilePolicyReference, ResourceError> {
-    let id = CertificatePolicyId::new(wire.id)
-        .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    validate_profile_text(&wire.name)
-        .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    validate_description(wire.description.as_deref())
-        .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    if &id != expected_id || wire.project_id != project_id.as_str() {
-        return Err(ResourceError::InvalidCertificateProfileScope);
-    }
-    Ok(CertificateProfilePolicyReference {
-        id: id.as_str().to_owned(),
-        project_id: project_id.as_str().to_owned(),
-        name: wire.name,
-        description: wire.description,
-    })
-}
-
-fn metrics_from_wire(
-    wire: &ProfileMetricsWire,
-    profile_id: &CertificateProfileId,
-) -> Result<CertificateProfileMetrics, ResourceError> {
-    if wire.profile_id != profile_id.as_str()
-        || wire.active_certificates > wire.total_certificates
-        || wire.expired_certificates > wire.total_certificates
-        || wire.expiring_certificates > wire.active_certificates
-        || wire.revoked_certificates > wire.total_certificates
-    {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    Ok(CertificateProfileMetrics {
-        total_certificates: wire.total_certificates,
-        active_certificates: wire.active_certificates,
-        expired_certificates: wire.expired_certificates,
-        expiring_certificates: wire.expiring_certificates,
-        revoked_certificates: wire.revoked_certificates,
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn enrollment_from_wire(
-    enrollment_type: CertificateProfileEnrollmentType,
-    expected_id: &str,
-    est: Option<EstConfigWire>,
-    api: Option<ApiConfigWire>,
-    acme: Option<AcmeConfigWire>,
-    scep: Option<ScepConfigWire>,
-) -> Result<Option<CertificateProfileEnrollmentMetadata>, ResourceError> {
-    let present = usize::from(est.is_some())
-        + usize::from(api.is_some())
-        + usize::from(acme.is_some())
-        + usize::from(scep.is_some());
-    if present == 0 {
-        return Ok(None);
-    }
-    if present != 1 {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    let metadata = match (enrollment_type, est, api, acme, scep) {
-        (CertificateProfileEnrollmentType::Api, None, Some(value), None, None) => {
-            validate_config_id(&value.id, expected_id)?;
-            validate_renewal(value.auto_renew, value.renew_before_days)
-                .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-            CertificateProfileEnrollmentMetadata::Api {
-                id: value.id.to_ascii_lowercase(),
-                auto_renew: value.auto_renew,
-                renew_before_days: value.renew_before_days,
-            }
-        }
-        (CertificateProfileEnrollmentType::Est, Some(value), None, None, None) => {
-            validate_config_id(&value.id, expected_id)?;
-            drop(value.passphrase);
-            let ca_chain = value
-                .ca_chain
-                .map(|chain| {
-                    normalized_est_ca_chain(&chain)
-                        .ok_or(ResourceError::InvalidCertificateProfileResponse)
-                })
-                .transpose()?;
-            CertificateProfileEnrollmentMetadata::Est {
-                id: value.id.to_ascii_lowercase(),
-                disable_bootstrap_ca_validation: value.disable_bootstrap_ca_validation,
-                ca_chain,
-            }
-        }
-        (CertificateProfileEnrollmentType::Acme, None, None, Some(value), None) => {
-            validate_config_id(&value.id, expected_id)?;
-            validate_http_url(&value.directory_url)?;
-            validate_acme(
-                value.skip_dns_ownership_verification,
-                value.skip_eab_binding,
-            )
-            .map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-            CertificateProfileEnrollmentMetadata::Acme {
-                id: value.id.to_ascii_lowercase(),
-                directory_url: value.directory_url,
-                skip_dns_ownership_verification: value.skip_dns_ownership_verification,
-                skip_eab_binding: value.skip_eab_binding,
-            }
-        }
-        (CertificateProfileEnrollmentType::Scep, None, None, None, Some(value)) => {
-            validate_config_id(&value.id, expected_id)?;
-            validate_http_url(&value.scep_endpoint_url)?;
-            if let Some(url) = value.challenge_endpoint_url.as_deref() {
-                validate_http_url(url)?;
-            }
-            let ra_certificate_pem = normalize_pem(&value.ra_certificate_pem)
-                .ok_or(ResourceError::InvalidCertificateProfileResponse)?;
-            if utc_timestamp_millis(&value.ra_cert_expires_at).is_none()
-                || !is_valid_single_certificate(&ra_certificate_pem)
-                || value
-                    .dynamic_challenge_expiry_minutes
-                    .is_some_and(|number| !(1..=1_440).contains(&number))
-                || value
-                    .dynamic_challenge_max_pending
-                    .is_some_and(|number| !(1..=1_000).contains(&number))
-            {
-                return Err(ResourceError::InvalidCertificateProfileResponse);
-            }
-            CertificateProfileEnrollmentMetadata::Scep {
-                id: value.id.to_ascii_lowercase(),
-                scep_endpoint_url: value.scep_endpoint_url,
-                ra_certificate_pem,
-                ra_cert_expires_at: value.ra_cert_expires_at,
-                include_ca_cert_in_response: value.include_ca_cert_in_response,
-                allow_cert_based_renewal: value.allow_cert_based_renewal,
-                challenge_type: value.challenge_type,
-                challenge_endpoint_url: value.challenge_endpoint_url,
-                dynamic_challenge_expiry_minutes: value.dynamic_challenge_expiry_minutes,
-                dynamic_challenge_max_pending: value.dynamic_challenge_max_pending,
-            }
-        }
-        _ => return Err(ResourceError::InvalidCertificateProfileResponse),
-    };
-    Ok(Some(metadata))
-}
-
-fn validate_config_id(value: &str, expected: &str) -> Result<(), ResourceError> {
-    if !is_uuid(value) || !value.eq_ignore_ascii_case(expected) {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    Ok(())
-}
-
-fn validate_http_url(value: &str) -> Result<(), ResourceError> {
-    let url = Url::parse(value).map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    if !matches!(url.scheme(), "http" | "https")
-        || url.host_str().is_none()
-        || !url_has_explicit_credential_free_authority(value)
-    {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    Ok(())
-}
-
-fn url_has_explicit_credential_free_authority(value: &str) -> bool {
-    let Some((_, remainder)) = value.split_once(':') else {
-        return false;
-    };
-    let Some(remainder) = remainder.strip_prefix("//") else {
-        return false;
-    };
-    remainder
-        .split(&['/', '?', '#'])
-        .next()
-        .is_some_and(|authority| !authority.is_empty() && !authority.contains('@'))
-}
-
 fn normalized_est_ca_chain(value: &str) -> Option<String> {
     let normalized = normalize_pem(value)?;
     (is_valid_ca_signing_certificate_bundle(&normalized)).then_some(normalized)
-}
-
-pub(crate) fn is_valid_single_certificate(value: &str) -> bool {
-    if value.is_empty() || value.trim() != value {
-        return false;
-    }
-    certificate_bundle_der(value).is_some_and(|certificates| {
-        certificates.len() == 1
-            && X509Certificate::from_der(&certificates[0])
-                .is_ok_and(|(remainder, _)| remainder.is_empty())
-    })
 }
 
 fn private_key_der(value: &str) -> Option<Zeroizing<Vec<u8>>> {
@@ -2203,14 +1471,6 @@ pub(crate) fn certificate_signature_is_valid(
     )
 }
 
-pub(crate) fn certificate_chain_belongs_to_leaf(
-    leaf: &X509Certificate<'_>,
-    value: &str,
-    validation_time: ASN1Time,
-) -> bool {
-    certificate_chain_matches_leaf(leaf, value, Some(validation_time))
-}
-
 pub(crate) fn certificate_chain_is_linked_to_leaf(leaf: &X509Certificate<'_>, value: &str) -> bool {
     certificate_chain_matches_leaf(leaf, value, None)
 }
@@ -2258,154 +1518,6 @@ fn certificate_chain_matches_leaf(
         child = issuer;
     }
     child.issuer() != child.subject() || certificate_signature_is_valid(child, child)
-}
-
-fn certificate_from_wire(
-    wire: ProfileCertificateWire,
-) -> Result<CertificateProfileCertificate, ResourceError> {
-    if !is_uuid(&wire.id)
-        || !is_text(&wire.serial_number)
-        || !wire
-            .serial_number
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
-        || !is_text(&wire.common_name)
-        || utc_timestamp_millis(&wire.not_before).is_none()
-        || utc_timestamp_millis(&wire.not_after).is_none()
-        || utc_timestamp_millis(&wire.not_after) <= utc_timestamp_millis(&wire.not_before)
-        || utc_timestamp_millis(&wire.created_at).is_none()
-        || wire
-            .revoked_at
-            .as_deref()
-            .is_some_and(|value| utc_timestamp_millis(value).is_none())
-        || (wire.status == CertificateProfileCertificateStatus::Revoked
-            && wire.revoked_at.is_none())
-        || (wire.status != CertificateProfileCertificateStatus::Revoked
-            && wire.revoked_at.is_some())
-    {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    Ok(CertificateProfileCertificate {
-        id: wire.id.to_ascii_lowercase(),
-        serial_number: wire.serial_number,
-        common_name: wire.common_name,
-        status: wire.status,
-        not_before: wire.not_before,
-        not_after: wire.not_after,
-        revoked_at: wire.revoked_at,
-        created_at: wire.created_at,
-    })
-}
-
-fn core_profile_eq(left: &CertificateProfile, right: &CertificateProfile) -> bool {
-    left.id == right.id
-        && left.project_id == right.project_id
-        && left.ca_id == right.ca_id
-        && left.certificate_policy_id == right.certificate_policy_id
-        && left.slug == right.slug
-        && left.description == right.description
-        && left.enrollment_type == right.enrollment_type
-        && left.issuer_type == right.issuer_type
-        && left.external_configs == right.external_configs
-        && left.defaults == right.defaults
-        && left.created_at == right.created_at
-}
-
-fn enrollment_update_reflected(
-    profile: &CertificateProfile,
-    before: &CertificateProfile,
-    request: &UpdateProfileRequest,
-) -> bool {
-    let mut expected = before.enrollment.clone();
-    match (
-        expected.as_mut(),
-        request.api_config.as_ref(),
-        request.est_config.as_ref(),
-        request.acme_config.as_ref(),
-        request.scep_config.as_ref(),
-    ) {
-        (
-            Some(CertificateProfileEnrollmentMetadata::Api {
-                auto_renew,
-                renew_before_days,
-                ..
-            }),
-            Some(request),
-            None,
-            None,
-            None,
-        ) => {
-            *auto_renew = request.auto_renew;
-            *renew_before_days = request.renew_before_days;
-        }
-        (
-            Some(CertificateProfileEnrollmentMetadata::Est {
-                disable_bootstrap_ca_validation,
-                ca_chain,
-                ..
-            }),
-            None,
-            Some(request),
-            None,
-            None,
-        ) => {
-            *disable_bootstrap_ca_validation = request.disable_bootstrap_ca_validation;
-            if let Some(value) = request.ca_chain.as_ref() {
-                *ca_chain = Some(value.clone());
-            }
-        }
-        (
-            Some(CertificateProfileEnrollmentMetadata::Acme {
-                skip_dns_ownership_verification,
-                skip_eab_binding,
-                ..
-            }),
-            None,
-            None,
-            Some(request),
-            None,
-        ) => {
-            if let Some(value) = request.skip_dns_ownership_verification {
-                *skip_dns_ownership_verification = value;
-            }
-            if let Some(value) = request.skip_eab_binding {
-                *skip_eab_binding = value;
-            }
-        }
-        (
-            Some(CertificateProfileEnrollmentMetadata::Scep {
-                challenge_type,
-                include_ca_cert_in_response,
-                allow_cert_based_renewal,
-                dynamic_challenge_expiry_minutes,
-                dynamic_challenge_max_pending,
-                ..
-            }),
-            None,
-            None,
-            None,
-            Some(request),
-        ) => {
-            if let Some(value) = request.challenge_type {
-                *challenge_type = value;
-            }
-            if let Some(value) = request.include_ca_cert_in_response {
-                *include_ca_cert_in_response = value;
-            }
-            if let Some(value) = request.allow_cert_based_renewal {
-                *allow_cert_based_renewal = value;
-            }
-            if let Some(value) = request.dynamic_challenge_expiry_minutes {
-                *dynamic_challenge_expiry_minutes = Some(value);
-            }
-            if let Some(value) = request.dynamic_challenge_max_pending {
-                *dynamic_challenge_max_pending = Some(value);
-            }
-        }
-        (_, None, None, None, None) => {}
-        _ => return false,
-    }
-    profile.enrollment == expected
 }
 
 fn create_request(
@@ -2590,311 +1702,18 @@ fn update_request(
     }
 }
 
-fn nullable_update_matches<T>(actual: Option<&T>, expected: &NullableUpdate<T>) -> bool
-where
-    T: PartialEq,
-{
-    match expected {
-        NullableUpdate::Value(value) => actual == Some(value),
-        NullableUpdate::Null => actual.is_none(),
-    }
-}
-
-fn nullable_update_or_unchanged_matches<T>(
-    actual: Option<&T>,
-    before: Option<&T>,
-    expected: Option<&NullableUpdate<T>>,
-) -> bool
-where
-    T: PartialEq,
-{
-    expected.map_or(actual == before, |expected| {
-        nullable_update_matches(actual, expected)
-    })
-}
-
-fn validate_profile_page_bounds(
-    page: PageRequest,
-    returned: usize,
-    total_count: u64,
-) -> Result<(), ResourceError> {
-    if returned > page.limit() {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    let returned =
-        u64::try_from(returned).map_err(|_| ResourceError::InvalidCertificateProfileResponse)?;
-    let offset = u64::from(page.offset());
-    let end = offset
-        .checked_add(returned)
-        .ok_or(ResourceError::InvalidCertificateProfileResponse)?;
-    let page_fits_total = if returned == 0 {
-        offset >= total_count
-    } else if returned < u64::try_from(page.limit()).unwrap_or(u64::MAX) {
-        end == total_count
-    } else {
-        end <= total_count
-    };
-    if !page_fits_total {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    Ok(())
-}
-
-fn validate_page_limit(page: PageRequest, returned: usize) -> Result<(), ResourceError> {
-    if returned > page.limit() {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    Ok(())
-}
-
-fn create_enrollment_reflected(
-    profile: &CertificateProfile,
-    request: &CreateProfileRequest,
-) -> bool {
-    match (
-        profile.enrollment.as_ref(),
-        request.api_config.as_ref(),
-        request.est_config.as_ref(),
-        request.acme_config.as_ref(),
-        request.scep_config.as_ref(),
-    ) {
-        (
-            Some(CertificateProfileEnrollmentMetadata::Api {
-                auto_renew,
-                renew_before_days,
-                ..
-            }),
-            Some(request),
-            None,
-            None,
-            None,
-        ) => *auto_renew == request.auto_renew && *renew_before_days == request.renew_before_days,
-        (
-            Some(CertificateProfileEnrollmentMetadata::Est {
-                disable_bootstrap_ca_validation,
-                ca_chain,
-                ..
-            }),
-            None,
-            Some(request),
-            None,
-            None,
-        ) => {
-            *disable_bootstrap_ca_validation == request.disable_bootstrap_ca_validation
-                && ca_chain == &request.ca_chain
-        }
-        (
-            Some(CertificateProfileEnrollmentMetadata::Acme {
-                skip_dns_ownership_verification,
-                skip_eab_binding,
-                ..
-            }),
-            None,
-            None,
-            Some(request),
-            None,
-        ) => {
-            *skip_dns_ownership_verification == request.skip_dns_ownership_verification
-                && *skip_eab_binding == request.skip_eab_binding
-        }
-        (
-            Some(CertificateProfileEnrollmentMetadata::Scep {
-                include_ca_cert_in_response,
-                allow_cert_based_renewal,
-                challenge_type,
-                dynamic_challenge_expiry_minutes,
-                dynamic_challenge_max_pending,
-                ..
-            }),
-            None,
-            None,
-            None,
-            Some(request),
-        ) => {
-            *include_ca_cert_in_response == request.include_ca_cert_in_response
-                && *allow_cert_based_renewal == request.allow_cert_based_renewal
-                && *challenge_type == request.challenge_type
-                && *dynamic_challenge_expiry_minutes
-                    == Some(request.dynamic_challenge_expiry_minutes)
-                && *dynamic_challenge_max_pending == Some(request.dynamic_challenge_max_pending)
-        }
-        _ => false,
-    }
-}
-
-fn create_response_reflects(
-    profile: &CertificateProfile,
-    expected_policy: &CertificatePolicyId,
-    expected_enrollment: CertificateProfileEnrollmentType,
-    expected_issuer: CertificateProfileIssuerType,
-    request: &CreateProfileRequest,
-) -> bool {
-    profile.certificate_policy_id == expected_policy.as_str()
-        && profile.enrollment_type == expected_enrollment
-        && profile.issuer_type == expected_issuer
-        && profile.description == request.description
-        && profile.external_configs == request.external_configs
-        && profile.defaults == request.defaults
-        && profile.ca_id == request.ca_id
-        && create_enrollment_reflected(profile, request)
-}
-
-fn update_response_reflects(
-    profile: &CertificateProfile,
-    before: &CertificateProfile,
-    request: &UpdateProfileRequest,
-) -> bool {
-    profile.ca_id == before.ca_id
-        && profile.certificate_policy_id == before.certificate_policy_id
-        && profile.enrollment_type == before.enrollment_type
-        && profile.issuer_type == before.issuer_type
-        && profile.created_at == before.created_at
-        && request
-            .slug
-            .as_ref()
-            .map_or(profile.slug == before.slug, |value| profile.slug == *value)
-        && nullable_update_or_unchanged_matches(
-            profile.description.as_ref(),
-            before.description.as_ref(),
-            request.description.as_ref(),
-        )
-        && nullable_update_or_unchanged_matches(
-            profile.external_configs.as_ref(),
-            before.external_configs.as_ref(),
-            request.external_configs.as_ref(),
-        )
-        && nullable_update_or_unchanged_matches(
-            profile.defaults.as_ref(),
-            before.defaults.as_ref(),
-            request.defaults.as_ref(),
-        )
-        && enrollment_update_reflected(profile, before, request)
-}
-
-fn refreshed_update_reflects(profile: &CertificateProfile, refreshed: &CertificateProfile) -> bool {
-    core_profile_eq(profile, refreshed)
-        && profile.updated_at == refreshed.updated_at
-        && profile.enrollment == refreshed.enrollment
-}
-
-fn bundle_from_wire(
-    profile_id: &CertificateProfileId,
-    response: BundleWire,
-) -> Result<Option<CertificateProfileBundle>, ResourceError> {
-    bundle_from_wire_at(profile_id, response, ASN1Time::now())
-}
-
-fn bundle_from_wire_at(
-    profile_id: &CertificateProfileId,
-    response: BundleWire,
-    validation_time: ASN1Time,
-) -> Result<Option<CertificateProfileBundle>, ResourceError> {
-    match (
-        response.certificate,
-        response.certificate_chain,
-        response.private_key,
-        response.serial_number,
-    ) {
-        (None, None, None, None) => Ok(None),
-        (Some(certificate), Some(certificate_chain), Some(private_key), Some(serial_number)) => {
-            let certificate = normalize_pem(&certificate)
-                .ok_or(ResourceError::InvalidCertificateProfileResponse)?;
-            let certificate_chain = if certificate_chain.is_empty() {
-                String::new()
-            } else {
-                normalize_pem(&certificate_chain)
-                    .ok_or(ResourceError::InvalidCertificateProfileResponse)?
-            };
-            let private_key = normalize_pem(private_key.expose_secret())
-                .map(SecretValue::new)
-                .ok_or(ResourceError::InvalidCertificateProfileResponse)?;
-            let Some(certificate_der) = certificate_bundle_der(&certificate)
-                .filter(|certificates| certificates.len() == 1)
-                .and_then(|mut certificates| certificates.pop())
-            else {
-                return Err(ResourceError::InvalidCertificateProfileResponse);
-            };
-            let Ok((remainder, parsed_certificate)) = X509Certificate::from_der(&certificate_der)
-            else {
-                return Err(ResourceError::InvalidCertificateProfileResponse);
-            };
-            if !remainder.is_empty()
-                || !is_valid_single_certificate(&certificate)
-                || !certificate_chain_belongs_to_leaf(
-                    &parsed_certificate,
-                    &certificate_chain,
-                    validation_time,
-                )
-                || !private_key_matches_certificate(
-                    &parsed_certificate,
-                    private_key.expose_secret(),
-                )
-                || !is_text(&serial_number)
-                || !serial_number.bytes().all(|byte| byte.is_ascii_hexdigit())
-                || !certificate_serial_matches(&parsed_certificate, &serial_number)
-            {
-                return Err(ResourceError::InvalidCertificateProfileResponse);
-            }
-            Ok(Some(CertificateProfileBundle {
-                profile_id: profile_id.as_str().to_owned(),
-                certificate,
-                certificate_chain,
-                private_key,
-                serial_number,
-            }))
-        }
-        _ => Err(ResourceError::InvalidCertificateProfileResponse),
-    }
-}
-
-fn eab_from_wire(
-    profile_id: &CertificateProfileId,
-    response: EabWire,
-) -> Result<CertificateProfileEabSecret, ResourceError> {
-    if !is_text(&response.eab_kid) || response.eab_secret.expose_secret().is_empty() {
-        return Err(ResourceError::InvalidCertificateProfileResponse);
-    }
-    Ok(CertificateProfileEabSecret {
-        profile_id: profile_id.as_str().to_owned(),
-        eab_kid: response.eab_kid,
-        eab_secret: response.eab_secret,
-    })
-}
-
 impl InfisicalClient {
-    async fn ensure_profile_policy_scope(
-        &self,
-        project_id: &CertificateAuthorityProjectId,
-        policy_id: &CertificatePolicyId,
-    ) -> Result<(), ResourceError> {
-        self.get_certificate_policy(project_id, policy_id).await?;
-        Ok(())
-    }
-
-    async fn ensure_profile_ca_scope(
-        &self,
-        project_id: &CertificateAuthorityProjectId,
-        ca_id: &CertificateAuthorityId,
-    ) -> Result<CertificateAuthorityType, ResourceError> {
-        let authorities = self.list_certificate_authorities(project_id).await?;
-        authorities
-            .into_iter()
-            .find(|authority| authority.id == ca_id.as_str())
-            .map(|authority| authority.ca_type)
-            .ok_or(ResourceError::InvalidCertificateProfileScope)
-    }
-
-    /// List one bounded page of sanitized profiles in a Certificate Manager project.
+    /// List one page of profiles in a Certificate Manager project.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, response-contract, or pagination error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_certificate_profiles(
         &self,
         mut request: CertificateProfileListRequest,
-    ) -> Result<Page<CertificateProfile>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         request.page = request.page.clamped_to(100);
-        let response = self
+        let reply = self
             .execute_observable_read::<ListProfiles>(&ListProfilesQuery {
                 project_id: request.project_id.as_str().to_owned(),
                 offset: request.page.offset(),
@@ -2912,415 +1731,220 @@ impl InfisicalClient {
                     .map(|value| value.as_str().to_owned()),
             })
             .await?;
-        validate_profile_page_bounds(
+        upstream_page(
+            "certificateProfiles.list",
+            reply,
+            "certificateProfiles",
             request.page,
-            response.certificate_profiles.len(),
-            response.total_count,
-        )?;
-        let profiles = response
-            .certificate_profiles
-            .into_iter()
-            .map(|profile| profile_from_wire(profile, &request.project_id, None, None))
-            .collect::<Result<Vec<_>, _>>()?;
-        let application_ids = if !profiles.is_empty()
-            && let Some(application_id) = request.application_id.as_ref()
-        {
-            let relationships = self
-                .execute_observable_read::<ListApplicationProfiles>(&ApplicationProfilesQuery {
-                    application_id: application_id.clone(),
-                })
-                .await?;
-            Some(application_profile_ids(relationships, application_id)?)
-        } else {
-            None
-        };
-        if profiles
-            .iter()
-            .map(|profile| &profile.id)
-            .collect::<HashSet<_>>()
-            .len()
-            != profiles.len()
-        {
-            return Err(ResourceError::InvalidCertificateProfileResponse);
-        }
-        if profiles.iter().any(|profile| {
-            !profile_matches_list_filters(
-                profile,
-                request.enrollment_type,
-                request.issuer_type,
-                request.ca_id.as_ref(),
-                application_ids.as_ref(),
-            )
-        }) {
-            return Err(ResourceError::InvalidCertificateProfileScope);
-        }
-        Ok(Page::new(
-            request.page,
-            profiles,
-            Some(response.total_count),
-        )?)
+        )
     }
 
-    /// Get one exact sanitized profile by ID and prove project ownership.
+    /// Get one profile by ID and check its project.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_certificate_profile(
         &self,
         project_id: &CertificateAuthorityProjectId,
         profile_id: &CertificateProfileId,
-    ) -> Result<CertificateProfile, ResourceError> {
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        let reply = self
             .execute_observable_read::<GetProfile>(&ExactProfileQuery {
                 profile_id: profile_id.clone(),
             })
             .await?;
-        profile_from_wire(
-            response.certificate_profile,
-            project_id,
-            Some(profile_id),
-            None,
-        )
+        require(
+            "certificateProfiles.get",
+            &reply,
+            "/certificateProfile/projectId",
+            project_id.as_str(),
+        )?;
+        Ok(reply)
     }
 
-    /// Get one exact sanitized profile by project-local slug.
+    /// Get one profile by project-local slug.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_certificate_profile_by_slug(
         &self,
         project_id: &CertificateAuthorityProjectId,
         slug: &CertificateProfileSlug,
-    ) -> Result<CertificateProfile, ResourceError> {
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        Ok(self
             .execute_observable_read::<GetProfileBySlug>(&ProfileBySlugQuery {
                 slug: slug.clone(),
                 project_id: project_id.as_str().to_owned(),
             })
-            .await?;
-        profile_from_wire(response.certificate_profile, project_id, None, Some(slug))
+            .await?)
     }
 
-    /// Create one profile after project, policy, and optional CA scope preflights.
+    /// Create one profile.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn create_certificate_profile(
         &self,
         project_id: &CertificateAuthorityProjectId,
         creation: CertificateProfileCreation,
-    ) -> Result<CertificateProfile, ResourceError> {
-        self.ensure_certificate_manager_project(project_id).await?;
-        self.ensure_profile_policy_scope(project_id, &creation.certificate_policy_id)
-            .await?;
-        let ca_type = match &creation.issuer {
-            CertificateProfileIssuer::CertificateAuthority(ca_id) => {
-                Some(self.ensure_profile_ca_scope(project_id, ca_id).await?)
-            }
-            CertificateProfileIssuer::SelfSigned => None,
-        };
-        if !azure_template_matches_provider(
-            creation
-                .external_configs
-                .as_ref()
-                .is_some_and(CertificateProfileExternalConfig::has_azure_template),
-            ca_type,
-        ) {
-            return Err(ResourceError::InvalidCertificateProfileState);
-        }
-        let expected_slug = creation.slug.clone();
-        let expected_policy = creation.certificate_policy_id.clone();
-        let expected_enrollment = creation.enrollment.enrollment_type();
-        let expected_issuer = match &creation.issuer {
-            CertificateProfileIssuer::CertificateAuthority(_) => {
-                CertificateProfileIssuerType::CertificateAuthority
-            }
-            CertificateProfileIssuer::SelfSigned => CertificateProfileIssuerType::SelfSigned,
-        };
-        let request = create_request(project_id, creation);
-        let response = self.execute_mutation::<CreateProfile>(&request).await?;
-        let profile = profile_from_wire(
-            response.certificate_profile,
-            project_id,
-            None,
-            Some(&expected_slug),
-        )?;
-        if !create_response_reflects(
-            &profile,
-            &expected_policy,
-            expected_enrollment,
-            expected_issuer,
-            &request,
-        ) {
-            return Err(ResourceError::InvalidCertificateProfileResponse);
-        }
-        Ok(profile)
+    ) -> Result<Value, ResourceError> {
+        Ok(self
+            .execute_mutation::<CreateProfile>(&create_request(project_id, creation))
+            .await?)
     }
 
-    /// Apply one same-family profile change after ownership preflight.
+    /// Change one profile after checking its project and enrollment type.
     ///
     /// # Errors
     ///
-    /// Returns a state, scope, typed client, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn update_certificate_profile(
         &self,
         project_id: &CertificateAuthorityProjectId,
         profile_id: &CertificateProfileId,
         change: CertificateProfileChange,
-    ) -> Result<CertificateProfile, ResourceError> {
-        let authorities = if change.sets_azure_template() {
-            Some(self.list_certificate_authorities(project_id).await?)
-        } else {
-            None
-        };
-        let before = self.get_certificate_profile(project_id, profile_id).await?;
-        if change
-            .enrollment
-            .as_ref()
-            .is_some_and(|enrollment| enrollment.enrollment_type() != before.enrollment_type)
+    ) -> Result<Value, ResourceError> {
+        let reply = self.get_certificate_profile(project_id, profile_id).await?;
+        if let Some(enrollment) = &change.enrollment {
+            // Infisical ignores settings of another enrollment type without an error.
+            require(
+                "certificateProfiles.update",
+                &reply,
+                "/certificateProfile/enrollmentType",
+                serde_json::json!(enrollment.enrollment_type())
+                    .as_str()
+                    .unwrap_or_default(),
+            )?;
+        }
+        if let Some(CertificateProfileEnrollmentChange::Scep {
+            challenge_type: None,
+            challenge_password: Some(_),
+            ..
+        }) = &change.enrollment
         {
-            return Err(ResourceError::InvalidCertificateProfileState);
+            // Infisical stores the password but never uses it with dynamic challenges.
+            require(
+                "certificateProfiles.update",
+                &reply,
+                "/certificateProfile/scepConfig/challengeType",
+                "static",
+            )?;
         }
-        if let Some(authorities) = authorities {
-            let ca_id = before
-                .ca_id
-                .as_deref()
-                .ok_or(ResourceError::InvalidCertificateProfileState)
-                .and_then(|value| {
-                    CertificateAuthorityId::new(value)
-                        .map_err(|_| ResourceError::InvalidCertificateProfileState)
-                })?;
-            let ca_type = authorities
-                .into_iter()
-                .find(|authority| authority.id == ca_id.as_str())
-                .map(|authority| authority.ca_type)
-                .ok_or(ResourceError::InvalidCertificateProfileScope)?;
-            if !azure_template_matches_provider(true, Some(ca_type)) {
-                return Err(ResourceError::InvalidCertificateProfileState);
-            }
-        }
-        if let Some(CertificateProfileEnrollmentChange::Acme(flags)) = change.enrollment.as_ref() {
-            let CertificateProfileEnrollmentMetadata::Acme {
-                skip_dns_ownership_verification,
-                skip_eab_binding,
-                ..
-            } = before
-                .enrollment
-                .as_ref()
-                .ok_or(ResourceError::InvalidCertificateProfileState)?
-            else {
-                return Err(ResourceError::InvalidCertificateProfileState);
-            };
-            validate_acme(
-                flags
-                    .skip_dns_ownership_verification
-                    .unwrap_or(*skip_dns_ownership_verification),
-                flags.skip_eab_binding.unwrap_or(*skip_eab_binding),
-            )
-            .map_err(|_| ResourceError::InvalidCertificateProfileState)?;
-        }
-        if let Some(enrollment) = change.enrollment.as_ref() {
-            validate_scep_change_against_current(enrollment, before.enrollment.as_ref())?;
-        }
-        let request = update_request(profile_id, change);
-        let response = self.execute_mutation::<UpdateProfile>(&request).await?;
-        let profile = profile_from_wire(
-            response.certificate_profile,
-            project_id,
-            Some(profile_id),
-            None,
-        )?;
-        if !update_response_reflects(&profile, &before, &request) {
-            return Err(ResourceError::InvalidCertificateProfileResponse);
-        }
-        if request.api_config.is_some()
-            || request.est_config.is_some()
-            || request.acme_config.is_some()
-            || request.scep_config.is_some()
-        {
-            let refreshed = self.get_certificate_profile(project_id, profile_id).await?;
-            if !refreshed_update_reflects(&profile, &refreshed) {
-                return Err(ResourceError::InvalidCertificateProfileResponse);
-            }
-            return Ok(refreshed);
-        }
-        Ok(profile)
+        Ok(self
+            .execute_mutation::<UpdateProfile>(&update_request(profile_id, change))
+            .await?)
     }
 
-    /// Permanently delete one exact profile after ownership preflight.
+    /// Permanently delete one profile after checking its project.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn delete_certificate_profile(
         &self,
         project_id: &CertificateAuthorityProjectId,
         profile_id: &CertificateProfileId,
-    ) -> Result<CertificateProfile, ResourceError> {
-        let before = self.get_certificate_profile(project_id, profile_id).await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_certificate_profile(project_id, profile_id).await?;
+        Ok(self
             .execute_mutation::<DeleteProfile>(&DeleteProfileRequest {
                 profile_id: profile_id.clone(),
             })
-            .await?;
-        let deleted = profile_from_wire(
-            response.certificate_profile,
-            project_id,
-            Some(profile_id),
-            None,
-        )?;
-        if !core_profile_eq(&before, &deleted) {
-            return Err(ResourceError::InvalidCertificateProfileResponse);
-        }
-        Ok(deleted)
+            .await?)
     }
 
-    /// List one bounded page of certificates issued through an exact profile.
+    /// List one page of certificates issued through a profile.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, response-contract, or pagination error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_certificate_profile_certificates(
         &self,
         mut request: CertificateProfileCertificateListRequest,
-    ) -> Result<Page<CertificateProfileCertificate>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         request.page = request.page.clamped_to(100);
         self.get_certificate_profile(&request.project_id, &request.profile_id)
             .await?;
-        let expected_status = request.status;
-        let response = self
+        let reply = self
             .execute_observable_read::<ListProfileCertificates>(&ProfileCertificatesQuery {
                 profile_id: request.profile_id.clone(),
                 offset: request.page.offset(),
                 limit: request.page.limit(),
-                status: expected_status,
+                status: request.status,
                 search: request.search,
             })
             .await?;
-        validate_page_limit(request.page, response.certificates.len())?;
-        let certificates = response
-            .certificates
-            .into_iter()
-            .map(certificate_from_wire)
-            .collect::<Result<Vec<_>, _>>()?;
-        if certificates
-            .iter()
-            .map(|certificate| &certificate.id)
-            .collect::<HashSet<_>>()
-            .len()
-            != certificates.len()
-        {
-            return Err(ResourceError::InvalidCertificateProfileResponse);
-        }
-        if certificates
-            .iter()
-            .any(|certificate| expected_status.is_some_and(|value| certificate.status != value))
-        {
-            return Err(ResourceError::InvalidCertificateProfileScope);
-        }
-        Ok(Page::new(request.page, certificates, None)?)
+        upstream_page(
+            "certificateProfiles.certificates.list",
+            reply,
+            "certificates",
+            request.page,
+        )
     }
 
-    /// Reveal the latest active certificate bundle for one exact profile.
+    /// Reveal the latest active certificate bundle of one profile.
     ///
     /// # Errors
     ///
-    /// Returns a scope, state, typed client, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn reveal_certificate_profile_latest_bundle(
         &self,
         project_id: &CertificateAuthorityProjectId,
         profile_id: &CertificateProfileId,
-    ) -> Result<Option<CertificateProfileBundle>, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.get_certificate_profile(project_id, profile_id).await?;
-        let response = self
+        Ok(self
             .execute_observable_read::<GetLatestBundle>(&ExactProfileQuery {
                 profile_id: profile_id.clone(),
             })
-            .await?;
-        bundle_from_wire(profile_id, response)
+            .await?)
     }
 
-    /// Reveal the ACME EAB secret for one exact ACME profile.
+    /// Reveal the ACME EAB secret of one ACME profile.
     ///
     /// # Errors
     ///
-    /// Returns a scope, state, typed client, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn reveal_certificate_profile_eab_secret(
         &self,
         project_id: &CertificateAuthorityProjectId,
         profile_id: &CertificateProfileId,
-    ) -> Result<CertificateProfileEabSecret, ResourceError> {
-        let profile = self.get_certificate_profile(project_id, profile_id).await?;
-        if profile.enrollment_type != CertificateProfileEnrollmentType::Acme {
-            return Err(ResourceError::InvalidCertificateProfileState);
-        }
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_certificate_profile(project_id, profile_id).await?;
+        Ok(self
             .execute_observable_read::<RevealEabSecret>(&ExactProfileQuery {
                 profile_id: profile_id.clone(),
             })
-            .await?;
-        eab_from_wire(profile_id, response)
+            .await?)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    };
 
-    use aws_lc_rs::{
-        encoding::{AsDer, Pkcs8V1Der},
-        rsa::KeySize,
-        signature::{
-            ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, Ed25519KeyPair, KeyPair,
-            ML_DSA_44_SIGNING, ML_DSA_65_SIGNING, ML_DSA_87_SIGNING, PqdsaKeyPair, RsaKeyPair,
-        },
-    };
-    use fips205::traits::{KeyGen, SerDes};
-    use pkcs8::{
-        AlgorithmIdentifierRef, ObjectIdentifier, PrivateKeyInfo,
-        der::{Encode, asn1::AnyRef},
-    };
     use serde_json::{Value, json};
     use wiremock::{
         Mock, MockServer, ResponseTemplate,
         matchers::{body_json, method, path, query_param},
     };
-    use x509_parser::prelude::{FromDer, X509Certificate};
-    use x509_parser::time::ASN1Time;
 
     use super::{
-        AcmeUpdateRequest, ApiConfigRequest, ApplicationProfileWire, ApplicationProfilesResponse,
-        BundleWire, CertificatePolicyId, CertificateProfileAcmeChange,
-        CertificateProfileApplicationId, CertificateProfileCertificateListRequest,
-        CertificateProfileCertificateStatus, CertificateProfileChange, CertificateProfileCreation,
-        CertificateProfileDefaults, CertificateProfileDefaultsChange,
+        CertificatePolicyId, CertificateProfileAcmeChange,
+        CertificateProfileCertificateListRequest, CertificateProfileChange,
+        CertificateProfileCreation, CertificateProfileDefaults, CertificateProfileDefaultsChange,
         CertificateProfileDescriptionChange, CertificateProfileEnrollmentChange,
-        CertificateProfileEnrollmentConfiguration, CertificateProfileEnrollmentMetadata,
-        CertificateProfileEnrollmentType, CertificateProfileExternalConfig,
-        CertificateProfileExternalConfigChange, CertificateProfileId, CertificateProfileInputError,
-        CertificateProfileIssuer, CertificateProfileIssuerType, CertificateProfileListRequest,
-        CertificateProfileScepChallengeType, CertificateProfileSlug, EabWire, EstConfigWire,
-        EstUpdateRequest, MAX_PROFILE_DESCRIPTION_BYTES, ProfileWire, ScepConfigWire,
-        ScepUpdateRequest, UpdateProfileRequest, application_profile_ids,
-        azure_template_matches_provider, bundle_from_wire, bundle_from_wire_at,
-        certificate_bundle_der, create_enrollment_reflected, create_request,
-        create_response_reflects, eab_from_wire, enrollment_from_wire, enrollment_update_reflected,
-        is_slh_dsa_oid, normalized_est_ca_chain, private_key_der,
-        private_key_der_matches_public_key, private_key_matches_certificate, profile_from_wire,
-        profile_matches_list_filters, refreshed_update_reflects, update_request,
-        update_response_reflects, validate_acme, validate_description, validate_http_url,
-        validate_page_limit, validate_profile_page_bounds, validate_profile_text, validate_renewal,
-        validate_scep, validate_scep_change_against_current, validate_search, validate_secret,
+        CertificateProfileEnrollmentConfiguration, CertificateProfileExternalConfig,
+        CertificateProfileId, CertificateProfileInputError, CertificateProfileIssuer,
+        CertificateProfileListRequest, CertificateProfileScepChallengeType, CertificateProfileSlug,
+        MAX_PROFILE_DESCRIPTION_BYTES, create_request, normalized_est_ca_chain, update_request,
+        validate_acme, validate_description, validate_profile_text, validate_renewal,
+        validate_scep, validate_search, validate_secret,
     };
     use crate::{
-        CertificateAuthorityId, CertificateAuthorityProjectId, CertificateAuthorityStatus,
-        InfisicalClient, PageRequest, ResourceError,
+        CertificateAuthorityId, CertificateAuthorityProjectId, InfisicalClient, PageRequest,
         test_support::{CA_CERT, mount_login, settings},
     };
 
@@ -3330,9 +1954,6 @@ mod tests {
     const POLICY_ID: &str = "44444444-4444-4444-8444-444444444444";
     const CONFIG_ID: &str = "55555555-5555-4555-8555-555555555555";
     const CERTIFICATE_ID: &str = "66666666-6666-4666-8666-666666666666";
-    const APPLICATION_ID: &str = "77777777-7777-4777-8777-777777777777";
-    const OTHER_ID: &str = "88888888-8888-4888-8888-888888888888";
-    const UNRELATED_PRIVATE_KEY: &str = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEICTbXxOqSduuWtnpf5Xccpl1ubMUukR9a8Eg3UxuM47O\n-----END PRIVATE KEY-----";
 
     fn profile_certificate_fixture() -> &'static str {
         include_str!("../test-fixtures/profile-cert.txt")
@@ -3352,45 +1973,10 @@ mod tests {
             .expect("profile private-key fixture must have one final line feed")
     }
 
-    #[test]
-    fn decoded_private_key_der_uses_zeroizing_storage() {
-        let der = private_key_der(profile_private_key_fixture()).unwrap();
-        let _: &zeroize::Zeroizing<Vec<u8>> = &der;
-        assert!(!der.is_empty());
-    }
-
     fn ca_without_key_cert_sign_fixture() -> &'static str {
         include_str!("../test-fixtures/ca-without-keycertsign.txt")
             .strip_suffix('\n')
             .expect("CA fixture must have one final line feed")
-    }
-
-    fn empty_update_profile_request() -> UpdateProfileRequest {
-        UpdateProfileRequest {
-            profile_id: CertificateProfileId::new(PROFILE_ID).unwrap(),
-            slug: None,
-            description: None,
-            est_config: None,
-            api_config: None,
-            acme_config: None,
-            scep_config: None,
-            external_configs: None,
-            defaults: None,
-        }
-    }
-
-    fn profile_bundle(
-        certificate: Option<&str>,
-        chain: Option<&str>,
-        key: Option<&str>,
-        serial: Option<&str>,
-    ) -> BundleWire {
-        BundleWire {
-            certificate: certificate.map(str::to_owned),
-            certificate_chain: chain.map(str::to_owned),
-            private_key: key.map(crate::SecretValue::new),
-            serial_number: serial.map(str::to_owned),
-        }
     }
 
     fn profile_value(
@@ -3453,222 +2039,6 @@ mod tests {
             }
         }
         profile
-    }
-
-    fn policy_value() -> Value {
-        json!({
-            "id": POLICY_ID,
-            "projectId": PROJECT_ID,
-            "name": "profile-policy",
-            "description": null,
-            "createdAt": "2026-07-21T12:00:00.000Z",
-            "updatedAt": "2026-07-21T12:00:01.000Z"
-        })
-    }
-
-    async fn mount_project(server: &MockServer) {
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{PROJECT_ID}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": PROJECT_ID,
-                    "name": "Certificates",
-                    "slug": "certificates",
-                    "type": "cert-manager",
-                    "orgId": "org_123",
-                    "description": null,
-                    "environments": []
-                }
-            })))
-            .expect(1)
-            .mount(server)
-            .await;
-    }
-
-    #[test]
-    fn response_rebinding_profile_authority_is_closed_bound_and_value_free() {
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let mut value = profile_value("api-profile", "api", None, true);
-        value["certificateAuthority"] = json!({
-            "id": CA_ID,
-            "status": "active",
-            "name": "root-ca",
-            "isExternal": false,
-            "externalType": null
-        });
-        let profile = profile_from_wire(
-            serde_json::from_value::<ProfileWire>(value.clone()).unwrap(),
-            &project_id,
-            None,
-            None,
-        )
-        .unwrap();
-        let authority = profile.certificate_authority.unwrap();
-        assert_eq!(authority.status, CertificateAuthorityStatus::Active);
-        assert_eq!(authority.external_type, None);
-        let serialized = serde_json::to_value(authority).unwrap();
-        assert!(serialized.get("projectId").is_none());
-
-        value["certificateAuthority"]["status"] = json!("future-state");
-        assert!(serde_json::from_value::<ProfileWire>(value.clone()).is_err());
-        value["certificateAuthority"]["status"] = json!("active");
-        value["certificateAuthority"]["isExternal"] = json!(true);
-        value["certificateAuthority"]["externalType"] = json!("future-provider");
-        assert!(serde_json::from_value::<ProfileWire>(value.clone()).is_err());
-
-        value["certificateAuthority"]["externalType"] = json!("internal");
-        let internal_external = profile_from_wire(
-            serde_json::from_value::<ProfileWire>(value.clone()).unwrap(),
-            &project_id,
-            None,
-            None,
-        );
-        assert_eq!(
-            internal_external,
-            Err(ResourceError::InvalidCertificateProfileResponse)
-        );
-
-        value["certificateAuthority"]["externalType"] = json!("azure-ad-cs");
-        value["certificateAuthority"]["isExternal"] = json!(false);
-        assert_eq!(
-            profile_from_wire(
-                serde_json::from_value::<ProfileWire>(value.clone()).unwrap(),
-                &project_id,
-                None,
-                None,
-            ),
-            Err(ResourceError::InvalidCertificateProfileResponse)
-        );
-        value["certificateAuthority"]["externalType"] = Value::Null;
-        value["certificateAuthority"]["isExternal"] = json!(true);
-        assert_eq!(
-            profile_from_wire(
-                serde_json::from_value::<ProfileWire>(value.clone()).unwrap(),
-                &project_id,
-                None,
-                None,
-            ),
-            Err(ResourceError::InvalidCertificateProfileResponse)
-        );
-        value["certificateAuthority"]["isExternal"] = json!(false);
-
-        value["certificateAuthority"]["name"] = json!("root-ca");
-        value["certificateAuthority"]["id"] = json!(OTHER_ID);
-        let mismatched_id = profile_from_wire(
-            serde_json::from_value::<ProfileWire>(value).unwrap(),
-            &project_id,
-            None,
-            None,
-        );
-        assert_eq!(
-            mismatched_id,
-            Err(ResourceError::InvalidCertificateProfileScope)
-        );
-    }
-
-    #[test]
-    fn response_rebinding_profile_filter_checks_every_returned_coordinate() {
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let profile = profile_from_wire(
-            serde_json::from_value::<ProfileWire>(profile_value("api-profile", "api", None, true))
-                .unwrap(),
-            &project_id,
-            None,
-            None,
-        )
-        .unwrap();
-        let ca_id = CertificateAuthorityId::new(CA_ID).unwrap();
-        let application_ids = [PROFILE_ID.to_owned()].into_iter().collect();
-        assert!(profile_matches_list_filters(
-            &profile,
-            Some(CertificateProfileEnrollmentType::Api),
-            Some(CertificateProfileIssuerType::CertificateAuthority),
-            Some(&ca_id),
-            Some(&application_ids),
-        ));
-        assert!(!profile_matches_list_filters(
-            &profile,
-            Some(CertificateProfileEnrollmentType::Acme),
-            None,
-            None,
-            None,
-        ));
-        assert!(!profile_matches_list_filters(
-            &profile,
-            None,
-            Some(CertificateProfileIssuerType::SelfSigned),
-            None,
-            None,
-        ));
-        assert!(!profile_matches_list_filters(
-            &profile,
-            None,
-            None,
-            Some(&CertificateAuthorityId::new(OTHER_ID).unwrap()),
-            None,
-        ));
-        assert!(!profile_matches_list_filters(
-            &profile,
-            None,
-            None,
-            None,
-            Some(&[OTHER_ID.to_owned()].into_iter().collect()),
-        ));
-    }
-
-    #[test]
-    fn response_rebinding_application_relationships_are_bounded_unique_and_scoped() {
-        let application_id = CertificateProfileApplicationId::new(APPLICATION_ID).unwrap();
-
-        let duplicate = ApplicationProfileWire {
-            application_id: APPLICATION_ID.to_owned(),
-            profile_id: PROFILE_ID.to_owned(),
-        };
-        assert_eq!(
-            application_profile_ids(
-                ApplicationProfilesResponse {
-                    profiles: vec![
-                        ApplicationProfileWire {
-                            application_id: duplicate.application_id.clone(),
-                            profile_id: duplicate.profile_id.clone(),
-                        },
-                        duplicate,
-                    ],
-                },
-                &application_id,
-            ),
-            Err(ResourceError::InvalidCertificateProfileResponse)
-        );
-        assert_eq!(
-            application_profile_ids(
-                ApplicationProfilesResponse {
-                    profiles: vec![ApplicationProfileWire {
-                        application_id: OTHER_ID.to_owned(),
-                        profile_id: PROFILE_ID.to_owned(),
-                    }],
-                },
-                &application_id,
-            ),
-            Err(ResourceError::InvalidCertificateProfileScope)
-        );
-    }
-
-    #[test]
-    fn azure_template_provider_mapping_is_exact() {
-        assert!(azure_template_matches_provider(
-            true,
-            Some(crate::CertificateAuthorityType::AzureAdCs),
-        ));
-        assert!(!azure_template_matches_provider(
-            true,
-            Some(crate::CertificateAuthorityType::Internal),
-        ));
-        assert!(azure_template_matches_provider(
-            false,
-            Some(crate::CertificateAuthorityType::Internal),
-        ));
-        assert!(azure_template_matches_provider(false, None));
-        assert!(!azure_template_matches_provider(true, None));
     }
 
     #[test]
@@ -4074,115 +2444,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn pagination_contracts_accept_only_coherent_bounded_pages() {
-        let page = PageRequest::new(2, 2).unwrap();
-        for (returned, total) in [(0, 2), (1, 3), (2, 4), (2, 5)] {
-            assert_eq!(validate_profile_page_bounds(page, returned, total), Ok(()));
-        }
-        for (returned, total) in [(0, 3), (1, 2), (1, 4), (2, 3), (3, 5)] {
-            assert_eq!(
-                validate_profile_page_bounds(page, returned, total),
-                Err(ResourceError::InvalidCertificateProfileResponse)
-            );
-        }
-        assert_eq!(validate_page_limit(page, 2), Ok(()));
-        assert_eq!(
-            validate_page_limit(page, 3),
-            Err(ResourceError::InvalidCertificateProfileResponse)
-        );
-    }
-
-    #[test]
-    fn public_profile_urls_reject_credentials_and_invalid_values() {
-        assert_eq!(validate_http_url("https://pki.example.test/scep"), Ok(()));
-        assert_eq!(
-            validate_http_url("https://pki.example.test/scep/@challenge"),
-            Ok(())
-        );
-        for value in [
-            "https://user:password@pki.example.test/scep",
-            "https://@pki.example.test/scep",
-            "HTTPS://@pki.example.test/scep",
-            "https:user:password@pki.example.test/scep",
-            "https:////user:password@pki.example.test/scep",
-            "ftp://pki.example.test/scep",
-            "not-a-url",
-        ] {
-            assert_eq!(
-                validate_http_url(value),
-                Err(ResourceError::InvalidCertificateProfileResponse)
-            );
-        }
-    }
-
-    #[test]
-    fn scep_updates_preserve_the_preflighted_challenge_mode() {
-        let current = |challenge_type| CertificateProfileEnrollmentMetadata::Scep {
-            id: CONFIG_ID.to_owned(),
-            scep_endpoint_url: "https://pki.example.test/scep".to_owned(),
-            ra_certificate_pem: CA_CERT.to_owned(),
-            ra_cert_expires_at: "2036-07-21T12:00:00.000Z".to_owned(),
-            include_ca_cert_in_response: false,
-            allow_cert_based_renewal: false,
-            challenge_type,
-            challenge_endpoint_url: None,
-            dynamic_challenge_expiry_minutes: None,
-            dynamic_challenge_max_pending: None,
-        };
-        let change =
-            |challenge_type, challenge_password| CertificateProfileEnrollmentChange::Scep {
-                challenge_type,
-                challenge_password,
-                include_ca_cert_in_response: None,
-                allow_cert_based_renewal: None,
-                dynamic_challenge_expiry_minutes: Some(60),
-                dynamic_challenge_max_pending: None,
-            };
-        assert!(
-            validate_scep_change_against_current(
-                &change(Some(CertificateProfileScepChallengeType::Static), None),
-                Some(&current(CertificateProfileScepChallengeType::Static)),
-            )
-            .is_ok()
-        );
-        for (requested, password, observed) in [
-            (
-                Some(CertificateProfileScepChallengeType::Dynamic),
-                None,
-                CertificateProfileScepChallengeType::Static,
-            ),
-            (
-                Some(CertificateProfileScepChallengeType::Static),
-                None,
-                CertificateProfileScepChallengeType::Dynamic,
-            ),
-            (
-                None,
-                Some(crate::SecretValue::new("12345678")),
-                CertificateProfileScepChallengeType::Dynamic,
-            ),
-        ] {
-            assert_eq!(
-                validate_scep_change_against_current(
-                    &change(requested, password),
-                    Some(&current(observed))
-                ),
-                Err(ResourceError::InvalidCertificateProfileState)
-            );
-        }
-    }
-
-    fn profile_from_value(value: Value) -> super::CertificateProfile {
-        profile_from_wire(
-            serde_json::from_value(value).unwrap(),
-            &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
-            None,
-            None,
-        )
-        .unwrap()
-    }
-
     fn profile_defaults() -> CertificateProfileDefaults {
         CertificateProfileDefaults::new(
             Some(30),
@@ -4241,1077 +2502,11 @@ mod tests {
         );
     }
 
-    #[test]
-    // Each reflected field independently protects callers from accepting a drifted mutation response.
-    #[allow(clippy::too_many_lines)]
-    fn mutation_response_contracts_reject_each_drifted_field() {
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let policy_id = CertificatePolicyId::new(POLICY_ID).unwrap();
-        let creation = CertificateProfileCreation::new(
-            policy_id.clone(),
-            CertificateProfileSlug::new("api-profile").unwrap(),
-            Some("initial".to_owned()),
-            CertificateProfileIssuer::CertificateAuthority(
-                CertificateAuthorityId::new(CA_ID).unwrap(),
-            ),
-            CertificateProfileEnrollmentConfiguration::Api {
-                auto_renew: true,
-                renew_before_days: Some(10),
-            },
-            None,
-            None,
-        )
-        .unwrap();
-        let create = create_request(&project_id, creation);
-        let created =
-            profile_from_value(profile_value("api-profile", "api", Some("initial"), true));
-        assert!(create_response_reflects(
-            &created,
-            &policy_id,
-            CertificateProfileEnrollmentType::Api,
-            CertificateProfileIssuerType::CertificateAuthority,
-            &create,
-        ));
-        let mut invalid_created = Vec::new();
-        let mut value = created.clone();
-        value.certificate_policy_id = "77777777-7777-4777-8777-777777777777".to_owned();
-        invalid_created.push(value);
-        let mut value = created.clone();
-        value.enrollment_type = CertificateProfileEnrollmentType::Est;
-        invalid_created.push(value);
-        let mut value = created.clone();
-        value.issuer_type = CertificateProfileIssuerType::SelfSigned;
-        invalid_created.push(value);
-        let mut value = created.clone();
-        value.description = Some("drifted".to_owned());
-        invalid_created.push(value);
-        let mut value = created.clone();
-        value.external_configs = Some(CertificateProfileExternalConfig::new(None).unwrap());
-        invalid_created.push(value);
-        let mut value = created.clone();
-        value.defaults = Some(profile_defaults());
-        invalid_created.push(value);
-        let mut value = created.clone();
-        value.ca_id = None;
-        invalid_created.push(value);
-        let mut value = created.clone();
-        value.enrollment = None;
-        invalid_created.push(value);
-        for invalid in invalid_created {
-            assert!(!create_response_reflects(
-                &invalid,
-                &policy_id,
-                CertificateProfileEnrollmentType::Api,
-                CertificateProfileIssuerType::CertificateAuthority,
-                &create,
-            ));
-        }
-
-        let before = created;
-        let external = CertificateProfileExternalConfig::new(Some("template".to_owned())).unwrap();
-        let defaults = profile_defaults();
-        let change = CertificateProfileChange::new(
-            Some(CertificateProfileSlug::new("updated-profile").unwrap()),
-            Some(CertificateProfileDescriptionChange::Set(
-                "updated".to_owned(),
-            )),
-            None,
-            Some(CertificateProfileExternalConfigChange::Set(
-                external.clone(),
-            )),
-            Some(CertificateProfileDefaultsChange::Set(Box::new(
-                defaults.clone(),
-            ))),
-        )
-        .unwrap();
-        let update = update_request(&CertificateProfileId::new(PROFILE_ID).unwrap(), change);
-        let mut updated = before.clone();
-        updated.slug = "updated-profile".to_owned();
-        updated.description = Some("updated".to_owned());
-        updated.external_configs = Some(external);
-        updated.defaults = Some(defaults);
-        updated.updated_at = "2026-07-21T12:00:02.000Z".to_owned();
-        assert!(update_response_reflects(&updated, &before, &update));
-
-        let mut invalid_updates = Vec::new();
-        let mut value = updated.clone();
-        value.ca_id = None;
-        invalid_updates.push(value);
-        let mut value = updated.clone();
-        value.certificate_policy_id = "77777777-7777-4777-8777-777777777777".to_owned();
-        invalid_updates.push(value);
-        let mut value = updated.clone();
-        value.enrollment_type = CertificateProfileEnrollmentType::Est;
-        invalid_updates.push(value);
-        let mut value = updated.clone();
-        value.issuer_type = CertificateProfileIssuerType::SelfSigned;
-        invalid_updates.push(value);
-        let mut value = updated.clone();
-        value.created_at = "2026-07-21T12:00:03.000Z".to_owned();
-        invalid_updates.push(value);
-        let mut value = updated.clone();
-        value.slug = "wrong-profile".to_owned();
-        invalid_updates.push(value);
-        let mut value = updated.clone();
-        value.description = None;
-        invalid_updates.push(value);
-        let mut value = updated.clone();
-        value.external_configs = None;
-        invalid_updates.push(value);
-        let mut value = updated.clone();
-        value.defaults = None;
-        invalid_updates.push(value);
-        for invalid in invalid_updates {
-            assert!(!update_response_reflects(&invalid, &before, &update));
-        }
-
-        let description_only_change = CertificateProfileChange::new(
-            None,
-            Some(CertificateProfileDescriptionChange::Set(
-                "description-only".to_owned(),
-            )),
-            None,
-            None,
-            None,
-        )
-        .unwrap();
-        let description_only_update = update_request(
-            &CertificateProfileId::new(PROFILE_ID).unwrap(),
-            description_only_change,
-        );
-        let mut description_only_response = before.clone();
-        description_only_response.description = Some("description-only".to_owned());
-        assert!(update_response_reflects(
-            &description_only_response,
-            &before,
-            &description_only_update,
-        ));
-        let mut omitted_field_drifts = Vec::new();
-        let mut value = description_only_response.clone();
-        value.slug = "unexpected-slug".to_owned();
-        omitted_field_drifts.push(value);
-        let mut value = description_only_response.clone();
-        value.external_configs = Some(CertificateProfileExternalConfig::new(None).unwrap());
-        omitted_field_drifts.push(value);
-        let mut value = description_only_response.clone();
-        value.defaults = Some(profile_defaults());
-        omitted_field_drifts.push(value);
-        let mut value = description_only_response;
-        value.enrollment = Some(CertificateProfileEnrollmentMetadata::Api {
-            id: CONFIG_ID.to_owned(),
-            auto_renew: false,
-            renew_before_days: Some(10),
-        });
-        omitted_field_drifts.push(value);
-        for drifted in omitted_field_drifts {
-            assert!(!update_response_reflects(
-                &drifted,
-                &before,
-                &description_only_update,
-            ));
-        }
-
-        let enrollment_change = CertificateProfileChange::new(
-            None,
-            None,
-            Some(CertificateProfileEnrollmentChange::Api {
-                auto_renew: true,
-                renew_before_days: Some(10),
-            }),
-            None,
-            None,
-        )
-        .unwrap();
-        let enrollment_update = update_request(
-            &CertificateProfileId::new(PROFILE_ID).unwrap(),
-            enrollment_change,
-        );
-        let response =
-            profile_from_value(profile_value("api-profile", "api", Some("initial"), true));
-        let mut enrollment_before = response.clone();
-        let Some(CertificateProfileEnrollmentMetadata::Api { auto_renew, .. }) =
-            enrollment_before.enrollment.as_mut()
-        else {
-            panic!("API fixture must include enrollment metadata");
-        };
-        *auto_renew = false;
-        assert!(update_response_reflects(
-            &response,
-            &enrollment_before,
-            &enrollment_update,
-        ));
-        let refreshed = response.clone();
-        assert!(refreshed_update_reflects(&response, &refreshed));
-        let mut drifted = refreshed.clone();
-        drifted.description = Some("drifted".to_owned());
-        assert!(!refreshed_update_reflects(&response, &drifted));
-        let mut drifted = refreshed.clone();
-        drifted.updated_at = "2026-07-21T12:00:03.000Z".to_owned();
-        assert!(!refreshed_update_reflects(&response, &drifted));
-        let mut drifted = refreshed;
-        let Some(CertificateProfileEnrollmentMetadata::Api { auto_renew, .. }) =
-            drifted.enrollment.as_mut()
-        else {
-            panic!("API fixture must include enrollment metadata");
-        };
-        *auto_renew = false;
-        assert!(!refreshed_update_reflects(&response, &drifted));
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn create_enrollment_reflection_requires_every_requested_family_field() {
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let request_for = |slug: &str, enrollment| {
-            create_request(
-                &project_id,
-                CertificateProfileCreation::new(
-                    CertificatePolicyId::new(POLICY_ID).unwrap(),
-                    CertificateProfileSlug::new(slug).unwrap(),
-                    None,
-                    CertificateProfileIssuer::CertificateAuthority(
-                        CertificateAuthorityId::new(CA_ID).unwrap(),
-                    ),
-                    enrollment,
-                    None,
-                    None,
-                )
-                .unwrap(),
-            )
-        };
-
-        let api_request = request_for(
-            "api-profile",
-            CertificateProfileEnrollmentConfiguration::Api {
-                auto_renew: true,
-                renew_before_days: Some(10),
-            },
-        );
-        let api_profile = profile_from_value(profile_value("api-profile", "api", None, true));
-        assert!(create_enrollment_reflected(&api_profile, &api_request));
-        let mut drifted = api_profile;
-        let Some(CertificateProfileEnrollmentMetadata::Api { auto_renew, .. }) =
-            drifted.enrollment.as_mut()
-        else {
-            unreachable!();
-        };
-        *auto_renew = false;
-        assert!(!create_enrollment_reflected(&drifted, &api_request));
-
-        let est_request = request_for(
-            "est-profile",
-            CertificateProfileEnrollmentConfiguration::Est {
-                disable_bootstrap_ca_validation: true,
-                passphrase: crate::SecretValue::new("passphrase"),
-                ca_chain: Some(CA_CERT.to_owned()),
-            },
-        );
-        let mut est_profile = profile_from_value(profile_value("est-profile", "est", None, false));
-        est_profile.enrollment = Some(CertificateProfileEnrollmentMetadata::Est {
-            id: CONFIG_ID.to_owned(),
-            disable_bootstrap_ca_validation: true,
-            ca_chain: Some(CA_CERT.to_owned()),
-        });
-        assert!(create_enrollment_reflected(&est_profile, &est_request));
-        let Some(CertificateProfileEnrollmentMetadata::Est { ca_chain, .. }) =
-            est_profile.enrollment.as_mut()
-        else {
-            unreachable!();
-        };
-        *ca_chain = None;
-        assert!(!create_enrollment_reflected(&est_profile, &est_request));
-
-        let acme_request = request_for(
-            "acme-profile",
-            CertificateProfileEnrollmentConfiguration::Acme {
-                skip_dns_ownership_verification: true,
-                skip_eab_binding: false,
-            },
-        );
-        let mut acme_profile =
-            profile_from_value(profile_value("acme-profile", "acme", None, true));
-        let Some(CertificateProfileEnrollmentMetadata::Acme {
-            skip_dns_ownership_verification,
-            ..
-        }) = acme_profile.enrollment.as_mut()
-        else {
-            unreachable!();
-        };
-        *skip_dns_ownership_verification = true;
-        assert!(create_enrollment_reflected(&acme_profile, &acme_request));
-        let Some(CertificateProfileEnrollmentMetadata::Acme {
-            skip_eab_binding, ..
-        }) = acme_profile.enrollment.as_mut()
-        else {
-            unreachable!();
-        };
-        *skip_eab_binding = true;
-        assert!(!create_enrollment_reflected(&acme_profile, &acme_request));
-
-        let scep_request = request_for(
-            "scep-profile",
-            CertificateProfileEnrollmentConfiguration::Scep {
-                challenge_type: CertificateProfileScepChallengeType::Dynamic,
-                challenge_password: None,
-                include_ca_cert_in_response: true,
-                allow_cert_based_renewal: false,
-                dynamic_challenge_expiry_minutes: 60,
-                dynamic_challenge_max_pending: 10,
-            },
-        );
-        let mut scep_profile =
-            profile_from_value(profile_value("scep-profile", "api", None, false));
-        scep_profile.enrollment_type = CertificateProfileEnrollmentType::Scep;
-        scep_profile.enrollment = Some(CertificateProfileEnrollmentMetadata::Scep {
-            id: CONFIG_ID.to_owned(),
-            scep_endpoint_url: "https://server.example.test/scep".to_owned(),
-            ra_certificate_pem: CA_CERT.to_owned(),
-            ra_cert_expires_at: "2036-07-21T12:00:00.000Z".to_owned(),
-            include_ca_cert_in_response: true,
-            allow_cert_based_renewal: false,
-            challenge_type: CertificateProfileScepChallengeType::Dynamic,
-            challenge_endpoint_url: Some("https://server.example.test/challenge".to_owned()),
-            dynamic_challenge_expiry_minutes: Some(60),
-            dynamic_challenge_max_pending: Some(10),
-        });
-        assert!(create_enrollment_reflected(&scep_profile, &scep_request));
-        let Some(CertificateProfileEnrollmentMetadata::Scep {
-            dynamic_challenge_max_pending,
-            ..
-        }) = scep_profile.enrollment.as_mut()
-        else {
-            unreachable!();
-        };
-        *dynamic_challenge_max_pending = Some(11);
-        assert!(!create_enrollment_reflected(&scep_profile, &scep_request));
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn enrollment_update_reflection_preserves_every_omitted_field() {
-        let base_profile =
-            || profile_from_value(profile_value("api-profile", "api", Some("initial"), false));
-
-        let mut before = base_profile();
-        before.enrollment = Some(CertificateProfileEnrollmentMetadata::Api {
-            id: CONFIG_ID.to_owned(),
-            auto_renew: false,
-            renew_before_days: None,
-        });
-        let mut request = empty_update_profile_request();
-        request.api_config = Some(ApiConfigRequest {
-            auto_renew: true,
-            renew_before_days: Some(10),
-        });
-        let mut expected = before.clone();
-        expected.enrollment = Some(CertificateProfileEnrollmentMetadata::Api {
-            id: CONFIG_ID.to_owned(),
-            auto_renew: true,
-            renew_before_days: Some(10),
-        });
-        assert!(enrollment_update_reflected(&expected, &before, &request));
-
-        let mut before = base_profile();
-        before.enrollment_type = CertificateProfileEnrollmentType::Est;
-        before.enrollment = Some(CertificateProfileEnrollmentMetadata::Est {
-            id: CONFIG_ID.to_owned(),
-            disable_bootstrap_ca_validation: false,
-            ca_chain: None,
-        });
-        let mut request = empty_update_profile_request();
-        request.est_config = Some(EstUpdateRequest {
-            disable_bootstrap_ca_validation: true,
-            passphrase: None,
-            ca_chain: Some(CA_CERT.to_owned()),
-        });
-        let mut expected = before.clone();
-        expected.enrollment = Some(CertificateProfileEnrollmentMetadata::Est {
-            id: CONFIG_ID.to_owned(),
-            disable_bootstrap_ca_validation: true,
-            ca_chain: Some(CA_CERT.to_owned()),
-        });
-        assert!(enrollment_update_reflected(&expected, &before, &request));
-
-        let mut before = base_profile();
-        before.enrollment_type = CertificateProfileEnrollmentType::Acme;
-        before.enrollment = Some(CertificateProfileEnrollmentMetadata::Acme {
-            id: CONFIG_ID.to_owned(),
-            directory_url: "https://server.example.test/acme".to_owned(),
-            skip_dns_ownership_verification: false,
-            skip_eab_binding: false,
-        });
-        let mut request = empty_update_profile_request();
-        request.acme_config = Some(AcmeUpdateRequest {
-            skip_dns_ownership_verification: Some(true),
-            skip_eab_binding: None,
-        });
-        let mut expected = before.clone();
-        expected.enrollment = Some(CertificateProfileEnrollmentMetadata::Acme {
-            id: CONFIG_ID.to_owned(),
-            directory_url: "https://server.example.test/acme".to_owned(),
-            skip_dns_ownership_verification: true,
-            skip_eab_binding: false,
-        });
-        assert!(enrollment_update_reflected(&expected, &before, &request));
-        let Some(CertificateProfileEnrollmentMetadata::Acme { directory_url, .. }) =
-            expected.enrollment.as_mut()
-        else {
-            unreachable!();
-        };
-        *directory_url = "https://unexpected.example.test/acme".to_owned();
-        assert!(!enrollment_update_reflected(&expected, &before, &request));
-
-        let mut before = base_profile();
-        before.enrollment_type = CertificateProfileEnrollmentType::Scep;
-        before.enrollment = Some(CertificateProfileEnrollmentMetadata::Scep {
-            id: CONFIG_ID.to_owned(),
-            scep_endpoint_url: "https://server.example.test/scep".to_owned(),
-            ra_certificate_pem: CA_CERT.to_owned(),
-            ra_cert_expires_at: "2036-07-21T12:00:00.000Z".to_owned(),
-            include_ca_cert_in_response: false,
-            allow_cert_based_renewal: false,
-            challenge_type: CertificateProfileScepChallengeType::Dynamic,
-            challenge_endpoint_url: Some("https://server.example.test/challenge".to_owned()),
-            dynamic_challenge_expiry_minutes: Some(60),
-            dynamic_challenge_max_pending: Some(10),
-        });
-        let mut request = empty_update_profile_request();
-        request.scep_config = Some(ScepUpdateRequest {
-            challenge_type: None,
-            challenge_password: None,
-            include_ca_cert_in_response: Some(true),
-            allow_cert_based_renewal: None,
-            dynamic_challenge_expiry_minutes: None,
-            dynamic_challenge_max_pending: None,
-        });
-        let mut expected = before.clone();
-        let Some(CertificateProfileEnrollmentMetadata::Scep {
-            include_ca_cert_in_response,
-            ..
-        }) = expected.enrollment.as_mut()
-        else {
-            unreachable!();
-        };
-        *include_ca_cert_in_response = true;
-        assert!(enrollment_update_reflected(&expected, &before, &request));
-
-        let request = empty_update_profile_request();
-        assert!(enrollment_update_reflected(&before, &before, &request));
-        let mut drifted = before.clone();
-        drifted.enrollment = None;
-        assert!(!enrollment_update_reflected(&drifted, &before, &request));
-    }
-
-    #[test]
-    fn enrollment_response_pem_accepts_and_canonicalizes_one_terminal_line_ending() {
-        for terminal in ["\n", "\r\n"] {
-            let est = enrollment_from_wire(
-                CertificateProfileEnrollmentType::Est,
-                CONFIG_ID,
-                Some(EstConfigWire {
-                    id: CONFIG_ID.to_owned(),
-                    disable_bootstrap_ca_validation: false,
-                    passphrase: None,
-                    ca_chain: Some(format!("{CA_CERT}{terminal}")),
-                }),
-                None,
-                None,
-                None,
-            )
-            .unwrap()
-            .unwrap();
-            assert!(matches!(
-                est,
-                CertificateProfileEnrollmentMetadata::Est {
-                    ca_chain: Some(chain),
-                    ..
-                } if chain == CA_CERT
-            ));
-
-            let scep = enrollment_from_wire(
-                CertificateProfileEnrollmentType::Scep,
-                CONFIG_ID,
-                None,
-                None,
-                None,
-                Some(ScepConfigWire {
-                    id: CONFIG_ID.to_owned(),
-                    scep_endpoint_url: "https://server.example.test/scep".to_owned(),
-                    ra_certificate_pem: format!("{}{terminal}", profile_certificate_fixture()),
-                    ra_cert_expires_at: "2037-01-01T00:00:00.000Z".to_owned(),
-                    include_ca_cert_in_response: true,
-                    allow_cert_based_renewal: true,
-                    challenge_type: CertificateProfileScepChallengeType::Static,
-                    challenge_endpoint_url: None,
-                    dynamic_challenge_expiry_minutes: None,
-                    dynamic_challenge_max_pending: None,
-                }),
-            )
-            .unwrap()
-            .unwrap();
-            assert!(matches!(
-                scep,
-                CertificateProfileEnrollmentMetadata::Scep {
-                    ra_certificate_pem,
-                    ..
-                } if ra_certificate_pem == profile_certificate_fixture()
-            ));
-        }
-    }
-
-    #[test]
-    fn latest_bundle_pem_accepts_and_canonicalizes_one_terminal_line_ending() {
-        let profile_id = CertificateProfileId::new(PROFILE_ID).unwrap();
-        for terminal in ["\n", "\r\n"] {
-            let certificate = format!("{}{terminal}", profile_certificate_fixture());
-            let certificate_chain = format!("{}{terminal}", profile_issuer_certificate_fixture());
-            let private_key = format!("{}{terminal}", profile_private_key_fixture());
-            let bundle = bundle_from_wire(
-                &profile_id,
-                profile_bundle(
-                    Some(&certificate),
-                    Some(&certificate_chain),
-                    Some(&private_key),
-                    Some("A1B2"),
-                ),
-            )
-            .unwrap()
-            .unwrap();
-            assert_eq!(bundle.certificate, profile_certificate_fixture());
-            assert_eq!(
-                bundle.certificate_chain,
-                profile_issuer_certificate_fixture()
-            );
-            assert_eq!(
-                bundle.private_key.expose_secret(),
-                profile_private_key_fixture()
-            );
-        }
-    }
-
-    #[test]
-    fn bundle_response_contract_accepts_only_complete_well_formed_values() {
-        let profile_id = CertificateProfileId::new(PROFILE_ID).unwrap();
-        assert!(
-            bundle_from_wire(
-                &profile_id,
-                BundleWire {
-                    certificate: None,
-                    certificate_chain: None,
-                    private_key: None,
-                    serial_number: None,
-                },
-            )
-            .unwrap()
-            .is_none()
-        );
-        assert!(
-            bundle_from_wire(
-                &profile_id,
-                profile_bundle(
-                    Some(profile_certificate_fixture()),
-                    Some(profile_issuer_certificate_fixture()),
-                    Some(profile_private_key_fixture()),
-                    Some("A1B2"),
-                ),
-            )
-            .unwrap()
-            .is_some()
-        );
-        for invalid in [
-            profile_bundle(
-                Some(profile_certificate_fixture()),
-                None,
-                Some(profile_private_key_fixture()),
-                Some("A1B2"),
-            ),
-            profile_bundle(
-                Some("not-a-certificate"),
-                Some(profile_issuer_certificate_fixture()),
-                Some(profile_private_key_fixture()),
-                Some("A1B2"),
-            ),
-            profile_bundle(
-                Some(profile_certificate_fixture()),
-                Some("not-a-chain"),
-                Some(profile_private_key_fixture()),
-                Some("A1B2"),
-            ),
-            profile_bundle(
-                Some(profile_certificate_fixture()),
-                Some(profile_issuer_certificate_fixture()),
-                Some("not-a-key"),
-                Some("A1B2"),
-            ),
-            profile_bundle(
-                Some(profile_certificate_fixture()),
-                Some(profile_issuer_certificate_fixture()),
-                Some("-----BEGIN PRIVATE KEY-----\nAQ==\n-----END PRIVATE KEY-----"),
-                Some("A1B2"),
-            ),
-            profile_bundle(
-                Some(profile_certificate_fixture()),
-                Some(profile_issuer_certificate_fixture()),
-                Some(profile_private_key_fixture()),
-                Some(""),
-            ),
-            profile_bundle(
-                Some(profile_certificate_fixture()),
-                Some(profile_issuer_certificate_fixture()),
-                Some(profile_private_key_fixture()),
-                Some("not-hex"),
-            ),
-        ] {
-            assert!(bundle_from_wire(&profile_id, invalid).is_err());
-        }
-    }
-
-    #[test]
-    fn bundle_response_contract_rejects_inconsistent_material() {
-        let profile_id = CertificateProfileId::new(PROFILE_ID).unwrap();
-        for invalid in [
-            profile_bundle(
-                Some(profile_certificate_fixture()),
-                Some(profile_issuer_certificate_fixture()),
-                Some(UNRELATED_PRIVATE_KEY),
-                Some("A1B2"),
-            ),
-            profile_bundle(
-                Some(profile_certificate_fixture()),
-                Some(profile_issuer_certificate_fixture()),
-                Some(profile_private_key_fixture()),
-                Some("A1B3"),
-            ),
-            profile_bundle(
-                Some(profile_certificate_fixture()),
-                Some(CA_CERT),
-                Some(profile_private_key_fixture()),
-                Some("A1B2"),
-            ),
-            profile_bundle(
-                Some(profile_certificate_fixture()),
-                Some(""),
-                Some(profile_private_key_fixture()),
-                Some("A1B2"),
-            ),
-        ] {
-            assert!(bundle_from_wire(&profile_id, invalid).is_err());
-        }
-    }
-
-    #[test]
-    fn bundle_response_contract_rejects_leaf_and_issuer_validity_drift() {
-        let profile_id = CertificateProfileId::new(PROFILE_ID).unwrap();
-        let leaf_der = certificate_bundle_der(profile_certificate_fixture())
-            .unwrap()
-            .pop()
-            .unwrap();
-        let (_, leaf) = X509Certificate::from_der(&leaf_der).unwrap();
-        let issuer_der = certificate_bundle_der(profile_issuer_certificate_fixture())
-            .unwrap()
-            .pop()
-            .unwrap();
-        let (_, issuer) = X509Certificate::from_der(&issuer_der).unwrap();
-        let before_leaf = ASN1Time::from_timestamp(leaf.validity().not_before.timestamp() - 1)
-            .expect("fixture not-before must have a preceding timestamp");
-        let after_issuer = ASN1Time::from_timestamp(issuer.validity().not_after.timestamp() + 1)
-            .expect("fixture not-after must have a following timestamp");
-
-        for validation_time in [before_leaf, after_issuer] {
-            assert!(
-                bundle_from_wire_at(
-                    &profile_id,
-                    profile_bundle(
-                        Some(profile_certificate_fixture()),
-                        Some(profile_issuer_certificate_fixture()),
-                        Some(profile_private_key_fixture()),
-                        Some("A1B2"),
-                    ),
-                    validation_time,
-                )
-                .is_err()
-            );
-        }
-    }
-
-    #[test]
-    fn private_key_matching_supports_each_pinned_der_family() {
-        let rsa = RsaKeyPair::generate(KeySize::Rsa2048).unwrap();
-        let rsa_der = AsDer::<Pkcs8V1Der<'static>>::as_der(&rsa).unwrap();
-        let ec = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap();
-        let elliptic_curve_der = ec.to_pkcs8v1().unwrap();
-        let ed = Ed25519KeyPair::generate().unwrap();
-        let ed25519_der = ed.to_pkcs8v1().unwrap();
-        let ml44 = PqdsaKeyPair::generate(&ML_DSA_44_SIGNING).unwrap();
-        let ml44_der = ml44.to_pkcs8v1().unwrap();
-        let ml65 = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).unwrap();
-        let ml65_der = ml65.to_pkcs8v1().unwrap();
-        let ml87 = PqdsaKeyPair::generate(&ML_DSA_87_SIGNING).unwrap();
-        let ml87_der = ml87.to_pkcs8v1().unwrap();
-        let cases = [
-            (
-                "1.2.840.113549.1.1.1",
-                rsa_der.as_ref(),
-                rsa.public_key().as_ref(),
-            ),
-            (
-                "1.2.840.10045.2.1",
-                elliptic_curve_der.as_ref(),
-                ec.public_key().as_ref(),
-            ),
-            (
-                "1.3.101.112",
-                ed25519_der.as_ref(),
-                ed.public_key().as_ref(),
-            ),
-            (
-                "2.16.840.1.101.3.4.3.17",
-                ml44_der.as_ref(),
-                ml44.public_key().as_ref(),
-            ),
-            (
-                "2.16.840.1.101.3.4.3.18",
-                ml65_der.as_ref(),
-                ml65.public_key().as_ref(),
-            ),
-            (
-                "2.16.840.1.101.3.4.3.19",
-                ml87_der.as_ref(),
-                ml87.public_key().as_ref(),
-            ),
-        ];
-        for (oid, der, public_key) in cases {
-            assert!(private_key_der_matches_public_key(oid, public_key, der));
-            let mut unrelated_public_key = public_key.to_vec();
-            unrelated_public_key[0] ^= 1;
-            assert!(!private_key_der_matches_public_key(
-                oid,
-                &unrelated_public_key,
-                der,
-            ));
-        }
-        assert!(!private_key_der_matches_public_key(
-            "1.2.3.4",
-            rsa.public_key().as_ref(),
-            rsa_der.as_ref(),
-        ));
-
-        let rsa_pem = pem_rfc7468::encode_string(
-            "PRIVATE KEY",
-            pem_rfc7468::LineEnding::LF,
-            rsa_der.as_ref(),
-        )
-        .unwrap();
-        let certificate_der = certificate_bundle_der(profile_certificate_fixture())
-            .unwrap()
-            .pop()
-            .unwrap();
-        let (_, certificate) = X509Certificate::from_der(&certificate_der).unwrap();
-        assert!(!private_key_matches_certificate(&certificate, &rsa_pem));
-    }
-
-    #[test]
-    fn slh_dsa_oid_recognition_covers_the_defined_range() {
-        for oid in [
-            "2.16.840.1.101.3.4.3.20",
-            "2.16.840.1.101.3.4.3.21",
-            "2.16.840.1.101.3.4.3.22",
-            "2.16.840.1.101.3.4.3.23",
-            "2.16.840.1.101.3.4.3.24",
-            "2.16.840.1.101.3.4.3.25",
-            "2.16.840.1.101.3.4.3.26",
-            "2.16.840.1.101.3.4.3.27",
-            "2.16.840.1.101.3.4.3.28",
-            "2.16.840.1.101.3.4.3.29",
-            "2.16.840.1.101.3.4.3.30",
-            "2.16.840.1.101.3.4.3.31",
-        ] {
-            assert!(is_slh_dsa_oid(oid));
-        }
-        for oid in [
-            "2.16.840.1.101.3.4.3.19",
-            "2.16.840.1.101.3.4.3.32",
-            "2.16.840.1.101.3.4.3.20.1",
-        ] {
-            assert!(!is_slh_dsa_oid(oid));
-        }
-    }
-
-    #[test]
-    fn private_key_matching_supports_every_slh_dsa_parameter_set() {
-        macro_rules! assert_parameter_set {
-            ($module:ident, $oid:literal) => {{
-                let (public_key, private_key) = fips205::$module::KG::keygen_with_seeds(
-                    &[1; fips205::$module::N],
-                    &[2; fips205::$module::N],
-                    &[3; fips205::$module::N],
-                );
-                let public_key = public_key.into_bytes();
-                let private_key = private_key.into_bytes();
-                let algorithm = AlgorithmIdentifierRef {
-                    oid: ObjectIdentifier::new_unwrap($oid),
-                    parameters: None,
-                };
-                let mut der_buffer = [0_u8; 256];
-                let der = PrivateKeyInfo::new(algorithm, &private_key)
-                    .encode_to_slice(&mut der_buffer)
-                    .unwrap();
-                assert!(private_key_der_matches_public_key($oid, &public_key, &der,));
-            }};
-        }
-
-        assert_parameter_set!(slh_dsa_sha2_128s, "2.16.840.1.101.3.4.3.20");
-        assert_parameter_set!(slh_dsa_sha2_128f, "2.16.840.1.101.3.4.3.21");
-        assert_parameter_set!(slh_dsa_sha2_192s, "2.16.840.1.101.3.4.3.22");
-        assert_parameter_set!(slh_dsa_sha2_192f, "2.16.840.1.101.3.4.3.23");
-        assert_parameter_set!(slh_dsa_sha2_256s, "2.16.840.1.101.3.4.3.24");
-        assert_parameter_set!(slh_dsa_sha2_256f, "2.16.840.1.101.3.4.3.25");
-        assert_parameter_set!(slh_dsa_shake_128s, "2.16.840.1.101.3.4.3.26");
-        assert_parameter_set!(slh_dsa_shake_128f, "2.16.840.1.101.3.4.3.27");
-        assert_parameter_set!(slh_dsa_shake_192s, "2.16.840.1.101.3.4.3.28");
-        assert_parameter_set!(slh_dsa_shake_192f, "2.16.840.1.101.3.4.3.29");
-        assert_parameter_set!(slh_dsa_shake_256s, "2.16.840.1.101.3.4.3.30");
-        assert_parameter_set!(slh_dsa_shake_256f, "2.16.840.1.101.3.4.3.31");
-    }
-
-    #[test]
-    fn slh_dsa_matching_rejects_unrelated_and_corrupt_private_keys() {
-        const OID: &str = "2.16.840.1.101.3.4.3.21";
-        let (public_key, private_key) = fips205::slh_dsa_sha2_128f::KG::keygen_with_seeds(
-            &[1; fips205::slh_dsa_sha2_128f::N],
-            &[2; fips205::slh_dsa_sha2_128f::N],
-            &[3; fips205::slh_dsa_sha2_128f::N],
-        );
-        let public_key = public_key.into_bytes();
-        let private_key = private_key.into_bytes();
-        let algorithm = AlgorithmIdentifierRef {
-            oid: ObjectIdentifier::new_unwrap(OID),
-            parameters: None,
-        };
-        let mut der_buffer = [0_u8; 256];
-        let der = PrivateKeyInfo::new(algorithm, &private_key)
-            .encode_to_slice(&mut der_buffer)
-            .unwrap();
-        let mut unrelated_public_key = public_key;
-        unrelated_public_key[0] ^= 1;
-        assert!(!private_key_der_matches_public_key(
-            OID,
-            &unrelated_public_key,
-            der,
-        ));
-
-        let mut corrupt_private_key = private_key;
-        corrupt_private_key[0] ^= 1;
-        let mut corrupt_der_buffer = [0_u8; 256];
-        let corrupt_der = PrivateKeyInfo::new(algorithm, &corrupt_private_key)
-            .encode_to_slice(&mut corrupt_der_buffer)
-            .unwrap();
-        assert!(!private_key_der_matches_public_key(
-            OID,
-            &public_key,
-            corrupt_der,
-        ));
-
-        let algorithm_with_parameters = AlgorithmIdentifierRef {
-            oid: ObjectIdentifier::new_unwrap(OID),
-            parameters: Some(AnyRef::NULL),
-        };
-        let mut parameterized_der_buffer = [0_u8; 256];
-        let parameterized_der = PrivateKeyInfo::new(algorithm_with_parameters, &private_key)
-            .encode_to_slice(&mut parameterized_der_buffer)
-            .unwrap();
-        assert!(!private_key_der_matches_public_key(
-            OID,
-            &public_key,
-            parameterized_der,
-        ));
-    }
-
-    #[test]
-    fn eab_response_contract_rejects_partial_or_malformed_values() {
-        let profile_id = CertificateProfileId::new(PROFILE_ID).unwrap();
-        assert!(
-            eab_from_wire(
-                &profile_id,
-                EabWire {
-                    eab_kid: "kid".to_owned(),
-                    eab_secret: crate::SecretValue::new("a"),
-                },
-            )
-            .is_ok()
-        );
-        for (kid, secret) in [("", "a".to_owned()), ("kid", String::new())] {
-            assert!(
-                eab_from_wire(
-                    &profile_id,
-                    EabWire {
-                        eab_kid: kid.to_owned(),
-                        eab_secret: crate::SecretValue::new(secret),
-                    },
-                )
-                .is_err()
-            );
-        }
-    }
-
     #[allow(clippy::too_many_lines)]
     #[tokio::test]
-    async fn azure_templates_require_a_preflighted_azure_ca_before_mutation() {
-        let server = MockServer::start().await;
-        mount_login(&server, "profile-provider-token").await;
-        mount_project(&server).await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/certificate-policies/{POLICY_ID}"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificatePolicy": policy_value()
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let ca_preflight_count = Arc::new(AtomicUsize::new(0));
-        let responder_count = ca_preflight_count.clone();
-        Mock::given(method("GET"))
-            .and(path("/api/v1/cert-manager/ca"))
-            .and(query_param("projectId", PROJECT_ID))
-            .respond_with(move |_: &wiremock::Request| {
-                responder_count.fetch_add(1, Ordering::SeqCst);
-                ResponseTemplate::new(200).set_body_json(json!({
-                    "certificateAuthorities": [
-                        {
-                            "id": "77777777-7777-4777-8777-777777777777",
-                            "projectId": PROJECT_ID,
-                            "name": "unrelated-azure-ca",
-                            "type": "azure-ad-cs",
-                            "status": "active",
-                            "enableDirectIssuance": false
-                        },
-                        {
-                            "id": CA_ID,
-                            "projectId": PROJECT_ID,
-                            "name": "root-ca",
-                            "type": "internal",
-                            "status": "active",
-                            "enableDirectIssuance": false
-                        }
-                    ]
-                }))
-            })
-            .expect(2)
-            .mount(&server)
-            .await;
-        let responder_count = ca_preflight_count;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/certificate-profiles/{PROFILE_ID}"
-            )))
-            .respond_with(move |_: &wiremock::Request| {
-                if responder_count.load(Ordering::SeqCst) == 2 {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "certificateProfile": profile_value("api-profile", "api", None, true)
-                    }))
-                } else {
-                    ResponseTemplate::new(409)
-                }
-            })
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path("/api/v1/cert-manager/certificate-profiles"))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&server)
-            .await;
-        Mock::given(method("PATCH"))
-            .and(path(format!(
-                "/api/v1/cert-manager/certificate-profiles/{PROFILE_ID}"
-            )))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
-            .mount(&server)
-            .await;
-
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let external = CertificateProfileExternalConfig::new(Some("template".to_owned())).unwrap();
-        let creation = CertificateProfileCreation::new(
-            CertificatePolicyId::new(POLICY_ID).unwrap(),
-            CertificateProfileSlug::new("api-profile").unwrap(),
-            None,
-            CertificateProfileIssuer::CertificateAuthority(
-                CertificateAuthorityId::new(CA_ID).unwrap(),
-            ),
-            CertificateProfileEnrollmentConfiguration::Api {
-                auto_renew: false,
-                renew_before_days: None,
-            },
-            Some(external.clone()),
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            client
-                .create_certificate_profile(&project_id, creation)
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidCertificateProfileState
-        );
-
-        let change = CertificateProfileChange::new(
-            None,
-            None,
-            None,
-            Some(CertificateProfileExternalConfigChange::Set(external)),
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            client
-                .update_certificate_profile(
-                    &project_id,
-                    &CertificateProfileId::new(PROFILE_ID).unwrap(),
-                    change,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidCertificateProfileState
-        );
-    }
-
-    #[allow(clippy::too_many_lines)]
-    #[tokio::test]
-    async fn create_update_and_delete_use_exact_preflights_and_mutations() {
+    async fn create_update_and_delete_send_one_typed_request() {
         let server = MockServer::start().await;
         mount_login(&server, "profile-lifecycle-token").await;
-        mount_project(&server).await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/certificate-policies/{POLICY_ID}"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificatePolicy": policy_value()
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/cert-manager/ca"))
-            .and(query_param("projectId", PROJECT_ID))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificateAuthorities": [{
-                    "id": CA_ID,
-                    "projectId": PROJECT_ID,
-                    "name": "root-ca",
-                    "type": "internal",
-                    "status": "active",
-                    "enableDirectIssuance": false
-                }]
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
         let created = profile_value("api-profile", "api", Some("initial"), true);
         Mock::given(method("POST"))
             .and(path("/api/v1/cert-manager/certificate-profiles"))
@@ -5390,7 +2585,7 @@ mod tests {
             .create_certificate_profile(&project_id, creation)
             .await
             .unwrap();
-        assert_eq!(created.id, PROFILE_ID);
+        assert_eq!(created["certificateProfile"]["id"], PROFILE_ID);
 
         let change = CertificateProfileChange::new(
             None,
@@ -5409,204 +2604,79 @@ mod tests {
             .update_certificate_profile(&project_id, &profile_id, change)
             .await
             .unwrap();
-        assert_eq!(updated.description.as_deref(), Some("updated"));
+        assert_eq!(updated["certificateProfile"]["description"], "updated");
         let deleted = client
             .delete_certificate_profile(&project_id, &profile_id)
             .await
             .unwrap();
-        assert_eq!(deleted.description.as_deref(), Some("updated"));
+        assert_eq!(deleted["certificateProfile"]["description"], "updated");
+
+        let change = CertificateProfileChange::new(
+            None,
+            None,
+            Some(CertificateProfileEnrollmentChange::Acme(
+                CertificateProfileAcmeChange {
+                    skip_dns_ownership_verification: Some(false),
+                    skip_eab_binding: None,
+                },
+            )),
+            None,
+            None,
+        )
+        .unwrap();
+        let error = client
+            .update_certificate_profile(&project_id, &profile_id, change)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("needs acme"), "{error}");
     }
 
     #[tokio::test]
-    async fn response_rebinding_profile_list_rejects_every_upstream_filter_drift() {
+    async fn a_scep_password_is_refused_while_challenges_are_dynamic() {
         let server = MockServer::start().await;
-        mount_login(&server, "profile-filter-token").await;
-        for (name, value) in [
-            ("enrollmentType", "acme"),
-            ("issuerType", "self-signed"),
-            ("caId", OTHER_ID),
-            ("applicationId", APPLICATION_ID),
-        ] {
-            Mock::given(method("GET"))
-                .and(path("/api/v1/cert-manager/certificate-profiles"))
-                .and(query_param("projectId", PROJECT_ID))
-                .and(query_param("offset", "0"))
-                .and(query_param("limit", "20"))
-                .and(query_param(name, value))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "certificateProfiles": [profile_value("api-profile", "api", None, true)],
-                    "totalCount": 1
-                })))
-                .expect(1)
-                .mount(&server)
-                .await;
-        }
+        mount_login(&server, "profile-scep-token").await;
+        let mut profile = profile_value("scep-profile", "api", None, true);
+        profile["enrollmentType"] = json!("scep");
+        profile["scepConfig"] = json!({ "challengeType": "dynamic" });
         Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/applications/{APPLICATION_ID}/profiles"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "profiles": [{
-                    "applicationId": APPLICATION_ID,
-                    "profileId": OTHER_ID,
-                    "profileSlug": "other-profile",
-                    "createdAt": "2026-07-21T12:00:00.000Z",
-                    "updatedAt": "2026-07-21T12:00:01.000Z"
-                }]
-            })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "certificateProfile": profile })),
+            )
             .expect(1)
             .mount(&server)
             .await;
-
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let page = PageRequest::new(0, 20).unwrap();
-        let drifted_requests = [
-            CertificateProfileListRequest::new(
-                project_id.clone(),
-                page,
-                None,
-                Some(CertificateProfileEnrollmentType::Acme),
-                None,
-                None,
-                None,
-            )
-            .unwrap(),
-            CertificateProfileListRequest::new(
-                project_id.clone(),
-                page,
-                None,
-                None,
-                Some(CertificateProfileIssuerType::SelfSigned),
-                None,
-                None,
-            )
-            .unwrap(),
-            CertificateProfileListRequest::new(
-                project_id.clone(),
-                page,
-                None,
-                None,
-                None,
-                Some(CertificateAuthorityId::new(OTHER_ID).unwrap()),
-                None,
-            )
-            .unwrap(),
-            CertificateProfileListRequest::new(
-                project_id,
-                page,
-                None,
-                None,
-                None,
-                None,
-                Some(CertificateProfileApplicationId::new(APPLICATION_ID).unwrap()),
-            )
-            .unwrap(),
-        ];
-        for request in drifted_requests {
-            assert_eq!(
-                client.list_certificate_profiles(request).await.unwrap_err(),
-                ResourceError::InvalidCertificateProfileScope
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn response_rebinding_empty_application_page_skips_relationship_read() {
-        let server = MockServer::start().await;
-        mount_login(&server, "profile-empty-application-token").await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/cert-manager/certificate-profiles"))
-            .and(query_param("projectId", PROJECT_ID))
-            .and(query_param("offset", "0"))
-            .and(query_param("limit", "20"))
-            .and(query_param("applicationId", OTHER_ID))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificateProfiles": [],
-                "totalCount": 0
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let empty = client
-            .list_certificate_profiles(
-                CertificateProfileListRequest::new(
-                    CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
-                    PageRequest::new(0, 20).unwrap(),
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(CertificateProfileApplicationId::new(OTHER_ID).unwrap()),
-                )
-                .unwrap(),
+        let change = CertificateProfileChange::new(
+            None,
+            None,
+            Some(CertificateProfileEnrollmentChange::Scep {
+                challenge_type: None,
+                challenge_password: Some(crate::SecretValue::new("fixture-password")),
+                include_ca_cert_in_response: None,
+                allow_cert_based_renewal: None,
+                dynamic_challenge_expiry_minutes: None,
+                dynamic_challenge_max_pending: None,
+            }),
+            None,
+            None,
+        )
+        .unwrap();
+        let error = InfisicalClient::new(settings(&server))
+            .unwrap()
+            .update_certificate_profile(
+                &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
+                &CertificateProfileId::new(PROFILE_ID).unwrap(),
+                change,
             )
             .await
-            .unwrap();
-        assert_eq!(empty.items, [] as [super::CertificateProfile; 0]);
-    }
-
-    #[tokio::test]
-    async fn response_rebinding_certificate_list_rejects_upstream_status_drift() {
-        let server = MockServer::start().await;
-        mount_login(&server, "profile-certificate-filter-token").await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/certificate-profiles/{PROFILE_ID}"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificateProfile": profile_value("api-profile", "api", None, true)
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/certificate-profiles/{PROFILE_ID}/certificates"
-            )))
-            .and(query_param("offset", "0"))
-            .and(query_param("limit", "20"))
-            .and(query_param("status", "revoked"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [{
-                    "id": CERTIFICATE_ID,
-                    "serialNumber": "A1B2",
-                    "cn": "service.example.test",
-                    "status": "active",
-                    "notBefore": "2026-07-21T12:00:00.000Z",
-                    "notAfter": "2027-07-21T12:00:00.000Z",
-                    "revokedAt": null,
-                    "createdAt": "2026-07-21T12:00:00.000Z"
-                }]
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
-            client
-                .list_certificate_profile_certificates(
-                    CertificateProfileCertificateListRequest::new(
-                        CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
-                        CertificateProfileId::new(PROFILE_ID).unwrap(),
-                        PageRequest::new(0, 20).unwrap(),
-                        Some(CertificateProfileCertificateStatus::Revoked),
-                        None,
-                    )
-                    .unwrap(),
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidCertificateProfileScope
-        );
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("needs static"), "{error}");
     }
 
     #[allow(clippy::too_many_lines)]
     #[tokio::test]
-    async fn all_read_routes_are_bounded_scoped_and_secret_explicit() {
+    async fn every_read_returns_the_reply_except_the_stored_passphrase_hash() {
         let server = MockServer::start().await;
         mount_login(&server, "profile-read-token").await;
         Mock::given(method("GET"))
@@ -5706,11 +2776,13 @@ mod tests {
             )
             .await
             .unwrap();
-        let serialized = serde_json::to_string(&profiles).unwrap();
-        assert!(!serialized.contains("profile-passphrase-canary"));
         assert_eq!(
-            profiles.items[0].enrollment_type,
-            CertificateProfileEnrollmentType::Est
+            profiles.items[0]["estConfig"],
+            json!({
+                "id": CONFIG_ID,
+                "disableBootstrapCaValidation": false,
+                "passphrase": "profile-passphrase-canary"
+            })
         );
         let by_slug = client
             .get_certificate_profile_by_slug(
@@ -5719,7 +2791,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(by_slug.id, PROFILE_ID);
+        assert_eq!(by_slug["certificateProfile"]["id"], PROFILE_ID);
         let certificates = client
             .list_certificate_profile_certificates(
                 CertificateProfileCertificateListRequest::new(
@@ -5733,20 +2805,17 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(certificates.items[0].serial_number, "A1B2");
+        assert_eq!(certificates.items[0]["serialNumber"], "A1B2");
         let bundle = client
             .reveal_certificate_profile_latest_bundle(&project_id, &profile_id)
             .await
-            .unwrap()
             .unwrap();
-        assert_eq!(
-            bundle.private_key.expose_secret(),
-            profile_private_key_fixture()
-        );
+        assert_eq!(bundle["privateKey"], profile_private_key_fixture());
         let eab = client
             .reveal_certificate_profile_eab_secret(&project_id, &profile_id)
             .await
             .unwrap();
-        assert_eq!(eab.eab_secret.expose_secret(), "eab-secret-canary");
+        assert_eq!(eab["eabKid"], "kid-123");
+        assert_eq!(eab["eabSecret"], "eab-secret-canary");
     }
 }

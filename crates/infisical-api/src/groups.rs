@@ -1,97 +1,15 @@
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use crate::{
-    ClientError, GroupId, IdentityId, InfisicalClient, MutationOperation, Page, PageRequest,
-    ProjectId, ProjectMembershipRole, ProjectMembershipRoleSet, ProjectMembershipRoles,
-    ReadOperation, ResourceError, RoleSlug,
+    GroupId, IdentityId, InfisicalClient, MutationOperation, Page, PageRequest, ProjectId,
+    ProjectMembershipRoles, ReadOperation, ResourceError, RoleSlug,
     client::{ApiVersion, Endpoint, sealed},
     project_memberships::RoleRequest,
-    resources::paginate,
+    reply::{local_page, upstream_page},
 };
-
-/// One organization group and its organization-level role assignment.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Group {
-    /// Opaque group identifier.
-    pub id: String,
-    /// Opaque owning organization identifier.
-    pub org_id: String,
-    /// Human-readable group name.
-    pub name: String,
-    /// Stable group slug.
-    pub slug: String,
-    /// Built-in or custom organization-role slug.
-    pub role: String,
-    /// Role-assignment identifier when returned by Infisical.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub role_id: Option<String>,
-    /// Custom organization-role slug when the group uses one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custom_role_slug: Option<String>,
-    /// Creation timestamp returned by Infisical.
-    pub created_at: String,
-    /// Last-update timestamp returned by Infisical.
-    pub updated_at: String,
-}
-
-/// Non-secret human-user metadata embedded in a group membership.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct GroupUser {
-    /// Opaque user identifier.
-    pub id: String,
-    /// Optional first name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub first_name: Option<String>,
-    /// Optional last name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_name: Option<String>,
-    /// Optional email address.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub email: Option<String>,
-    /// Stable username.
-    pub username: String,
-}
-
-/// One principal assigned to an organization group.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "type")]
-pub enum GroupMember {
-    /// Human user assigned to the group.
-    #[serde(rename = "user", rename_all = "camelCase")]
-    User {
-        /// Opaque user identifier repeated by the pinned response.
-        id: String,
-        /// Timestamp when the user joined the group.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        joined_group_at: Option<String>,
-        /// Sanitized user metadata.
-        user: GroupUser,
-    },
-    /// Machine identity assigned to the group.
-    #[serde(rename = "machineIdentity", rename_all = "camelCase")]
-    MachineIdentity {
-        /// Opaque identity identifier repeated by the pinned response.
-        id: String,
-        /// Timestamp when the identity joined the group.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        joined_group_at: Option<String>,
-        /// Minimal non-secret identity metadata.
-        machine_identity: GroupIdentity,
-    },
-}
-
-/// Minimal non-secret machine-identity metadata embedded in a group membership.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct GroupIdentity {
-    /// Opaque machine-identity identifier.
-    pub id: String,
-    /// Machine-identity display name.
-    pub name: String,
-}
 
 /// Principal type selected by a group-member listing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -111,14 +29,6 @@ impl GroupMemberTypeFilter {
             Self::All => None,
             Self::Users => Some("users"),
             Self::MachineIdentities => Some("machineIdentities"),
-        }
-    }
-
-    fn accepts(self, member: &GroupMember) -> bool {
-        match self {
-            Self::All => true,
-            Self::Users => matches!(member, GroupMember::User { .. }),
-            Self::MachineIdentities => matches!(member, GroupMember::MachineIdentity { .. }),
         }
     }
 }
@@ -143,88 +53,6 @@ impl GroupProjectFilter {
             Self::Unassigned => Some("unassignedProjects"),
         }
     }
-
-    fn accepts(self, project: &GroupProject) -> bool {
-        match self {
-            Self::All => true,
-            Self::Assigned => project.joined_group_at.is_some(),
-            Self::Unassigned => project.joined_group_at.is_none(),
-        }
-    }
-}
-
-/// One organization project and its assignment state for a group.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct GroupProject {
-    /// Opaque project identifier.
-    pub id: String,
-    /// Human-readable project name.
-    pub name: String,
-    /// Stable project slug.
-    pub slug: String,
-    /// Optional project description.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    /// Infisical project family.
-    #[serde(rename = "type")]
-    pub project_type: String,
-    /// Timestamp when the group joined the project; null means unassigned.
-    #[serde(default)]
-    pub joined_group_at: Option<String>,
-}
-
-/// Minimal organization-group metadata embedded in a project membership.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct GroupReference {
-    /// Opaque group identifier.
-    pub id: String,
-    /// Human-readable group name.
-    pub name: String,
-    /// Stable group slug.
-    pub slug: String,
-    /// Owning organization identifier when returned by Infisical.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub org_id: Option<String>,
-}
-
-/// One organization's group membership and role assignments in a project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectGroupMembership {
-    /// Opaque project-membership identifier.
-    pub id: String,
-    /// Opaque group identifier.
-    pub group_id: String,
-    /// Opaque project identifier.
-    pub project_id: String,
-    /// Group metadata embedded by Infisical.
-    pub group: GroupReference,
-    /// Complete current project-role assignments.
-    pub roles: Vec<ProjectMembershipRole>,
-    /// Creation timestamp returned by Infisical.
-    pub created_at: String,
-    /// Last-update timestamp returned by Infisical.
-    pub updated_at: String,
-}
-
-/// Membership in the authenticated organization, including parent organization groups.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct OrganizationGroupMembership {
-    /// Opaque organization membership identifier.
-    pub id: String,
-    /// Group that holds this membership.
-    pub group_id: String,
-    /// Group metadata. A linked group can belong to the parent organization.
-    pub group: GroupReference,
-    /// Current organization role assignments.
-    pub roles: Vec<ProjectMembershipRole>,
-    /// Creation timestamp reported by Infisical.
-    pub created_at: String,
-    /// Last update reported by Infisical.
-    pub updated_at: String,
 }
 
 /// Group metadata to set. Omitted fields are left to Infisical.
@@ -279,65 +107,27 @@ impl GroupChanges {
     }
 }
 
-/// Machine identity returned by a group membership change.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-pub struct GroupIdentityReceipt {
-    /// Identifier of the affected machine identity.
-    pub id: String,
-}
-
-/// Project membership removed by Infisical.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectGroupRemoval {
-    /// Removed membership identifier.
-    pub id: String,
-    /// Project from which the group was removed.
-    pub project_id: String,
-    /// Group whose project access was removed.
-    pub group_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RemovedMembership {
-    group_membership: ProjectGroupRemoval,
-}
-
 #[derive(Serialize)]
 struct OrganizationPage {
     offset: u32,
     limit: usize,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct OrganizationPageResponse {
-    group_memberships: Vec<OrganizationGroupMembership>,
-    total_count: u64,
-}
-
 struct ListOrganizationMemberships;
 impl sealed::Sealed for ListOrganizationMemberships {}
 impl ReadOperation for ListOrganizationMemberships {
     type Query = OrganizationPage;
-    type Output = OrganizationPageResponse;
+    type Output = Value;
     fn endpoint(_: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V1, "organizations/memberships/groups")
     }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct OrganizationMembershipResponse {
-    group_membership: OrganizationGroupMembership,
 }
 
 struct GetOrganizationMembership;
 impl sealed::Sealed for GetOrganizationMembership {}
 impl ReadOperation for GetOrganizationMembership {
     type Query = GroupQuery;
-    type Output = OrganizationMembershipResponse;
+    type Output = Value;
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
             ApiVersion::V1,
@@ -382,12 +172,12 @@ fn assignment_path<'a>(project: &'a str, group: &'a str) -> [&'a str; 5] {
 }
 
 macro_rules! group_mutation {
-    ($op:ident, $method:ident, $input:ty, $output:ty, $body:literal, |$arg:ident| $segments:expr) => {
+    ($op:ident, $method:ident, $input:ty, $body:literal, |$arg:ident| $segments:expr) => {
         struct $op;
         impl sealed::Sealed for $op {}
         impl MutationOperation for $op {
             type Input = $input;
-            type Output = $output;
+            type Output = Value;
             fn method() -> Method {
                 Method::$method
             }
@@ -401,71 +191,32 @@ macro_rules! group_mutation {
     };
 }
 
-group_mutation!(
-    CreateGroup,
-    POST,
-    GroupChanges,
-    GroupReference,
-    true,
-    |_q| ["groups"]
-);
-group_mutation!(
-    UpdateGroup,
-    PATCH,
-    UpdateGroupRequest,
-    GroupReference,
-    true,
-    |q| ["groups", q.group_id.as_str()]
-);
-group_mutation!(
-    DeleteGroup,
-    DELETE,
-    GroupQuery,
-    GroupReference,
-    false,
-    |q| ["groups", &q.group_id]
-);
-group_mutation!(AddUser, POST, MemberRequest, GroupUser, false, |q| q
+group_mutation!(CreateGroup, POST, GroupChanges, true, |_q| ["groups"]);
+group_mutation!(UpdateGroup, PATCH, UpdateGroupRequest, true, |q| [
+    "groups",
+    q.group_id.as_str()
+]);
+group_mutation!(DeleteGroup, DELETE, GroupQuery, false, |q| [
+    "groups",
+    &q.group_id
+]);
+group_mutation!(AddUser, POST, MemberRequest, false, |q| q.path("users"));
+group_mutation!(RemoveUser, DELETE, MemberRequest, false, |q| q
     .path("users"));
-group_mutation!(RemoveUser, DELETE, MemberRequest, GroupUser, false, |q| q
-    .path("users"));
-group_mutation!(
-    AddIdentity,
-    POST,
-    MemberRequest,
-    GroupIdentityReceipt,
-    false,
-    |q| q.path("machine-identities")
-);
-group_mutation!(
-    RemoveIdentity,
-    DELETE,
-    MemberRequest,
-    GroupIdentityReceipt,
-    false,
-    |q| q.path("machine-identities")
-);
-group_mutation!(
-    CreateMembership,
-    POST,
-    ProjectAssignment,
-    ProjectGroupMembershipResponse,
-    true,
-    |q| assignment_path(q.project_id.as_str(), q.group_id.as_str())
-);
-group_mutation!(
-    UpdateMembership,
-    PATCH,
-    ProjectAssignment,
-    ProjectMembershipRoleSet,
-    true,
-    |q| assignment_path(q.project_id.as_str(), q.group_id.as_str())
-);
+group_mutation!(AddIdentity, POST, MemberRequest, false, |q| q
+    .path("machine-identities"));
+group_mutation!(RemoveIdentity, DELETE, MemberRequest, false, |q| q
+    .path("machine-identities"));
+group_mutation!(CreateMembership, POST, ProjectAssignment, true, |q| {
+    assignment_path(q.project_id.as_str(), q.group_id.as_str())
+});
+group_mutation!(UpdateMembership, PATCH, ProjectAssignment, true, |q| {
+    assignment_path(q.project_id.as_str(), q.group_id.as_str())
+});
 group_mutation!(
     RemoveMembership,
     DELETE,
     ProjectGroupMembershipQuery,
-    RemovedMembership,
     false,
     |q| assignment_path(&q.project_id, &q.group_id)
 );
@@ -479,7 +230,7 @@ impl sealed::Sealed for ListGroups {}
 
 impl ReadOperation for ListGroups {
     type Query = EmptyQuery;
-    type Output = Vec<Group>;
+    type Output = Value;
 
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V1, "groups")
@@ -498,7 +249,7 @@ impl sealed::Sealed for GetGroup {}
 
 impl ReadOperation for GetGroup {
     type Query = GroupQuery;
-    type Output = Group;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -519,20 +270,13 @@ struct GroupMembersQuery {
     member_type_filter: Option<&'static str>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GroupMembersResponse {
-    members: Vec<GroupMember>,
-    total_count: u64,
-}
-
 struct ListGroupMembers;
 
 impl sealed::Sealed for ListGroupMembers {}
 
 impl ReadOperation for ListGroupMembers {
     type Query = GroupMembersQuery;
-    type Output = GroupMembersResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -559,20 +303,13 @@ struct GroupProjectsQuery {
     order_direction: &'static str,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GroupProjectsResponse {
-    projects: Vec<GroupProject>,
-    total_count: u64,
-}
-
 struct ListGroupProjects;
 
 impl sealed::Sealed for ListGroupProjects {}
 
 impl ReadOperation for ListGroupProjects {
     type Query = GroupProjectsQuery;
-    type Output = GroupProjectsResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -584,12 +321,6 @@ impl ReadOperation for ListGroupProjects {
             ],
         )
     }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ProjectGroupMembershipsResponse {
-    group_memberships: Vec<ProjectGroupMembership>,
 }
 
 #[derive(Serialize)]
@@ -604,7 +335,7 @@ impl sealed::Sealed for ListProjectGroupMemberships {}
 
 impl ReadOperation for ListProjectGroupMemberships {
     type Query = ProjectGroupMembershipsQuery;
-    type Output = ProjectGroupMembershipsResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -627,19 +358,13 @@ struct ProjectGroupMembershipQuery {
     group_id: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ProjectGroupMembershipResponse {
-    group_membership: ProjectGroupMembership,
-}
-
 struct GetProjectGroupMembership;
 
 impl sealed::Sealed for GetProjectGroupMembership {}
 
 impl ReadOperation for GetProjectGroupMembership {
     type Query = ProjectGroupMembershipQuery;
-    type Output = ProjectGroupMembershipResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -647,20 +372,6 @@ impl ReadOperation for GetProjectGroupMembership {
             assignment_path(&query.project_id, &query.group_id),
         )
     }
-}
-
-fn validate_membership_scope(
-    membership: &ProjectGroupMembership,
-    project_id: &ProjectId,
-    group_id: Option<&GroupId>,
-) -> Result<(), ResourceError> {
-    if membership.project_id != project_id.as_str()
-        || membership.group_id != membership.group.id
-        || group_id.is_some_and(|group_id| membership.group_id != group_id.as_str())
-    {
-        return Err(ResourceError::InvalidGroupMembershipScope);
-    }
-    Ok(())
 }
 
 /// The specific membership change requested for a group principal.
@@ -680,7 +391,7 @@ impl InfisicalClient {
     pub async fn list_organization_group_memberships(
         &self,
         page: PageRequest,
-    ) -> Result<Page<OrganizationGroupMembership>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let page = page.clamped_to(100);
         let result = self
             .execute_read::<ListOrganizationMemberships>(&OrganizationPage {
@@ -688,18 +399,12 @@ impl InfisicalClient {
                 limit: page.limit(),
             })
             .await?;
-        if result
-            .group_memberships
-            .iter()
-            .any(|m| m.group_id != m.group.id)
-        {
-            return Err(ResourceError::InvalidGroupMembershipScope);
-        }
-        Ok(Page::new(
+        upstream_page(
+            "organizationGroupMemberships.list",
+            result,
+            "groupMemberships",
             page,
-            result.group_memberships,
-            Some(result.total_count),
-        )?)
+        )
     }
 
     /// Get a group membership in the authenticated organization.
@@ -709,16 +414,12 @@ impl InfisicalClient {
     pub async fn get_organization_group_membership(
         &self,
         group: &GroupId,
-    ) -> Result<OrganizationGroupMembership, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let membership = self
             .execute_read::<GetOrganizationMembership>(&GroupQuery {
                 group_id: group.as_str().to_owned(),
             })
-            .await?
-            .group_membership;
-        if membership.group_id != group.as_str() || membership.group.id != membership.group_id {
-            return Err(ResourceError::InvalidGroupMembershipScope);
-        }
+            .await?;
         Ok(membership)
     }
 
@@ -726,26 +427,11 @@ impl InfisicalClient {
     ///
     /// # Errors
     /// Returns a validation or client error.
-    pub async fn create_group(
-        &self,
-        changes: &GroupChanges,
-    ) -> Result<GroupReference, ResourceError> {
+    pub async fn create_group(&self, changes: &GroupChanges) -> Result<Value, ResourceError> {
         changes
             .validate(true)
             .map_err(ResourceError::InvalidGroupInput)?;
         let result = self.execute_mutation::<CreateGroup>(changes).await?;
-        if result.id.is_empty()
-            || changes.name.as_ref() != Some(&result.name)
-            || changes
-                .slug
-                .as_ref()
-                .is_some_and(|slug| *slug != result.slug)
-        {
-            return Err(ClientError::InvalidMutationResponse(
-                "the returned group or membership differs from the requested one".into(),
-            )
-            .into());
-        }
         Ok(result)
     }
 
@@ -757,7 +443,7 @@ impl InfisicalClient {
         &self,
         group: &GroupId,
         changes: GroupChanges,
-    ) -> Result<GroupReference, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         changes
             .validate(false)
             .map_err(ResourceError::InvalidGroupInput)?;
@@ -766,15 +452,6 @@ impl InfisicalClient {
             changes,
         };
         let result = self.execute_mutation::<UpdateGroup>(&request).await?;
-        if result.id != group.as_str()
-            || request.changes.name.is_some_and(|name| name != result.name)
-            || request.changes.slug.is_some_and(|slug| slug != result.slug)
-        {
-            return Err(ClientError::InvalidMutationResponse(
-                "the returned group or membership differs from the requested one".into(),
-            )
-            .into());
-        }
         Ok(result)
     }
 
@@ -782,18 +459,12 @@ impl InfisicalClient {
     ///
     /// # Errors
     /// Returns a client or scope error.
-    pub async fn delete_group(&self, group: &GroupId) -> Result<GroupReference, ResourceError> {
+    pub async fn delete_group(&self, group: &GroupId) -> Result<Value, ResourceError> {
         let result = self
             .execute_mutation::<DeleteGroup>(&GroupQuery {
                 group_id: group.as_str().to_owned(),
             })
             .await?;
-        if result.id != group.as_str() {
-            return Err(ClientError::InvalidMutationResponse(
-                "the returned group or membership differs from the requested one".into(),
-            )
-            .into());
-        }
         Ok(result)
     }
 
@@ -806,7 +477,7 @@ impl InfisicalClient {
         group: &GroupId,
         username: String,
         change: GroupMemberChange,
-    ) -> Result<GroupUser, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         if username.is_empty()
             || username.trim() != username
             || matches!(username.as_str(), "." | "..")
@@ -825,12 +496,6 @@ impl InfisicalClient {
             GroupMemberChange::Add => self.execute_mutation::<AddUser>(&request).await?,
             GroupMemberChange::Remove => self.execute_mutation::<RemoveUser>(&request).await?,
         };
-        if user.username != request.member {
-            return Err(ClientError::InvalidMutationResponse(
-                "the returned group or membership differs from the requested one".into(),
-            )
-            .into());
-        }
         Ok(user)
     }
 
@@ -843,7 +508,7 @@ impl InfisicalClient {
         group: &GroupId,
         identity: &IdentityId,
         change: GroupMemberChange,
-    ) -> Result<GroupIdentityReceipt, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let request = MemberRequest {
             group_id: group.clone(),
             member: identity.as_str().to_owned(),
@@ -852,12 +517,6 @@ impl InfisicalClient {
             GroupMemberChange::Add => self.execute_mutation::<AddIdentity>(&request).await?,
             GroupMemberChange::Remove => self.execute_mutation::<RemoveIdentity>(&request).await?,
         };
-        if result.id != identity.as_str() {
-            return Err(ClientError::InvalidMutationResponse(
-                "the returned group or membership differs from the requested one".into(),
-            )
-            .into());
-        }
         Ok(result)
     }
 
@@ -870,17 +529,14 @@ impl InfisicalClient {
         project: &ProjectId,
         group: &GroupId,
         roles: ProjectMembershipRoles,
-    ) -> Result<ProjectGroupMembership, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let result = self
             .execute_mutation::<CreateMembership>(&ProjectAssignment {
                 project_id: project.clone(),
                 group_id: group.clone(),
                 roles: roles.into_requests(),
             })
-            .await?
-            .group_membership;
-        validate_membership_scope(&result, project, Some(group))
-            .map_err(|error| ClientError::InvalidMutationResponse(error.to_string()))?;
+            .await?;
         Ok(result)
     }
 
@@ -893,25 +549,13 @@ impl InfisicalClient {
         project: &ProjectId,
         group: &GroupId,
         roles: ProjectMembershipRoles,
-    ) -> Result<ProjectMembershipRoleSet, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let request = ProjectAssignment {
             project_id: project.clone(),
             group_id: group.clone(),
             roles: roles.into_requests(),
         };
         let result = self.execute_mutation::<UpdateMembership>(&request).await?;
-        if result.roles.len() != request.roles.len()
-            || result.roles.iter().any(|r| {
-                r.is_temporary
-                    || r.project_membership_id.is_none()
-                    || r.project_membership_id != result.roles[0].project_membership_id
-            })
-        {
-            return Err(ClientError::InvalidMutationResponse(
-                "the returned group or membership differs from the requested one".into(),
-            )
-            .into());
-        }
         Ok(result)
     }
 
@@ -923,20 +567,13 @@ impl InfisicalClient {
         &self,
         project: &ProjectId,
         group: &GroupId,
-    ) -> Result<ProjectGroupRemoval, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let result = self
             .execute_mutation::<RemoveMembership>(&ProjectGroupMembershipQuery {
                 project_id: project.as_str().to_owned(),
                 group_id: group.as_str().to_owned(),
             })
-            .await?
-            .group_membership;
-        if result.project_id != project.as_str() || result.group_id != group.as_str() {
-            return Err(ClientError::InvalidMutationResponse(
-                "the returned group or membership differs from the requested one".into(),
-            )
-            .into());
-        }
+            .await?;
         Ok(result)
     }
 
@@ -945,9 +582,9 @@ impl InfisicalClient {
     /// # Errors
     ///
     /// Returns a typed client or pagination error.
-    pub async fn list_groups(&self, page: PageRequest) -> Result<Page<Group>, ResourceError> {
+    pub async fn list_groups(&self, page: PageRequest) -> Result<Page<Value>, ResourceError> {
         let groups = self.execute_read::<ListGroups>(&EmptyQuery).await?;
-        paginate(page, groups)
+        local_page("groups.list", json!({ "groups": groups }), "groups", page)
     }
 
     /// Get one organization group by exact identifier.
@@ -955,15 +592,12 @@ impl InfisicalClient {
     /// # Errors
     ///
     /// Returns a typed client error.
-    pub async fn get_group(&self, group_id: &GroupId) -> Result<Group, ResourceError> {
+    pub async fn get_group(&self, group_id: &GroupId) -> Result<Value, ResourceError> {
         let group = self
             .execute_read::<GetGroup>(&GroupQuery {
                 group_id: group_id.as_str().to_owned(),
             })
             .await?;
-        if group.id != group_id.as_str() {
-            return Err(ResourceError::InvalidGroupResponse);
-        }
         Ok(group)
     }
 
@@ -977,7 +611,7 @@ impl InfisicalClient {
         group_id: &GroupId,
         member_type: GroupMemberTypeFilter,
         page: PageRequest,
-    ) -> Result<Page<GroupMember>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let page = page.clamped_to(100);
         let response = self
             .execute_read::<ListGroupMembers>(&GroupMembersQuery {
@@ -987,24 +621,7 @@ impl InfisicalClient {
                 member_type_filter: member_type.upstream(),
             })
             .await?;
-        if response.members.iter().any(|member| {
-            !member_type.accepts(member)
-                || match member {
-                    GroupMember::User { id, user, .. } => id != &user.id,
-                    GroupMember::MachineIdentity {
-                        id,
-                        machine_identity,
-                        ..
-                    } => id != &machine_identity.id,
-                }
-        }) {
-            return Err(ResourceError::InvalidGroupResponse);
-        }
-        Ok(Page::new(
-            page,
-            response.members,
-            Some(response.total_count),
-        )?)
+        upstream_page("groups.members.list", response, "members", page)
     }
 
     /// List one bounded upstream page of organization projects and group assignment state.
@@ -1017,7 +634,7 @@ impl InfisicalClient {
         group_id: &GroupId,
         filter: GroupProjectFilter,
         page: PageRequest,
-    ) -> Result<Page<GroupProject>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let page = page.clamped_to(100);
         let response = self
             .execute_read::<ListGroupProjects>(&GroupProjectsQuery {
@@ -1029,18 +646,7 @@ impl InfisicalClient {
                 order_direction: "asc",
             })
             .await?;
-        if response
-            .projects
-            .iter()
-            .any(|project| !filter.accepts(project))
-        {
-            return Err(ResourceError::InvalidGroupProjectAssignment);
-        }
-        Ok(Page::new(
-            page,
-            response.projects,
-            Some(response.total_count),
-        )?)
+        upstream_page("groups.projects.list", response, "projects", page)
     }
 
     /// List a locally bounded page of group memberships for one project.
@@ -1052,16 +658,18 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         page: PageRequest,
-    ) -> Result<Page<ProjectGroupMembership>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let response = self
             .execute_read::<ListProjectGroupMemberships>(&ProjectGroupMembershipsQuery {
                 project_id: project_id.as_str().to_owned(),
             })
             .await?;
-        for membership in &response.group_memberships {
-            validate_membership_scope(membership, project_id, None)?;
-        }
-        paginate(page, response.group_memberships)
+        local_page(
+            "projectGroupMemberships.list",
+            response,
+            "groupMemberships",
+            page,
+        )
     }
 
     /// Get one group membership by exact project and group identifiers.
@@ -1073,15 +681,14 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         group_id: &GroupId,
-    ) -> Result<ProjectGroupMembership, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<GetProjectGroupMembership>(&ProjectGroupMembershipQuery {
                 project_id: project_id.as_str().to_owned(),
                 group_id: group_id.as_str().to_owned(),
             })
             .await?;
-        validate_membership_scope(&response.group_membership, project_id, Some(group_id))?;
-        Ok(response.group_membership)
+        Ok(response)
     }
 }
 
@@ -1093,9 +700,9 @@ mod tests {
         matchers::{header, method, path, query_param},
     };
 
-    use super::{GroupMember, GroupMemberTypeFilter, GroupProject, GroupProjectFilter};
+    use super::{GroupMemberTypeFilter, GroupProjectFilter};
     use crate::{
-        GroupId, InfisicalClient, PageRequest, ProjectId, ResourceError,
+        GroupId, InfisicalClient, PageRequest, ProjectId,
         test_support::{mount_login, settings},
     };
 
@@ -1140,13 +747,12 @@ mod tests {
             .list_groups(PageRequest::new(1, 1).unwrap())
             .await
             .unwrap();
-        assert_eq!(groups.items[0].id, "group-2");
+        assert_eq!(groups.items, [group_fixture("group-2", None)]);
         assert_eq!(groups.total, Some(2));
         assert!(groups.next.is_none());
 
         let group = client.get_group(&group_id).await.unwrap();
-        assert_eq!(group.custom_role_slug.as_deref(), Some("auditor"));
-        assert_eq!(group.org_id, "org-1");
+        assert_eq!(group, group_fixture("group-1", Some("auditor")));
 
         let members = client
             .list_group_members(
@@ -1158,10 +764,7 @@ mod tests {
             .unwrap();
         assert_eq!(members.total, Some(2));
         assert_eq!(members.next, Some(PageRequest::new(1, 1).unwrap()));
-        assert!(matches!(
-            &members.items[0],
-            GroupMember::User { user, .. } if user.username == "ada@example.test"
-        ));
+        assert_eq!(members.items[0]["user"]["username"], "ada@example.test");
 
         let projects = client
             .list_group_projects(
@@ -1171,8 +774,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(projects.items[0].project_type, "secret-manager");
-        assert!(projects.items[0].joined_group_at.is_some());
+        assert_eq!(projects.items[0]["type"], "secret-manager");
         assert!(projects.next.is_none());
     }
 
@@ -1248,11 +850,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn project_group_memberships_validate_the_explicit_project_and_group_scope() {
+    async fn project_group_memberships_are_returned_as_infisical_sent_them() {
         let server = MockServer::start().await;
         mount_login(&server, "membership-token").await;
-        let mut mismatched_embedded_group = membership_fixture("project-1", "group-bad-embedded");
-        mismatched_embedded_group["group"]["id"] = json!("group-other");
 
         Mock::given(method("GET"))
             .and(path("/api/v1/projects/project-1/memberships/groups"))
@@ -1274,40 +874,6 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        Mock::given(method("GET"))
-            .and(path(
-                "/api/v1/projects/project-1/memberships/groups/group-bad-project",
-            ))
-            .and(header("authorization", "Bearer membership-token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "groupMembership": membership_fixture("project-2", "group-bad-project")
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(
-                "/api/v1/projects/project-1/memberships/groups/group-bad-request",
-            ))
-            .and(header("authorization", "Bearer membership-token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "groupMembership": membership_fixture("project-1", "group-other")
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(
-                "/api/v1/projects/project-1/memberships/groups/group-bad-embedded",
-            ))
-            .and(header("authorization", "Bearer membership-token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "groupMembership": mismatched_embedded_group
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
         let client = InfisicalClient::new(settings(&server)).unwrap();
         let project_id = ProjectId::new("project-1").unwrap();
         let group_id = GroupId::new("group-1").unwrap();
@@ -1316,139 +882,24 @@ mod tests {
             .list_project_group_memberships(&project_id, PageRequest::new(0, 1).unwrap())
             .await
             .unwrap();
-        assert_eq!(memberships.items[0].roles[0].role, "viewer");
+        assert_eq!(
+            memberships.items,
+            [membership_fixture("project-1", "group-1")]
+        );
         assert_eq!(memberships.total, Some(1));
 
         let membership = client
             .get_project_group_membership(&project_id, &group_id)
             .await
             .unwrap();
-        assert_eq!(membership.group.slug, "operators");
-
-        for invalid_group_id in [
-            "group-bad-project",
-            "group-bad-request",
-            "group-bad-embedded",
-        ] {
-            assert_eq!(
-                client
-                    .get_project_group_membership(
-                        &project_id,
-                        &GroupId::new(invalid_group_id).unwrap(),
-                    )
-                    .await
-                    .unwrap_err(),
-                ResourceError::InvalidGroupMembershipScope,
-                "{invalid_group_id}"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn group_reads_reject_mismatched_exact_ids_filters_and_embedded_member_ids() {
-        let server = MockServer::start().await;
-        mount_login(&server, "invalid-group-token").await;
-
-        Mock::given(method("GET"))
-            .and(path("/api/v1/groups/group-bad"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(group_fixture("group-other", None)),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/groups/group-bad/members"))
-            .and(query_param("offset", "0"))
-            .and(query_param("limit", "1"))
-            .and(query_param("memberTypeFilter", "users"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "members": [{
-                    "id": "identity-1",
-                    "joinedGroupAt": "2026-01-02T00:00:00.000Z",
-                    "type": "machineIdentity",
-                    "machineIdentity": {"id": "identity-1", "name": "automation"}
-                }],
-                "totalCount": 1
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/groups/group-embedded/members"))
-            .and(query_param("offset", "0"))
-            .and(query_param("limit", "1"))
-            .and(query_param("memberTypeFilter", "machineIdentities"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "members": [{
-                    "id": "identity-1",
-                    "joinedGroupAt": "2026-01-02T00:00:00.000Z",
-                    "type": "machineIdentity",
-                    "machineIdentity": {"id": "identity-other", "name": "automation"}
-                }],
-                "totalCount": 1
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/groups/group-bad/projects"))
-            .and(query_param("offset", "0"))
-            .and(query_param("limit", "1"))
-            .and(query_param("filter", "assignedProjects"))
-            .and(query_param("orderBy", "name"))
-            .and(query_param("orderDirection", "asc"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "projects": [{
-                    "id": "project-1",
-                    "name": "Payments",
-                    "slug": "payments",
-                    "description": null,
-                    "type": "secret-manager",
-                    "joinedGroupAt": null
-                }],
-                "totalCount": 1
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let group_id = GroupId::new("group-bad").unwrap();
-        let page = PageRequest::new(0, 1).unwrap();
         assert_eq!(
-            client.get_group(&group_id).await.unwrap_err(),
-            ResourceError::InvalidGroupResponse
-        );
-        assert_eq!(
-            client
-                .list_group_members(&group_id, GroupMemberTypeFilter::Users, page,)
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidGroupResponse
-        );
-        assert_eq!(
-            client
-                .list_group_members(
-                    &GroupId::new("group-embedded").unwrap(),
-                    GroupMemberTypeFilter::MachineIdentities,
-                    page,
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidGroupResponse
-        );
-        assert_eq!(
-            client
-                .list_group_projects(&group_id, GroupProjectFilter::Assigned, page,)
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidGroupProjectAssignment
+            membership["groupMembership"],
+            membership_fixture("project-1", "group-1")
         );
     }
 
     #[test]
-    fn group_filters_and_assignment_marker_preserve_the_public_contract() {
+    fn group_filters_use_the_names_infisical_expects() {
         assert_eq!(GroupMemberTypeFilter::All.upstream(), None);
         assert_eq!(GroupMemberTypeFilter::Users.upstream(), Some("users"));
         assert_eq!(
@@ -1463,22 +914,6 @@ mod tests {
         assert_eq!(
             GroupProjectFilter::Unassigned.upstream(),
             Some("unassignedProjects")
-        );
-
-        let unassigned = GroupProject {
-            id: "project-1".into(),
-            name: "Payments".into(),
-            slug: "payments".into(),
-            description: None,
-            project_type: "secret-manager".into(),
-            joined_group_at: None,
-        };
-        assert!(GroupProjectFilter::All.accepts(&unassigned));
-        assert!(GroupProjectFilter::Unassigned.accepts(&unassigned));
-        assert!(!GroupProjectFilter::Assigned.accepts(&unassigned));
-        assert!(
-            serde_json::to_value(unassigned).unwrap()["joinedGroupAt"].is_null(),
-            "unassigned projects must preserve an explicit null assignment marker"
         );
     }
 

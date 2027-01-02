@@ -1,7 +1,4 @@
-use std::{
-    collections::HashSet,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::collections::HashSet;
 
 use reqwest::Method;
 use schemars::JsonSchema;
@@ -10,10 +7,11 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::{
-    CertificateAuthorityProjectId, CodeSignerId, CodeSigningAlgorithm, InfisicalClient,
-    MutationOperation, ObservableReadOperation, Page, PageRequest, ResourceError,
+    CertificateAuthorityProjectId, CodeSignerId, InfisicalClient, MutationOperation,
+    ObservableReadOperation, Page, PageRequest, ResourceError,
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_bounded_text, is_text, is_uuid, utc_timestamp_millis},
+    reply::upstream_page,
+    resources::{is_bounded_text, is_uuid, utc_timestamp_millis},
 };
 
 // Infisical's own limits (`signer-routers`).
@@ -130,13 +128,6 @@ impl CodeSignerEffectiveMemberKind {
             Self::Identity => "effective-identities",
         }
     }
-
-    const fn member_kind(self) -> CodeSignerMemberKind {
-        match self {
-            Self::User => CodeSignerMemberKind::User,
-            Self::Identity => CodeSignerMemberKind::Identity,
-        }
-    }
 }
 
 /// Built-in signer role accepted by the pinned membership routes.
@@ -151,156 +142,6 @@ pub enum CodeSignerRole {
     Auditor,
 }
 
-/// Sanitized display metadata for a signer member.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerMemberDetails {
-    /// Infisical display name when present.
-    pub name: Option<String>,
-    /// User email when present.
-    pub email: Option<String>,
-    /// User name when present.
-    pub username: Option<String>,
-    /// Machine-identity authentication method when present.
-    pub auth_method: Option<String>,
-    /// Group slug when present.
-    pub slug: Option<String>,
-}
-
-/// One direct signer membership.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerMembership {
-    /// Exact membership UUID.
-    pub membership_id: String,
-    /// Exact owning signer UUID.
-    pub signer_id: String,
-    /// Principal family.
-    pub member_kind: CodeSignerMemberKind,
-    /// Exact user, machine-identity, or group UUID.
-    pub member_id: String,
-    /// Built-in signer role.
-    pub role: CodeSignerRole,
-    /// Creation timestamp from Infisical.
-    pub created_at: String,
-    /// Last-update timestamp from Infisical.
-    pub updated_at: String,
-    /// Optional bounded display metadata.
-    pub details: Option<CodeSignerMemberDetails>,
-}
-
-/// One user or machine identity with direct or group-derived signer access.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerEffectiveMember {
-    /// Principal family.
-    pub member_kind: CodeSignerEffectiveMemberKind,
-    /// Exact user or machine-identity UUID.
-    pub member_id: String,
-    /// Strongest effective built-in signer role reported by Infisical.
-    pub role: CodeSignerRole,
-    /// Group UUIDs through which access is inherited.
-    pub via_group_ids: Vec<String>,
-    /// Whether a direct signer membership also exists.
-    pub is_direct: bool,
-    /// Optional bounded display metadata.
-    pub details: Option<CodeSignerMemberDetails>,
-}
-
-/// Exact receipt returned after signer-member removal.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerMembershipMutationReceipt {
-    /// Removed membership UUID.
-    pub membership_id: String,
-    /// Owning signer UUID.
-    pub signer_id: String,
-    /// Removed principal family.
-    pub member_kind: CodeSignerMemberKind,
-    /// Removed user, identity, or group UUID.
-    pub member_id: String,
-}
-
-/// One normalized CASL rule from Infisical's effective signer permissions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerPermissionRule {
-    /// Bounded action names from the packed rule.
-    pub actions: Vec<String>,
-    /// Bounded subject names from the packed rule.
-    pub subjects: Vec<String>,
-    /// Whether Infisical attached a condition that the MCP output intentionally withholds.
-    pub conditional: bool,
-    /// Whether this is a denying CASL rule.
-    pub inverted: bool,
-    /// Optional bounded field restriction.
-    pub fields: Vec<String>,
-    /// Optional bounded human-readable rule reason.
-    pub reason: Option<String>,
-}
-
-/// One direct membership contributing to the caller's effective permissions.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerPermissionMembership {
-    /// Exact contributing membership UUID.
-    pub membership_id: String,
-    /// Principal family represented by the membership.
-    pub member_kind: CodeSignerMemberKind,
-    /// Exact user, identity, or group UUID represented by the membership.
-    pub member_id: String,
-    /// Built-in roles attached to the membership.
-    pub roles: Vec<CodeSignerRole>,
-}
-
-/// Typed effective permission view for the authenticated Infisical identity.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerPermissions {
-    /// Exact signer UUID selected by the caller.
-    pub signer_id: String,
-    /// Normalized packed CASL rules; arbitrary condition payloads are not exposed.
-    pub rules: Vec<CodeSignerPermissionRule>,
-    /// Memberships that contributed to the computed rules.
-    pub memberships: Vec<CodeSignerPermissionMembership>,
-}
-
-/// User or group principal eligible to approve one signing step.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerApprovalPolicyApprover {
-    /// Approver principal family.
-    pub kind: CodeSignerApprovalPolicyApproverKind,
-    /// Exact user or group UUID.
-    pub id: String,
-}
-
-/// Principal families accepted by the pinned signer approval-policy API.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum CodeSignerApprovalPolicyApproverKind {
-    /// Human user.
-    User,
-    /// Organization group.
-    Group,
-}
-
-/// One ordered step in a signer approval policy.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerApprovalPolicyStep {
-    /// One-based position inferred from the ordered Infisical response.
-    pub step_number: u16,
-    /// Optional bounded display name.
-    pub name: Option<String>,
-    /// Number of approvals required to advance.
-    pub required_approvals: u16,
-    /// Unique user and group approvers.
-    pub approvers: Vec<CodeSignerApprovalPolicyApprover>,
-    /// Whether Infisical notifies approvers when the step begins.
-    pub notify_approvers: bool,
-}
-
 /// Signing limits attached to a signer approval policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -309,20 +150,6 @@ pub struct CodeSignerApprovalPolicyConstraints {
     pub max_signings: Option<u32>,
     /// Canonical positive duration such as `30m`, `8h`, or `7d`.
     pub max_window_duration: Option<String>,
-}
-
-/// Sanitized signer approval policy.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerApprovalPolicy {
-    /// Exact approval-policy UUID.
-    pub id: String,
-    /// Exact owning signer UUID.
-    pub signer_id: String,
-    /// Ordered approval steps; empty means direct signing.
-    pub steps: Vec<CodeSignerApprovalPolicyStep>,
-    /// Signing limits applied to approvals.
-    pub constraints: CodeSignerApprovalPolicyConstraints,
 }
 
 /// One validated replacement policy step.
@@ -430,32 +257,6 @@ pub enum CodeSignerApprovalRequestStatusFilter {
     /// Approval window expired.
     Expired,
     /// Rejected or cancelled.
-    Revoked,
-}
-
-/// Normalized signer approval-request status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum CodeSignerApprovalRequestStatus {
-    /// Awaiting approvals.
-    Pending,
-    /// Approved with a grant.
-    Approved,
-    /// Approval window expired.
-    Expired,
-    /// Rejected or cancelled.
-    Revoked,
-}
-
-/// Status of an approval grant attached to a request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum CodeSignerApprovalGrantStatus {
-    /// Grant can be used for signing.
-    Active,
-    /// Grant expired.
-    Expired,
-    /// Grant was revoked.
     Revoked,
 }
 
@@ -586,88 +387,6 @@ impl CodeSignerApprovalRequestListRequest {
     }
 }
 
-/// Sanitized signing approval request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerApprovalRequest {
-    /// Exact approval-request UUID.
-    pub id: String,
-    /// Exact owning signer UUID.
-    pub signer_id: String,
-    /// Exact approval-policy UUID.
-    pub policy_id: String,
-    /// Requesting user or machine-identity family.
-    pub requester_kind: CodeSignerOperationActorKind,
-    /// Exact requester UUID.
-    pub requester_id: String,
-    /// Bounded requester display name.
-    pub requester_name: String,
-    /// Bounded requester email when present.
-    pub requester_email: Option<String>,
-    /// Normalized request status.
-    pub status: CodeSignerApprovalRequestStatus,
-    /// Bounded human justification.
-    pub justification: Option<String>,
-    /// Current one-based approval step.
-    pub current_step: u16,
-    /// Effective maximum signings granted or requested.
-    pub max_signings: Option<u32>,
-    /// Successful signing operations already charged to the grant.
-    pub used_signings: u32,
-    /// Requested or effective UTC window start.
-    pub window_start: Option<String>,
-    /// Requested or effective UTC window end.
-    pub window_end: Option<String>,
-    /// Grant status when an approval produced a grant.
-    pub grant_status: Option<CodeSignerApprovalGrantStatus>,
-    /// Effective expiration timestamp when present.
-    pub expires_at: Option<String>,
-    /// Creation timestamp.
-    pub created_at: String,
-    /// Last-update timestamp.
-    pub updated_at: String,
-}
-
-/// Exact receipt returned after revoking one approval request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerApprovalRequestRevocation {
-    /// Exact owning signer UUID.
-    pub signer_id: String,
-    /// Exact revoked request UUID.
-    pub request_id: String,
-}
-
-/// Grant returned by an administrator pre-approval.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerApprovalGrant {
-    /// Exact grant UUID.
-    pub id: String,
-    /// Exact request UUID that created the grant.
-    pub request_id: String,
-    /// Exact grantee family.
-    pub grantee_kind: CodeSignerOperationActorKind,
-    /// Exact grantee UUID.
-    pub grantee_id: String,
-    /// Active, expired, or revoked grant status.
-    pub status: CodeSignerApprovalGrantStatus,
-    /// Maximum successful signings when constrained.
-    pub max_signings: Option<u32>,
-    /// Grant expiration timestamp when constrained.
-    pub expires_at: Option<String>,
-}
-
-/// Request and grant produced by one administrator pre-approval.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerPreApproval {
-    /// Approved request metadata.
-    pub request: CodeSignerApprovalRequest,
-    /// Active grant metadata.
-    pub grant: CodeSignerApprovalGrant,
-}
-
 /// Signing-operation outcome filter and result status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -709,32 +428,6 @@ impl CodeSignerSigningOperationListRequest {
             status,
         }
     }
-}
-
-/// Sanitized code-signing operation history entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CodeSignerSigningOperation {
-    /// Exact signing-operation UUID.
-    pub id: String,
-    /// Exact signer UUID.
-    pub signer_id: String,
-    /// Operation outcome.
-    pub status: CodeSignerOperationStatus,
-    /// Exact signing algorithm.
-    pub signing_algorithm: CodeSigningAlgorithm,
-    /// User or machine identity that initiated the operation.
-    pub actor_kind: CodeSignerOperationActorKind,
-    /// Exact actor UUID.
-    pub actor_id: String,
-    /// Bounded resolved actor display name when present.
-    pub actor_name: Option<String>,
-    /// Project membership UUID for a human actor when present.
-    pub actor_membership_id: Option<String>,
-    /// Approval grant charged by the operation when present.
-    pub approval_grant_id: Option<String>,
-    /// Operation creation timestamp.
-    pub created_at: String,
 }
 
 #[derive(Serialize)]
@@ -806,116 +499,6 @@ struct RemoveMemberRequest {
     member_id: CodeSignerMemberId,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MemberDetailsWire {
-    name: Option<String>,
-    email: Option<String>,
-    username: Option<String>,
-    auth_method: Option<String>,
-    slug: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MembershipWire {
-    membership_id: String,
-    signer_id: String,
-    actor_user_id: Option<String>,
-    actor_identity_id: Option<String>,
-    actor_group_id: Option<String>,
-    role: CodeSignerRole,
-    custom_role_id: Option<String>,
-    created_at: String,
-    updated_at: String,
-    details: Option<MemberDetailsWire>,
-}
-
-#[derive(Deserialize)]
-struct MembershipsWire {
-    memberships: Vec<MembershipWire>,
-}
-
-#[derive(Deserialize)]
-struct AddedUserMembershipsWire {
-    memberships: Vec<MembershipWire>,
-    skipped: Vec<String>,
-    unresolved: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct UpdatedMembershipWire {
-    membership: MembershipWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RemovedMembershipWire {
-    membership_id: String,
-    signer_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct EffectiveMemberWire {
-    actor_user_id: Option<String>,
-    actor_identity_id: Option<String>,
-    role: CodeSignerRole,
-    via_group_ids: Vec<String>,
-    is_direct: bool,
-    details: Option<MemberDetailsWire>,
-}
-
-#[derive(Deserialize)]
-struct EffectiveMembersWire {
-    members: Vec<EffectiveMemberWire>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PermissionRoleWire {
-    role: CodeSignerRole,
-    custom_role_slug: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PermissionMembershipWire {
-    id: String,
-    actor_user_id: Option<String>,
-    actor_identity_id: Option<String>,
-    actor_group_id: Option<String>,
-    roles: Vec<PermissionRoleWire>,
-}
-
-#[derive(Deserialize)]
-struct PermissionsDataWire {
-    permissions: Vec<Value>,
-    memberships: Vec<PermissionMembershipWire>,
-}
-
-#[derive(Deserialize)]
-struct PermissionsWire {
-    data: PermissionsDataWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PolicyApproverWire {
-    #[serde(rename = "type")]
-    kind: CodeSignerApprovalPolicyApproverKind,
-    id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PolicyStepWire {
-    name: Option<String>,
-    required_approvals: u16,
-    approvers: Vec<PolicyApproverWire>,
-    notify_approvers: Option<bool>,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PolicyStepRequest {
@@ -931,16 +514,6 @@ struct PolicyStepRequest {
 struct PolicyConstraintsWire {
     max_signings: Option<u32>,
     max_window_duration: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PolicyWire {
-    id: String,
-    signer_id: String,
-    has_steps: bool,
-    steps: Vec<PolicyStepWire>,
-    constraints: PolicyConstraintsWire,
 }
 
 #[derive(Serialize)]
@@ -1003,106 +576,6 @@ struct RevokeApprovalRequestWire {
     request_id: String,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum ApprovalRequestStatusWire {
-    Pending,
-    Approved,
-    Rejected,
-    Expired,
-    Cancelled,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ApprovalRequestDataWire {
-    signer_id: String,
-    signer_name: String,
-    approval_policy_id: String,
-    justification: String,
-    requested_signings: Option<u32>,
-    requested_window_start: Option<String>,
-    requested_window_end: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ApprovalRequestEnvelopeWire {
-    version: u8,
-    request_data: ApprovalRequestDataWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ApprovalRequestWire {
-    id: String,
-    project_id: String,
-    policy_id: Option<String>,
-    requester_id: Option<String>,
-    requester_name: String,
-    requester_email: String,
-    #[serde(rename = "type")]
-    request_type: String,
-    status: ApprovalRequestStatusWire,
-    justification: Option<String>,
-    current_step: u16,
-    request_data: ApprovalRequestEnvelopeWire,
-    expires_at: Option<String>,
-    created_at: String,
-    updated_at: String,
-    machine_identity_id: Option<String>,
-    scope_type: Option<String>,
-    scope_id: Option<String>,
-    max_signings: Option<u32>,
-    #[serde(default)]
-    used_signings: u32,
-    grant_status: Option<CodeSignerApprovalGrantStatus>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ApprovalRequestsWire {
-    requests: Vec<ApprovalRequestWire>,
-    total_count: u64,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ApprovalGrantAttributesWire {
-    signer_id: String,
-    signer_name: String,
-    max_signings: Option<u32>,
-    window_start: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ApprovalGrantWire {
-    id: String,
-    project_id: String,
-    request_id: Option<String>,
-    grantee_user_id: Option<String>,
-    grantee_machine_identity_id: Option<String>,
-    status: CodeSignerApprovalGrantStatus,
-    #[serde(rename = "type")]
-    grant_type: String,
-    attributes: ApprovalGrantAttributesWire,
-    expires_at: Option<String>,
-    is_break_glass: bool,
-}
-
-#[derive(Deserialize)]
-struct PreApprovalWire {
-    request: ApprovalRequestWire,
-    grant: ApprovalGrantWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RevokeReceiptWire {
-    request_id: String,
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ListSigningOperationsQuery {
@@ -1111,30 +584,6 @@ struct ListSigningOperationsQuery {
     offset: u32,
     limit: usize,
     status: Option<CodeSignerOperationStatus>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SigningOperationWire {
-    id: String,
-    signer_id: String,
-    project_id: String,
-    status: CodeSignerOperationStatus,
-    signing_algorithm: CodeSigningAlgorithm,
-    data_hash: String,
-    actor_type: CodeSignerOperationActorKind,
-    actor_id: String,
-    actor_name: Option<String>,
-    actor_membership_id: Option<String>,
-    approval_grant_id: Option<String>,
-    created_at: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SigningOperationsWire {
-    operations: Vec<SigningOperationWire>,
-    total_count: u64,
 }
 
 macro_rules! governance_read {
@@ -1155,7 +604,7 @@ macro_rules! governance_read {
 governance_read!(
     ListSignerMembers,
     SignerMembershipTarget,
-    MembershipsWire,
+    Value,
     |query: &SignerMembershipTarget| [
         "cert-manager".to_owned(),
         "signers".to_owned(),
@@ -1166,7 +615,7 @@ governance_read!(
 governance_read!(
     GetSignerApprovalPolicy,
     PolicyTarget,
-    PolicyWire,
+    Value,
     |query: &PolicyTarget| [
         "cert-manager".to_owned(),
         "signers".to_owned(),
@@ -1177,7 +626,7 @@ governance_read!(
 governance_read!(
     ListSignerApprovalRequests,
     ListApprovalRequestsQuery,
-    ApprovalRequestsWire,
+    Value,
     |query: &ListApprovalRequestsQuery| [
         "cert-manager".to_owned(),
         "signers".to_owned(),
@@ -1188,7 +637,7 @@ governance_read!(
 governance_read!(
     ListSignerSigningOperations,
     ListSigningOperationsQuery,
-    SigningOperationsWire,
+    Value,
     |query: &ListSigningOperationsQuery| [
         "cert-manager".to_owned(),
         "signers".to_owned(),
@@ -1199,7 +648,7 @@ governance_read!(
 governance_read!(
     GetSignerPermissions,
     SignerMembershipTarget,
-    PermissionsWire,
+    Value,
     |query: &SignerMembershipTarget| [
         "cert-manager".to_owned(),
         "signers".to_owned(),
@@ -1210,7 +659,7 @@ governance_read!(
 governance_read!(
     ListEffectiveSignerMembers,
     EffectiveMembersTarget,
-    EffectiveMembersWire,
+    Value,
     |query: &EffectiveMembersTarget| [
         "cert-manager".to_owned(),
         "signers".to_owned(),
@@ -1241,7 +690,7 @@ macro_rules! governance_mutation {
 governance_mutation!(
     AddSignerUserMember,
     AddUserMemberRequest,
-    AddedUserMembershipsWire,
+    Value,
     Method::POST,
     |input: &AddUserMemberRequest| [
         "cert-manager".to_owned(),
@@ -1253,7 +702,7 @@ governance_mutation!(
 governance_mutation!(
     ReplaceSignerApprovalPolicy,
     ReplacePolicyRequest,
-    PolicyWire,
+    Value,
     Method::PUT,
     |input: &ReplacePolicyRequest| [
         "cert-manager".to_owned(),
@@ -1265,7 +714,7 @@ governance_mutation!(
 governance_mutation!(
     CreateSignerApprovalRequest,
     CreateApprovalRequestWire,
-    ApprovalRequestWire,
+    Value,
     Method::POST,
     |input: &CreateApprovalRequestWire| [
         "cert-manager".to_owned(),
@@ -1277,7 +726,7 @@ governance_mutation!(
 governance_mutation!(
     PreApproveSignerRequest,
     PreApproveRequestWire,
-    PreApprovalWire,
+    Value,
     Method::POST,
     |input: &PreApproveRequestWire| [
         "cert-manager".to_owned(),
@@ -1290,7 +739,7 @@ governance_mutation!(
 governance_mutation!(
     RevokeSignerApprovalRequest,
     RevokeApprovalRequestWire,
-    RevokeReceiptWire,
+    Value,
     Method::POST,
     |input: &RevokeApprovalRequestWire| [
         "cert-manager".to_owned(),
@@ -1304,7 +753,7 @@ governance_mutation!(
 governance_mutation!(
     AddSignerIdentityMember,
     AddIdentityMemberRequest,
-    MembershipWire,
+    Value,
     Method::POST,
     |input: &AddIdentityMemberRequest| [
         "cert-manager".to_owned(),
@@ -1316,7 +765,7 @@ governance_mutation!(
 governance_mutation!(
     AddSignerGroupMember,
     AddGroupMemberRequest,
-    MembershipWire,
+    Value,
     Method::POST,
     |input: &AddGroupMemberRequest| [
         "cert-manager".to_owned(),
@@ -1328,7 +777,7 @@ governance_mutation!(
 governance_mutation!(
     UpdateSignerMemberRole,
     UpdateMemberRoleRequest,
-    UpdatedMembershipWire,
+    Value,
     Method::PATCH,
     |input: &UpdateMemberRoleRequest| [
         "cert-manager".to_owned(),
@@ -1341,7 +790,7 @@ governance_mutation!(
 governance_mutation!(
     RemoveSignerMember,
     RemoveMemberRequest,
-    RemovedMembershipWire,
+    Value,
     Method::DELETE,
     |input: &RemoveMemberRequest| [
         "cert-manager".to_owned(),
@@ -1352,268 +801,6 @@ governance_mutation!(
     ]
 );
 
-fn valid_optional_detail(value: Option<&str>) -> bool {
-    value.is_none_or(|value| value.trim() == value && !value.chars().any(char::is_control))
-}
-
-fn details_from_wire(
-    details: Option<MemberDetailsWire>,
-) -> Result<Option<CodeSignerMemberDetails>, ResourceError> {
-    let Some(details) = details else {
-        return Ok(None);
-    };
-    if !valid_optional_detail(details.name.as_deref())
-        || !valid_optional_detail(details.email.as_deref())
-        || !valid_optional_detail(details.username.as_deref())
-        || !valid_optional_detail(details.auth_method.as_deref())
-        || !valid_optional_detail(details.slug.as_deref())
-    {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    Ok(Some(CodeSignerMemberDetails {
-        name: details.name,
-        email: details.email,
-        username: details.username,
-        auth_method: details.auth_method,
-        slug: details.slug,
-    }))
-}
-
-fn membership_from_wire(
-    wire: MembershipWire,
-    signer_id: &CodeSignerId,
-    expected_kind: CodeSignerMemberKind,
-    expected_member_id: Option<&CodeSignerMemberId>,
-) -> Result<CodeSignerMembership, ResourceError> {
-    let actor_ids = [
-        (CodeSignerMemberKind::User, wire.actor_user_id.as_deref()),
-        (
-            CodeSignerMemberKind::Identity,
-            wire.actor_identity_id.as_deref(),
-        ),
-        (CodeSignerMemberKind::Group, wire.actor_group_id.as_deref()),
-    ];
-    let present = actor_ids
-        .iter()
-        .filter_map(|(kind, id)| id.map(|id| (*kind, id)))
-        .collect::<Vec<_>>();
-    if !is_uuid(&wire.membership_id)
-        || wire.signer_id != signer_id.as_str()
-        || wire.custom_role_id.is_some()
-        || utc_timestamp_millis(&wire.created_at).is_none()
-        || utc_timestamp_millis(&wire.updated_at).is_none()
-        || present.len() != 1
-        || present[0].0 != expected_kind
-        || !is_uuid(present[0].1)
-        || expected_member_id.is_some_and(|expected| present[0].1 != expected.as_str())
-    {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    Ok(CodeSignerMembership {
-        membership_id: wire.membership_id,
-        signer_id: wire.signer_id,
-        member_kind: expected_kind,
-        member_id: present[0].1.to_ascii_lowercase(),
-        role: wire.role,
-        created_at: wire.created_at,
-        updated_at: wire.updated_at,
-        details: details_from_wire(wire.details)?,
-    })
-}
-
-fn memberships_from_wire(
-    response: MembershipsWire,
-    signer_id: &CodeSignerId,
-    member_kind: CodeSignerMemberKind,
-) -> Result<Vec<CodeSignerMembership>, ResourceError> {
-    let memberships = response
-        .memberships
-        .into_iter()
-        .map(|wire| membership_from_wire(wire, signer_id, member_kind, None))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut membership_ids = memberships
-        .iter()
-        .map(|membership| membership.membership_id.as_str())
-        .collect::<Vec<_>>();
-    membership_ids.sort_unstable();
-    if membership_ids.windows(2).any(|pair| pair[0] == pair[1]) {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    Ok(memberships)
-}
-
-fn effective_members_from_wire(
-    response: EffectiveMembersWire,
-    member_kind: CodeSignerEffectiveMemberKind,
-) -> Result<Vec<CodeSignerEffectiveMember>, ResourceError> {
-    let expected_kind = member_kind.member_kind();
-    let members = response
-        .members
-        .into_iter()
-        .map(|wire| {
-            let actor_ids = [
-                (CodeSignerMemberKind::User, wire.actor_user_id.as_deref()),
-                (
-                    CodeSignerMemberKind::Identity,
-                    wire.actor_identity_id.as_deref(),
-                ),
-            ];
-            let present = actor_ids
-                .iter()
-                .filter_map(|(kind, id)| id.map(|id| (*kind, id)))
-                .collect::<Vec<_>>();
-            if present.len() != 1
-                || present[0].0 != expected_kind
-                || !is_uuid(present[0].1)
-                || wire.via_group_ids.iter().any(|id| !is_uuid(id))
-            {
-                return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-            }
-            Ok(CodeSignerEffectiveMember {
-                member_kind,
-                member_id: present[0].1.to_ascii_lowercase(),
-                role: wire.role,
-                via_group_ids: wire.via_group_ids,
-                is_direct: wire.is_direct,
-                details: details_from_wire(wire.details)?,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut member_ids = members
-        .iter()
-        .map(|member| member.member_id.as_str())
-        .collect::<Vec<_>>();
-    member_ids.sort_unstable();
-    if member_ids.windows(2).any(|pair| pair[0] == pair[1]) {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    Ok(members)
-}
-
-fn valid_permission_value(value: &str) -> bool {
-    !value.is_empty()
-        && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b':' | b'.' | b'*')
-        })
-}
-
-fn split_permission_values(value: &str) -> Result<Vec<String>, ResourceError> {
-    let values = value.split(',').map(str::to_owned).collect::<Vec<_>>();
-    if values.is_empty() || values.iter().any(|value| !valid_permission_value(value)) {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    Ok(values)
-}
-
-fn permission_rule_from_wire(value: Value) -> Result<CodeSignerPermissionRule, ResourceError> {
-    let Value::Array(parts) = value else {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    };
-    if !(2..=6).contains(&parts.len()) {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    let actions = parts[0]
-        .as_str()
-        .ok_or(ResourceError::InvalidCodeSignerGovernanceResponse)
-        .and_then(split_permission_values)?;
-    let subjects = parts[1]
-        .as_str()
-        .ok_or(ResourceError::InvalidCodeSignerGovernanceResponse)
-        .and_then(split_permission_values)?;
-    let conditional = parts.get(2).is_some_and(|value| value != &Value::from(0));
-    if parts
-        .get(2)
-        .is_some_and(|value| value != &Value::from(0) && !value.is_object())
-    {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    let inverted = match parts.get(3) {
-        None => false,
-        Some(Value::Number(_)) if parts.get(3).and_then(Value::as_u64) == Some(0) => false,
-        Some(Value::Number(_)) if parts.get(3).and_then(Value::as_u64) == Some(1) => true,
-        _ => return Err(ResourceError::InvalidCodeSignerGovernanceResponse),
-    };
-    let fields = match parts.get(4) {
-        None => Vec::new(),
-        Some(Value::Number(_)) if parts.get(4).and_then(Value::as_u64) == Some(0) => Vec::new(),
-        Some(Value::String(value)) => split_permission_values(value)?,
-        _ => return Err(ResourceError::InvalidCodeSignerGovernanceResponse),
-    };
-    let reason = match parts.get(5) {
-        None => None,
-        Some(Value::String(value)) if is_text(value) && value.trim() == value => {
-            Some(value.clone())
-        }
-        _ => return Err(ResourceError::InvalidCodeSignerGovernanceResponse),
-    };
-    Ok(CodeSignerPermissionRule {
-        actions,
-        subjects,
-        conditional,
-        inverted,
-        fields,
-        reason,
-    })
-}
-
-fn permission_membership_from_wire(
-    wire: PermissionMembershipWire,
-) -> Result<CodeSignerPermissionMembership, ResourceError> {
-    let actor_ids = [
-        (CodeSignerMemberKind::User, wire.actor_user_id.as_deref()),
-        (
-            CodeSignerMemberKind::Identity,
-            wire.actor_identity_id.as_deref(),
-        ),
-        (CodeSignerMemberKind::Group, wire.actor_group_id.as_deref()),
-    ];
-    let present = actor_ids
-        .iter()
-        .filter_map(|(kind, id)| id.map(|id| (*kind, id)))
-        .collect::<Vec<_>>();
-    if !is_uuid(&wire.id)
-        || present.len() != 1
-        || !is_uuid(present[0].1)
-        || wire.roles.is_empty()
-        || wire
-            .roles
-            .iter()
-            .any(|role| role.custom_role_slug.is_some())
-    {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    let roles = wire.roles.into_iter().map(|role| role.role).collect();
-    Ok(CodeSignerPermissionMembership {
-        membership_id: wire.id,
-        member_kind: present[0].0,
-        member_id: present[0].1.to_ascii_lowercase(),
-        roles,
-    })
-}
-
-fn permissions_from_wire(
-    response: PermissionsWire,
-    signer_id: &CodeSignerId,
-) -> Result<CodeSignerPermissions, ResourceError> {
-    let rules = response
-        .data
-        .permissions
-        .into_iter()
-        .map(permission_rule_from_wire)
-        .collect::<Result<Vec<_>, _>>()?;
-    let memberships = response
-        .data
-        .memberships
-        .into_iter()
-        .map(permission_membership_from_wire)
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(CodeSignerPermissions {
-        signer_id: signer_id.as_str().to_owned(),
-        rules,
-        memberships,
-    })
-}
-
 fn valid_policy_duration(value: &str) -> bool {
     if value.is_empty() || value.trim() != value {
         return false;
@@ -1623,81 +810,6 @@ fn valid_policy_duration(value: &str) -> bool {
         return false;
     }
     matches!(&value[digit_count..], "ms" | "s" | "m" | "h" | "d" | "w")
-}
-
-fn policy_from_wire(
-    wire: PolicyWire,
-    signer_id: &CodeSignerId,
-) -> Result<CodeSignerApprovalPolicy, ResourceError> {
-    if !is_uuid(&wire.id)
-        || wire.signer_id != signer_id.as_str()
-        || wire.has_steps == wire.steps.is_empty()
-        || wire
-            .constraints
-            .max_signings
-            .is_some_and(|value| value == 0)
-        || wire
-            .constraints
-            .max_window_duration
-            .as_deref()
-            .is_some_and(|value| !valid_policy_duration(value))
-        || (!wire.steps.is_empty()
-            && wire.constraints.max_signings.is_none()
-            && wire.constraints.max_window_duration.is_none())
-    {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    let steps =
-        wire.steps
-            .into_iter()
-            .enumerate()
-            .map(|(index, step)| {
-                let has_group = step
-                    .approvers
-                    .iter()
-                    .any(|approver| approver.kind == CodeSignerApprovalPolicyApproverKind::Group);
-                let mut unique = HashSet::new();
-                if step.required_approvals == 0
-                    || step.approvers.is_empty()
-                    || step.name.as_deref().is_some_and(|name| {
-                        name.is_empty()
-                            || crate::resources::text_length(name) > MAX_POLICY_STEP_NAME_BYTES
-                            || name.trim() != name
-                            || name.chars().any(char::is_control)
-                    })
-                    || step.approvers.iter().any(|approver| {
-                        !is_uuid(&approver.id) || !unique.insert(approver.id.as_str())
-                    })
-                    || (!has_group && usize::from(step.required_approvals) > step.approvers.len())
-                {
-                    return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-                }
-                Ok(CodeSignerApprovalPolicyStep {
-                    step_number: u16::try_from(index + 1)
-                        .map_err(|_| ResourceError::InvalidCodeSignerGovernanceResponse)?,
-                    name: step.name,
-                    required_approvals: step.required_approvals,
-                    approvers: step
-                        .approvers
-                        .into_iter()
-                        .map(|approver| CodeSignerApprovalPolicyApprover {
-                            kind: approver.kind,
-                            id: approver.id.to_ascii_lowercase(),
-                        })
-                        .collect(),
-                    notify_approvers: step.notify_approvers.unwrap_or(false),
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-    Ok(CodeSignerApprovalPolicy {
-        id: wire.id,
-        signer_id: wire.signer_id,
-        steps,
-        constraints: CodeSignerApprovalPolicyConstraints {
-            max_signings: wire.constraints.max_signings,
-            max_window_duration: wire.constraints.max_window_duration,
-        },
-    })
 }
 
 fn policy_request(replacement: &CodeSignerApprovalPolicyReplacement) -> Vec<PolicyStepRequest> {
@@ -1722,562 +834,117 @@ fn policy_request(replacement: &CodeSignerApprovalPolicyReplacement) -> Vec<Poli
         .collect()
 }
 
-fn policy_matches_replacement(
-    policy: &CodeSignerApprovalPolicy,
-    replacement: &CodeSignerApprovalPolicyReplacement,
-) -> bool {
-    if policy.constraints != replacement.constraints
-        || policy.steps.len() != replacement.steps.len()
-    {
-        return false;
-    }
-    policy
-        .steps
-        .iter()
-        .zip(&replacement.steps)
-        .all(|(actual, expected)| {
-            let actual_approvers = actual
-                .approvers
-                .iter()
-                .map(|approver| (approver.kind, approver.id.as_str()))
-                .collect::<HashSet<_>>();
-            let expected_approvers = expected
-                .approver_user_ids
-                .iter()
-                .map(|id| (CodeSignerApprovalPolicyApproverKind::User, id.as_str()))
-                .chain(
-                    expected
-                        .approver_group_ids
-                        .iter()
-                        .map(|id| (CodeSignerApprovalPolicyApproverKind::Group, id.as_str())),
-                )
-                .collect::<HashSet<_>>();
-            actual.step_number == expected.step_number
-                && actual.name == expected.name
-                && actual.required_approvals == expected.required_approvals
-                && !actual.notify_approvers
-                && actual_approvers == expected_approvers
-        })
-}
-
-fn approvers_are_active_members(
-    replacement: &CodeSignerApprovalPolicyReplacement,
-    user_memberships: &[CodeSignerMembership],
-    group_memberships: &[CodeSignerMembership],
-) -> bool {
-    let users = user_memberships
-        .iter()
-        .map(|membership| (membership.member_id.as_str(), membership.role))
-        .collect::<std::collections::HashMap<_, _>>();
-    let groups = group_memberships
-        .iter()
-        .map(|membership| (membership.member_id.as_str(), membership.role))
-        .collect::<std::collections::HashMap<_, _>>();
-    replacement.steps.iter().all(|step| {
-        step.approver_user_ids.iter().all(|id| {
-            users
-                .get(id.as_str())
-                .is_some_and(|role| *role != CodeSignerRole::Auditor)
-        }) && step.approver_group_ids.iter().all(|id| {
-            groups
-                .get(id.as_str())
-                .is_some_and(|role| *role != CodeSignerRole::Auditor)
-        })
-    })
-}
-
-fn request_status_from_wire(status: &ApprovalRequestStatusWire) -> CodeSignerApprovalRequestStatus {
-    match status {
-        ApprovalRequestStatusWire::Pending => CodeSignerApprovalRequestStatus::Pending,
-        ApprovalRequestStatusWire::Approved => CodeSignerApprovalRequestStatus::Approved,
-        ApprovalRequestStatusWire::Expired => CodeSignerApprovalRequestStatus::Expired,
-        ApprovalRequestStatusWire::Rejected | ApprovalRequestStatusWire::Cancelled => {
-            CodeSignerApprovalRequestStatus::Revoked
-        }
-    }
-}
-
-fn valid_optional_timestamp(value: Option<&str>) -> bool {
-    value.is_none_or(|value| utc_timestamp_millis(value).is_some())
-}
-
-fn approval_request_from_wire(
-    wire: ApprovalRequestWire,
-    project_id: &CertificateAuthorityProjectId,
-    signer_id: &CodeSignerId,
-    expected_request_id: Option<&CodeSignerApprovalRequestId>,
-) -> Result<CodeSignerApprovalRequest, ResourceError> {
-    let policy_id = wire
-        .policy_id
-        .as_deref()
-        .ok_or(ResourceError::InvalidCodeSignerGovernanceResponse)?;
-    let requester = match (
-        wire.requester_id.as_deref(),
-        wire.machine_identity_id.as_deref(),
-    ) {
-        (Some(id), None) => (CodeSignerOperationActorKind::User, id),
-        (None, Some(id)) => (CodeSignerOperationActorKind::Identity, id),
-        _ => return Err(ResourceError::InvalidCodeSignerGovernanceResponse),
-    };
-    let request_data = &wire.request_data.request_data;
-    let window_start = request_data.requested_window_start.as_deref();
-    let window_end = request_data.requested_window_end.as_deref();
-    let invalid_window = !valid_optional_timestamp(window_start)
-        || !valid_optional_timestamp(window_end)
-        || window_start.is_some() && window_end.is_none()
-        || window_start
-            .zip(window_end)
-            .is_some_and(|(start, end)| utc_timestamp_millis(start) >= utc_timestamp_millis(end));
-    if !is_uuid(&wire.id)
-        || expected_request_id.is_some_and(|expected| wire.id != expected.as_str())
-        || wire.project_id != project_id.as_str()
-        || !is_uuid(policy_id)
-        || wire.request_data.version != 1
-        || request_data.signer_id != signer_id.as_str()
-        || request_data.approval_policy_id != policy_id
-        || !is_bounded_text(&request_data.signer_name, 64)
-        || wire.request_type != "cert-code-signing"
-        || wire.scope_type.as_deref() != Some("pki-signer")
-        || wire.scope_id.as_deref() != Some(signer_id.as_str())
-        || !is_uuid(requester.1)
-        || !is_text(&wire.requester_name)
-        || wire.requester_email.chars().any(char::is_control)
-        || wire.justification.as_deref() != Some(request_data.justification.as_str())
-        || !is_bounded_text(&request_data.justification, MAX_REQUEST_JUSTIFICATION_BYTES)
-        || wire.current_step == 0
-        || request_data
-            .requested_signings
-            .is_some_and(|value| value == 0)
-        || wire.max_signings.is_some_and(|value| value == 0)
-        || invalid_window
-        || !valid_optional_timestamp(wire.expires_at.as_deref())
-        || utc_timestamp_millis(&wire.created_at).is_none()
-        || utc_timestamp_millis(&wire.updated_at).is_none()
-    {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    let max_signings = wire.max_signings.or(request_data.requested_signings);
-    if max_signings.is_some_and(|maximum| wire.used_signings > maximum) {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    Ok(CodeSignerApprovalRequest {
-        id: wire.id,
-        signer_id: request_data.signer_id.clone(),
-        policy_id: policy_id.to_ascii_lowercase(),
-        requester_kind: requester.0,
-        requester_id: requester.1.to_ascii_lowercase(),
-        requester_name: wire.requester_name,
-        requester_email: (!wire.requester_email.is_empty()).then_some(wire.requester_email),
-        status: request_status_from_wire(&wire.status),
-        justification: wire.justification,
-        current_step: wire.current_step,
-        max_signings,
-        used_signings: wire.used_signings,
-        window_start: request_data.requested_window_start.clone(),
-        window_end: request_data.requested_window_end.clone(),
-        grant_status: wire.grant_status,
-        expires_at: wire.expires_at,
-        created_at: wire.created_at,
-        updated_at: wire.updated_at,
-    })
-}
-
-fn request_matches_creation(
-    request: &CodeSignerApprovalRequest,
-    creation: &CodeSignerApprovalRequestCreation,
-) -> bool {
-    request.justification.as_deref() == Some(creation.justification.as_str())
-        && request.max_signings == creation.requested_signings
-        && request.window_start
-            == creation
-                .requested_window
-                .as_ref()
-                .and_then(|window| window.start.clone())
-        && request.window_end
-            == creation
-                .requested_window
-                .as_ref()
-                .map(|window| window.end.clone())
-}
-
-fn requested_limits_fit_policy(
-    creation: &CodeSignerApprovalRequestCreation,
-    policy: &CodeSignerApprovalPolicy,
-    default_window_start: Option<i64>,
-) -> bool {
-    if policy.steps.is_empty()
-        || creation.requested_signings.is_some_and(|requested| {
-            policy
-                .constraints
-                .max_signings
-                .is_some_and(|maximum| requested > maximum)
-        })
-    {
-        return false;
-    }
-    let Some(window) = creation.requested_window.as_ref() else {
-        return true;
-    };
-    let Some(maximum) = policy
-        .constraints
-        .max_window_duration
-        .as_deref()
-        .and_then(policy_duration_millis)
-    else {
-        return true;
-    };
-    let start = match window.start.as_deref() {
-        Some(start) => utc_timestamp_millis(start),
-        None => default_window_start,
-    };
-    utc_timestamp_millis(&window.end)
-        .zip(start)
-        .is_some_and(|(end, start)| end > start && end - start <= maximum)
-}
-
-fn policy_duration_millis(value: &str) -> Option<i64> {
-    let digit_count = value.bytes().take_while(u8::is_ascii_digit).count();
-    let amount = value[..digit_count].parse::<i64>().ok()?;
-    let multiplier = match &value[digit_count..] {
-        "ms" => 1,
-        "s" => 1_000,
-        "m" => 60_000,
-        "h" => 3_600_000,
-        "d" => 86_400_000,
-        "w" => 604_800_000,
-        _ => return None,
-    };
-    amount.checked_mul(multiplier)
-}
-
-fn current_timestamp_millis() -> Option<i64> {
-    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
-    let unix_epoch = utc_timestamp_millis("1970-01-01T00:00:00Z")?;
-    i64::try_from(elapsed.as_millis())
-        .ok()?
-        .checked_add(unix_epoch)
-}
-
-fn request_status_matches_filter(
-    status: CodeSignerApprovalRequestStatus,
-    filter: CodeSignerApprovalRequestStatusFilter,
-) -> bool {
-    matches!(
-        (status, filter),
-        (
-            CodeSignerApprovalRequestStatus::Pending,
-            CodeSignerApprovalRequestStatusFilter::Pending
-        ) | (
-            CodeSignerApprovalRequestStatus::Approved,
-            CodeSignerApprovalRequestStatusFilter::Approved
-        ) | (
-            CodeSignerApprovalRequestStatus::Expired,
-            CodeSignerApprovalRequestStatusFilter::Expired
-        ) | (
-            CodeSignerApprovalRequestStatus::Revoked,
-            CodeSignerApprovalRequestStatusFilter::Revoked
-        )
-    )
-}
-
-fn approval_requests_page_from_wire(
-    response: ApprovalRequestsWire,
-    request: &CodeSignerApprovalRequestListRequest,
-) -> Result<Page<CodeSignerApprovalRequest>, ResourceError> {
-    let returned = u32::try_from(response.requests.len())
-        .map_err(|_| ResourceError::InvalidCodeSignerGovernanceResponse)?;
-    let end = request
-        .page
-        .offset()
-        .checked_add(returned)
-        .ok_or(ResourceError::InvalidCodeSignerGovernanceResponse)?;
-    if response.requests.len() > request.page.limit()
-        || response.total_count < u64::from(end)
-        || (returned < u32::try_from(request.page.limit()).unwrap_or(u32::MAX)
-            && u64::from(end) < response.total_count)
-    {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    let requests = response
-        .requests
-        .into_iter()
-        .map(|wire| approval_request_from_wire(wire, &request.project_id, &request.signer_id, None))
-        .collect::<Result<Vec<_>, _>>()?;
-    if !request.statuses.is_empty()
-        && requests.iter().any(|returned| {
-            !request
-                .statuses
-                .iter()
-                .any(|filter| request_status_matches_filter(returned.status, *filter))
-        })
-    {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    Page::new(request.page, requests, Some(response.total_count)).map_err(ResourceError::from)
-}
-
-fn approval_grant_from_wire(
-    wire: ApprovalGrantWire,
-    project_id: &CertificateAuthorityProjectId,
-    signer_id: &CodeSignerId,
-    request_id: &str,
-    creation: &CodeSignerPreApprovalCreation,
-) -> Result<CodeSignerApprovalGrant, ResourceError> {
-    let grantee = match (
-        wire.grantee_user_id.as_deref(),
-        wire.grantee_machine_identity_id.as_deref(),
-    ) {
-        (Some(id), None) => (CodeSignerOperationActorKind::User, id),
-        (None, Some(id)) => (CodeSignerOperationActorKind::Identity, id),
-        _ => return Err(ResourceError::InvalidCodeSignerGovernanceResponse),
-    };
-    if !is_uuid(&wire.id)
-        || wire.project_id != project_id.as_str()
-        || wire.request_id.as_deref() != Some(request_id)
-        || wire.grant_type != "cert-code-signing"
-        || wire.attributes.signer_id != signer_id.as_str()
-        || !is_bounded_text(&wire.attributes.signer_name, 64)
-        || grantee.0 != creation.grantee_kind
-        || grantee.1 != creation.grantee_id.as_str()
-        || wire.status != CodeSignerApprovalGrantStatus::Active
-        || wire.is_break_glass
-        || wire.attributes.max_signings != creation.request.requested_signings
-        || wire.attributes.window_start
-            != creation
-                .request
-                .requested_window
-                .as_ref()
-                .and_then(|window| window.start.clone())
-        || !valid_optional_timestamp(wire.expires_at.as_deref())
-        || wire.expires_at
-            != creation
-                .request
-                .requested_window
-                .as_ref()
-                .map(|window| window.end.clone())
-    {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    Ok(CodeSignerApprovalGrant {
-        id: wire.id,
-        request_id: request_id.to_owned(),
-        grantee_kind: grantee.0,
-        grantee_id: grantee.1.to_ascii_lowercase(),
-        status: wire.status,
-        max_signings: wire.attributes.max_signings,
-        expires_at: wire.expires_at,
-    })
-}
-
-fn signing_operations_page_from_wire(
-    response: SigningOperationsWire,
-    request: &CodeSignerSigningOperationListRequest,
-) -> Result<Page<CodeSignerSigningOperation>, ResourceError> {
-    let returned = u32::try_from(response.operations.len())
-        .map_err(|_| ResourceError::InvalidCodeSignerGovernanceResponse)?;
-    let end = request
-        .page
-        .offset()
-        .checked_add(returned)
-        .ok_or(ResourceError::InvalidCodeSignerGovernanceResponse)?;
-    if response.operations.len() > request.page.limit()
-        || response.total_count < u64::from(end)
-        || (returned < u32::try_from(request.page.limit()).unwrap_or(u32::MAX)
-            && u64::from(end) < response.total_count)
-    {
-        return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-    let operations = response
-        .operations
-        .into_iter()
-        .map(|wire| {
-            if !is_uuid(&wire.id)
-                || wire.signer_id != request.signer_id.as_str()
-                || wire.project_id != request.project_id.as_str()
-                || wire.data_hash.len() != 64
-                || !wire.data_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-                || !is_uuid(&wire.actor_id)
-                || wire
-                    .actor_name
-                    .as_deref()
-                    .is_some_and(|name| !is_text(name))
-                || wire
-                    .actor_membership_id
-                    .as_deref()
-                    .is_some_and(|id| !is_uuid(id))
-                || wire
-                    .approval_grant_id
-                    .as_deref()
-                    .is_some_and(|id| !is_uuid(id))
-                || utc_timestamp_millis(&wire.created_at).is_none()
-                || request.status.is_some_and(|status| status != wire.status)
-            {
-                return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-            }
-            Ok(CodeSignerSigningOperation {
-                id: wire.id,
-                signer_id: wire.signer_id,
-                status: wire.status,
-                signing_algorithm: wire.signing_algorithm,
-                actor_kind: wire.actor_type,
-                actor_id: wire.actor_id,
-                actor_name: wire.actor_name,
-                actor_membership_id: wire.actor_membership_id,
-                approval_grant_id: wire.approval_grant_id,
-                created_at: wire.created_at,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Page::new(request.page, operations, Some(response.total_count)).map_err(ResourceError::from)
-}
-
 impl InfisicalClient {
-    /// List bounded direct memberships for one exact signer.
+    /// List the direct memberships of one signer.
     ///
     /// # Errors
     ///
-    /// Returns a scope, client, or bounded response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_code_signer_members(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         member_kind: CodeSignerMemberKind,
-    ) -> Result<Vec<CodeSignerMembership>, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.get_code_signer(project_id, signer_id).await?;
-        let response = self
+        Ok(self
             .execute_observable_read::<ListSignerMembers>(&SignerMembershipTarget {
                 signer_id: signer_id.clone(),
                 member_kind,
             })
-            .await?;
-        memberships_from_wire(response, signer_id, member_kind)
+            .await?)
     }
 
-    /// List bounded direct and group-derived users or identities for one signer.
+    /// List the direct and group-derived users or identities of one signer.
     ///
     /// # Errors
     ///
-    /// Returns a scope, client, or bounded response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_code_signer_effective_members(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         member_kind: CodeSignerEffectiveMemberKind,
-    ) -> Result<Vec<CodeSignerEffectiveMember>, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.get_code_signer(project_id, signer_id).await?;
-        let response = self
+        Ok(self
             .execute_observable_read::<ListEffectiveSignerMembers>(&EffectiveMembersTarget {
                 signer_id: signer_id.clone(),
                 member_kind,
             })
-            .await?;
-        effective_members_from_wire(response, member_kind)
+            .await?)
     }
 
-    /// Get the authenticated Infisical identity's normalized effective signer permissions.
-    ///
-    /// Arbitrary CASL condition payloads are intentionally reduced to a `conditional` marker.
+    /// Get the effective signer permissions of the authenticated Infisical identity.
     ///
     /// # Errors
     ///
-    /// Returns a scope, client, or bounded response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_code_signer_permissions(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
-    ) -> Result<CodeSignerPermissions, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.get_code_signer(project_id, signer_id).await?;
-        let response = self
+        Ok(self
             .execute_observable_read::<GetSignerPermissions>(&SignerMembershipTarget {
                 signer_id: signer_id.clone(),
                 member_kind: CodeSignerMemberKind::Identity,
             })
-            .await?;
-        permissions_from_wire(response, signer_id)
+            .await?)
     }
 
-    /// Get one exact signer's sanitized approval policy.
+    /// Get the approval policy of one signer.
     ///
     /// # Errors
     ///
-    /// Returns a scope, client, or bounded response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_code_signer_approval_policy(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
-    ) -> Result<CodeSignerApprovalPolicy, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.get_code_signer(project_id, signer_id).await?;
-        let response = self
+        Ok(self
             .execute_observable_read::<GetSignerApprovalPolicy>(&PolicyTarget {
                 signer_id: signer_id.clone(),
             })
-            .await?;
-        policy_from_wire(response, signer_id)
+            .await?)
     }
 
-    /// Replace all approval steps and signing limits for one exact signer.
+    /// Replace all approval steps and signing limits of one signer.
     ///
     /// # Errors
     ///
-    /// Returns a scope, membership, client, or reflected-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn replace_code_signer_approval_policy(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         replacement: CodeSignerApprovalPolicyReplacement,
-    ) -> Result<CodeSignerApprovalPolicy, ResourceError> {
-        let before = self
-            .get_code_signer_approval_policy(project_id, signer_id)
-            .await?;
-        let user_memberships = if replacement
-            .steps
-            .iter()
-            .any(|step| !step.approver_user_ids.is_empty())
-        {
-            self.list_code_signer_members(project_id, signer_id, CodeSignerMemberKind::User)
-                .await?
-        } else {
-            Vec::new()
-        };
-        let group_memberships = if replacement
-            .steps
-            .iter()
-            .any(|step| !step.approver_group_ids.is_empty())
-        {
-            self.list_code_signer_members(project_id, signer_id, CodeSignerMemberKind::Group)
-                .await?
-        } else {
-            Vec::new()
-        };
-        if !approvers_are_active_members(&replacement, &user_memberships, &group_memberships) {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_code_signer(project_id, signer_id).await?;
+        Ok(self
             .execute_mutation::<ReplaceSignerApprovalPolicy>(&ReplacePolicyRequest {
                 signer_id: signer_id.clone(),
                 steps: policy_request(&replacement),
                 constraints: PolicyConstraintsWire {
                     max_signings: replacement.constraints.max_signings,
-                    max_window_duration: replacement.constraints.max_window_duration.clone(),
+                    max_window_duration: replacement.constraints.max_window_duration,
                 },
             })
-            .await?;
-        let policy = policy_from_wire(response, signer_id)?;
-        if policy.id != before.id || !policy_matches_replacement(&policy, &replacement) {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-        Ok(policy)
+            .await?)
     }
 
-    /// List one bounded page of approval requests for one exact signer.
+    /// List one page of approval requests of one signer.
     ///
     /// # Errors
     ///
-    /// Returns a scope, pagination, client, or bounded response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_code_signer_approval_requests(
         &self,
         mut request: CodeSignerApprovalRequestListRequest,
-    ) -> Result<Page<CodeSignerApprovalRequest>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         request.page = request.page.clamped_to(100);
         self.get_code_signer(&request.project_id, &request.signer_id)
             .await?;
@@ -2295,7 +962,7 @@ impl InfisicalClient {
                 .collect::<Vec<_>>()
                 .join(",")
         });
-        let response = self
+        let reply = self
             .execute_observable_read::<ListSignerApprovalRequests>(&ListApprovalRequestsQuery {
                 signer_id: request.signer_id.clone(),
                 statuses,
@@ -2303,169 +970,107 @@ impl InfisicalClient {
                 limit: request.page.limit(),
             })
             .await?;
-        approval_requests_page_from_wire(response, &request)
+        upstream_page(
+            "codeSigners.approvalRequests.list",
+            reply,
+            "requests",
+            request.page,
+        )
     }
 
     /// Open one finite signing approval request for the authenticated identity.
     ///
     /// # Errors
     ///
-    /// Returns a scope, policy, client, or reflected-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn create_code_signer_approval_request(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         creation: CodeSignerApprovalRequestCreation,
-    ) -> Result<CodeSignerApprovalRequest, ResourceError> {
-        let policy = self
-            .get_code_signer_approval_policy(project_id, signer_id)
-            .await?;
-        if !requested_limits_fit_policy(&creation, &policy, current_timestamp_millis()) {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_code_signer(project_id, signer_id).await?;
+        let (requested_window_start, requested_window_end) = creation
+            .requested_window
+            .map_or((None, None), |window| (window.start, Some(window.end)));
+        Ok(self
             .execute_mutation::<CreateSignerApprovalRequest>(&CreateApprovalRequestWire {
                 signer_id: signer_id.clone(),
-                justification: creation.justification.clone(),
+                justification: creation.justification,
                 requested_signings: creation.requested_signings,
-                requested_window_start: creation
-                    .requested_window
-                    .as_ref()
-                    .and_then(|window| window.start.clone()),
-                requested_window_end: creation
-                    .requested_window
-                    .as_ref()
-                    .map(|window| window.end.clone()),
+                requested_window_start,
+                requested_window_end,
             })
-            .await?;
-        let request = approval_request_from_wire(response, project_id, signer_id, None)?;
-        if request.status != CodeSignerApprovalRequestStatus::Pending
-            || request.policy_id != policy.id
-            || !request_matches_creation(&request, &creation)
-        {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-        Ok(request)
+            .await?)
     }
 
-    /// Pre-approve finite signing authority for one exact user or machine-identity member.
+    /// Pre-approve finite signing authority for one user or machine identity.
     ///
     /// # Errors
     ///
-    /// Returns a scope, membership, policy, client, or reflected-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn pre_approve_code_signer_request(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         creation: CodeSignerPreApprovalCreation,
-    ) -> Result<CodeSignerPreApproval, ResourceError> {
-        let policy = self
-            .get_code_signer_approval_policy(project_id, signer_id)
-            .await?;
-        if !requested_limits_fit_policy(&creation.request, &policy, current_timestamp_millis()) {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-        let effective_kind = match creation.grantee_kind {
-            CodeSignerOperationActorKind::User => CodeSignerEffectiveMemberKind::User,
-            CodeSignerOperationActorKind::Identity => CodeSignerEffectiveMemberKind::Identity,
-        };
-        let is_grantable_member = self
-            .list_code_signer_effective_members(project_id, signer_id, effective_kind)
-            .await?
-            .iter()
-            .any(|member| {
-                member.member_id == creation.grantee_id.as_str()
-                    && member.role != CodeSignerRole::Auditor
-            });
-        if !is_grantable_member {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
+    ) -> Result<Value, ResourceError> {
+        self.get_code_signer(project_id, signer_id).await?;
+        let grantee_id = Some(creation.grantee_id.as_str().to_owned());
         let (grantee_user_id, grantee_identity_id) = match creation.grantee_kind {
-            CodeSignerOperationActorKind::User => {
-                (Some(creation.grantee_id.as_str().to_owned()), None)
-            }
-            CodeSignerOperationActorKind::Identity => {
-                (None, Some(creation.grantee_id.as_str().to_owned()))
-            }
+            CodeSignerOperationActorKind::User => (grantee_id, None),
+            CodeSignerOperationActorKind::Identity => (None, grantee_id),
         };
-        let response = self
+        let (requested_window_start, requested_window_end) = creation
+            .request
+            .requested_window
+            .map_or((None, None), |window| (window.start, Some(window.end)));
+        Ok(self
             .execute_mutation::<PreApproveSignerRequest>(&PreApproveRequestWire {
                 signer_id: signer_id.clone(),
                 grantee_user_id,
                 grantee_identity_id,
-                justification: creation.request.justification.clone(),
+                justification: creation.request.justification,
                 requested_signings: creation.request.requested_signings,
-                requested_window_start: creation
-                    .request
-                    .requested_window
-                    .as_ref()
-                    .and_then(|window| window.start.clone()),
-                requested_window_end: creation
-                    .request
-                    .requested_window
-                    .as_ref()
-                    .map(|window| window.end.clone()),
+                requested_window_start,
+                requested_window_end,
             })
-            .await?;
-        let request = approval_request_from_wire(response.request, project_id, signer_id, None)?;
-        if request.status != CodeSignerApprovalRequestStatus::Approved
-            || request.policy_id != policy.id
-            || request.requester_kind != creation.grantee_kind
-            || request.requester_id != creation.grantee_id.as_str()
-            || !request_matches_creation(&request, &creation.request)
-        {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-        let grant = approval_grant_from_wire(
-            response.grant,
-            project_id,
-            signer_id,
-            &request.id,
-            &creation,
-        )?;
-        Ok(CodeSignerPreApproval { request, grant })
+            .await?)
     }
 
     /// Revoke one pending or active signing approval request.
     ///
     /// # Errors
     ///
-    /// Returns a scope, client, or reflected-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn revoke_code_signer_approval_request(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         request_id: &CodeSignerApprovalRequestId,
-    ) -> Result<CodeSignerApprovalRequestRevocation, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.get_code_signer(project_id, signer_id).await?;
-        let response = self
+        Ok(self
             .execute_mutation::<RevokeSignerApprovalRequest>(&RevokeApprovalRequestWire {
                 signer_id: signer_id.clone(),
                 request_id: request_id.as_str().to_owned(),
             })
-            .await?;
-        if response.request_id != request_id.as_str() {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-        Ok(CodeSignerApprovalRequestRevocation {
-            signer_id: signer_id.as_str().to_owned(),
-            request_id: response.request_id,
-        })
+            .await?)
     }
 
-    /// List one bounded page of sanitized signing-operation history.
+    /// List one page of signing-operation history.
     ///
     /// # Errors
     ///
-    /// Returns a scope, pagination, client, or bounded response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_code_signer_signing_operations(
         &self,
         mut request: CodeSignerSigningOperationListRequest,
-    ) -> Result<Page<CodeSignerSigningOperation>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         request.page = request.page.clamped_to(100);
         self.get_code_signer(&request.project_id, &request.signer_id)
             .await?;
-        let response = self
+        let reply = self
             .execute_observable_read::<ListSignerSigningOperations>(&ListSigningOperationsQuery {
                 signer_id: request.signer_id.clone(),
                 offset: request.page.offset(),
@@ -2473,14 +1078,19 @@ impl InfisicalClient {
                 status: request.status,
             })
             .await?;
-        signing_operations_page_from_wire(response, &request)
+        upstream_page(
+            "codeSigners.operations.list",
+            reply,
+            "operations",
+            request.page,
+        )
     }
 
-    /// Add one exact direct user, identity, or group membership.
+    /// Add one direct user, identity, or group membership.
     ///
     /// # Errors
     ///
-    /// Returns a scope, client, or reflected-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn add_code_signer_member(
         &self,
         project_id: &CertificateAuthorityProjectId,
@@ -2488,67 +1098,42 @@ impl InfisicalClient {
         member_kind: CodeSignerMemberKind,
         member_id: &CodeSignerMemberId,
         role: CodeSignerRole,
-    ) -> Result<CodeSignerMembership, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.get_code_signer(project_id, signer_id).await?;
-        let membership = match member_kind {
+        Ok(match member_kind {
             CodeSignerMemberKind::User => {
-                let response = self
-                    .execute_mutation::<AddSignerUserMember>(&AddUserMemberRequest {
-                        signer_id: signer_id.clone(),
-                        user_ids: vec![member_id.as_str().to_owned()],
-                        emails: Vec::new(),
-                        role,
-                    })
-                    .await?;
-                if !response.skipped.is_empty()
-                    || !response.unresolved.is_empty()
-                    || response.memberships.len() != 1
-                {
-                    return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-                }
-                membership_from_wire(
-                    response
-                        .memberships
-                        .into_iter()
-                        .next()
-                        .ok_or(ResourceError::InvalidCodeSignerGovernanceResponse)?,
-                    signer_id,
-                    member_kind,
-                    Some(member_id),
-                )?
+                self.execute_mutation::<AddSignerUserMember>(&AddUserMemberRequest {
+                    signer_id: signer_id.clone(),
+                    user_ids: vec![member_id.as_str().to_owned()],
+                    emails: Vec::new(),
+                    role,
+                })
+                .await?
             }
             CodeSignerMemberKind::Identity => {
-                let response = self
-                    .execute_mutation::<AddSignerIdentityMember>(&AddIdentityMemberRequest {
-                        signer_id: signer_id.clone(),
-                        identity_id: member_id.as_str().to_owned(),
-                        role,
-                    })
-                    .await?;
-                membership_from_wire(response, signer_id, member_kind, Some(member_id))?
+                self.execute_mutation::<AddSignerIdentityMember>(&AddIdentityMemberRequest {
+                    signer_id: signer_id.clone(),
+                    identity_id: member_id.as_str().to_owned(),
+                    role,
+                })
+                .await?
             }
             CodeSignerMemberKind::Group => {
-                let response = self
-                    .execute_mutation::<AddSignerGroupMember>(&AddGroupMemberRequest {
-                        signer_id: signer_id.clone(),
-                        group_id: member_id.as_str().to_owned(),
-                        role,
-                    })
-                    .await?;
-                membership_from_wire(response, signer_id, member_kind, Some(member_id))?
+                self.execute_mutation::<AddSignerGroupMember>(&AddGroupMemberRequest {
+                    signer_id: signer_id.clone(),
+                    group_id: member_id.as_str().to_owned(),
+                    role,
+                })
+                .await?
             }
-        };
-        if membership.role != role {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-        Ok(membership)
+        })
     }
 
-    /// Replace one exact direct member's built-in signer role.
+    /// Change the built-in role of one direct member.
     ///
     /// # Errors
     ///
-    /// Returns a scope, state, client, or reflected-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn update_code_signer_member_role(
         &self,
         project_id: &CertificateAuthorityProjectId,
@@ -2556,68 +1141,38 @@ impl InfisicalClient {
         member_kind: CodeSignerMemberKind,
         member_id: &CodeSignerMemberId,
         role: CodeSignerRole,
-    ) -> Result<CodeSignerMembership, ResourceError> {
-        let existing = self
-            .list_code_signer_members(project_id, signer_id, member_kind)
-            .await?
-            .into_iter()
-            .find(|membership| membership.member_id == member_id.as_str())
-            .ok_or(ResourceError::InvalidCodeSignerGovernanceResponse)?;
-        if existing.role == role {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_code_signer(project_id, signer_id).await?;
+        Ok(self
             .execute_mutation::<UpdateSignerMemberRole>(&UpdateMemberRoleRequest {
                 signer_id: signer_id.clone(),
                 member_kind,
                 member_id: member_id.clone(),
                 role,
             })
-            .await?;
-        let membership =
-            membership_from_wire(response.membership, signer_id, member_kind, Some(member_id))?;
-        if membership.membership_id != existing.membership_id || membership.role != role {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-        Ok(membership)
+            .await?)
     }
 
-    /// Remove one exact direct signer member.
+    /// Remove one direct signer member.
     ///
     /// # Errors
     ///
-    /// Returns a scope, client, or reflected-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn remove_code_signer_member(
         &self,
         project_id: &CertificateAuthorityProjectId,
         signer_id: &CodeSignerId,
         member_kind: CodeSignerMemberKind,
         member_id: &CodeSignerMemberId,
-    ) -> Result<CodeSignerMembershipMutationReceipt, ResourceError> {
-        let existing = self
-            .list_code_signer_members(project_id, signer_id, member_kind)
-            .await?
-            .into_iter()
-            .find(|membership| membership.member_id == member_id.as_str())
-            .ok_or(ResourceError::InvalidCodeSignerGovernanceResponse)?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_code_signer(project_id, signer_id).await?;
+        Ok(self
             .execute_mutation::<RemoveSignerMember>(&RemoveMemberRequest {
                 signer_id: signer_id.clone(),
                 member_kind,
                 member_id: member_id.clone(),
             })
-            .await?;
-        if response.membership_id != existing.membership_id
-            || response.signer_id != signer_id.as_str()
-        {
-            return Err(ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-        Ok(CodeSignerMembershipMutationReceipt {
-            membership_id: response.membership_id,
-            signer_id: response.signer_id,
-            member_kind,
-            member_id: member_id.as_str().to_owned(),
-        })
+            .await?)
     }
 }
 
@@ -2639,7 +1194,6 @@ mod tests {
     const CERTIFICATE_ID: &str = "55555555-5555-4555-8555-555555555555";
     const POLICY_ID: &str = "66666666-6666-4666-8666-666666666666";
     const REQUEST_ID: &str = "77777777-7777-4777-8777-777777777777";
-    const OPERATION_ID: &str = "88888888-8888-4888-8888-888888888888";
     const OTHER_ID: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const CREATED_AT: &str = "2026-07-20T12:00:00.000Z";
     const NOT_AFTER: &str = "2036-07-20T12:00:00.000Z";
@@ -2748,117 +1302,12 @@ mod tests {
         })
     }
 
-    fn policy_value() -> Value {
-        json!({
-            "id": POLICY_ID,
-            "signerId": SIGNER_ID,
-            "hasSteps": true,
-            "steps": [{
-                "name": "Release approval",
-                "requiredApprovals": 1,
-                "approvers": [{ "type": "user", "id": MEMBER_ID }],
-                "notifyApprovers": false
-            }],
-            "constraints": {
-                "maxSignings": 2,
-                "maxWindowDuration": "1h"
-            }
-        })
-    }
-
-    fn grant_value() -> Value {
-        json!({
-            "id": OPERATION_ID,
-            "projectId": PROJECT_ID,
-            "requestId": REQUEST_ID,
-            "granteeUserId": null,
-            "granteeMachineIdentityId": MEMBER_ID,
-            "status": "active",
-            "type": "cert-code-signing",
-            "attributes": {
-                "signerId": SIGNER_ID,
-                "signerName": "release-signer",
-                "maxSignings": 2,
-                "windowStart": CREATED_AT
-            },
-            "expiresAt": "2026-07-20T13:00:00.000Z",
-            "isBreakGlass": false
-        })
-    }
-
-    fn operation_value(id: &str) -> Value {
-        json!({
-            "id": id,
-            "signerId": SIGNER_ID,
-            "projectId": PROJECT_ID,
-            "status": "success",
-            "signingAlgorithm": "RSASSA_PSS_SHA_256",
-            "dataHash": "a".repeat(64),
-            "actorType": "identity",
-            "actorId": MEMBER_ID,
-            "actorName": "release-identity",
-            "actorMembershipId": MEMBERSHIP_ID,
-            "approvalGrantId": OPERATION_ID,
-            "createdAt": CREATED_AT
-        })
-    }
-
     async fn mount_signer(server: &MockServer) {
         Mock::given(method("GET"))
             .and(path(format!("/api/v1/cert-manager/signers/{SIGNER_ID}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(signer_value()))
             .mount(server)
             .await;
-    }
-
-    async fn mount_policy(server: &MockServer) {
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{SIGNER_ID}/approval-policy"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(policy_value()))
-            .mount(server)
-            .await;
-    }
-
-    async fn mount_memberships(
-        server: &MockServer,
-        member_kind: CodeSignerMemberKind,
-        memberships: Vec<Value>,
-    ) {
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{SIGNER_ID}/{}",
-                member_kind.path_segment()
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "memberships": memberships
-            })))
-            .mount(server)
-            .await;
-    }
-
-    async fn mount_effective_identities(server: &MockServer, members: Vec<Value>) {
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{SIGNER_ID}/effective-identities"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "members": members
-            })))
-            .mount(server)
-            .await;
-    }
-
-    fn effective_identity_value(id: &str, role: &str) -> Value {
-        json!({
-            "actorUserId": null,
-            "actorIdentityId": id,
-            "role": role,
-            "viaGroupIds": [],
-            "isDirect": true,
-            "details": null
-        })
     }
 
     fn approval_creation() -> CodeSignerApprovalRequestCreation {
@@ -2899,297 +1348,6 @@ mod tests {
             },
         )
         .unwrap()
-    }
-
-    #[test]
-    fn member_details_validate_each_field_and_preserve_valid_content() {
-        assert!(valid_optional_detail(None));
-        assert!(valid_optional_detail(Some("")));
-        assert!(!valid_optional_detail(Some(" padded ")));
-        assert!(!valid_optional_detail(Some("control\n")));
-
-        let value = json!({
-            "name": "Release operator",
-            "email": "release@example.test",
-            "username": "release",
-            "authMethod": "universal-auth",
-            "slug": "release-operators"
-        });
-        let details: MemberDetailsWire = serde_json::from_value(value.clone()).unwrap();
-        let parsed = details_from_wire(Some(details)).unwrap().unwrap();
-        assert_eq!(parsed.name.as_deref(), Some("Release operator"));
-        assert_eq!(parsed.email.as_deref(), Some("release@example.test"));
-        assert_eq!(parsed.username.as_deref(), Some("release"));
-        assert_eq!(parsed.auth_method.as_deref(), Some("universal-auth"));
-        assert_eq!(parsed.slug.as_deref(), Some("release-operators"));
-        assert!(details_from_wire(None).unwrap().is_none());
-
-        for field in ["name", "email", "username", "authMethod", "slug"] {
-            let mut invalid = value.clone();
-            invalid[field] = json!(" padded ");
-            let invalid: MemberDetailsWire = serde_json::from_value(invalid).unwrap();
-            assert_eq!(
-                details_from_wire(Some(invalid)).unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse,
-                "{field}"
-            );
-        }
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn membership_parsers_validate_each_field_cardinality_and_uniqueness() {
-        let valid: MembershipWire =
-            serde_json::from_value(member_value(CodeSignerMemberKind::User, "operator")).unwrap();
-        let parsed = membership_from_wire(
-            valid,
-            &signer_id(),
-            CodeSignerMemberKind::User,
-            Some(&member_id()),
-        )
-        .unwrap();
-        assert_eq!(parsed.membership_id, MEMBERSHIP_ID);
-        assert_eq!(parsed.member_id, MEMBER_ID);
-        assert!(parsed.details.is_some());
-
-        let mut cases = Vec::new();
-        for (pointer, replacement) in [
-            ("/membershipId", json!("not-a-uuid")),
-            ("/signerId", json!(OTHER_ID)),
-            ("/customRoleId", json!(OTHER_ID)),
-            ("/createdAt", json!("not-a-timestamp")),
-            ("/updatedAt", json!("not-a-timestamp")),
-            ("/actorUserId", json!("not-a-uuid")),
-        ] {
-            let mut value = member_value(CodeSignerMemberKind::User, "operator");
-            *value.pointer_mut(pointer).unwrap() = replacement;
-            cases.push(value);
-        }
-        let mut no_actor = member_value(CodeSignerMemberKind::User, "operator");
-        no_actor["actorUserId"] = Value::Null;
-        cases.push(no_actor);
-        let mut two_actors = member_value(CodeSignerMemberKind::User, "operator");
-        two_actors["actorIdentityId"] = json!(OTHER_ID);
-        cases.push(two_actors);
-        let wrong_kind = member_value(CodeSignerMemberKind::Identity, "operator");
-        cases.push(wrong_kind);
-        for (index, value) in cases.into_iter().enumerate() {
-            let wire: MembershipWire = serde_json::from_value(value).unwrap();
-            assert_eq!(
-                membership_from_wire(
-                    wire,
-                    &signer_id(),
-                    CodeSignerMemberKind::User,
-                    Some(&member_id()),
-                )
-                .unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse,
-                "case {index}"
-            );
-        }
-        let valid: MembershipWire =
-            serde_json::from_value(member_value(CodeSignerMemberKind::User, "operator")).unwrap();
-        let other_member = CodeSignerMemberId::new(OTHER_ID).unwrap();
-        assert_eq!(
-            membership_from_wire(
-                valid,
-                &signer_id(),
-                CodeSignerMemberKind::User,
-                Some(&other_member),
-            )
-            .unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
-        let duplicate: MembershipWire =
-            serde_json::from_value(member_value(CodeSignerMemberKind::User, "operator")).unwrap();
-        let duplicate_again: MembershipWire =
-            serde_json::from_value(member_value(CodeSignerMemberKind::User, "admin")).unwrap();
-        assert_eq!(
-            memberships_from_wire(
-                MembershipsWire {
-                    memberships: vec![duplicate, duplicate_again],
-                },
-                &signer_id(),
-                CodeSignerMemberKind::User,
-            )
-            .unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn effective_members_validate_each_field_cardinality_and_uniqueness() {
-        let effective_value = |id: &str| {
-            json!({
-                "actorUserId": null,
-                "actorIdentityId": id,
-                "role": "operator",
-                "viaGroupIds": [OTHER_ID],
-                "isDirect": false,
-                "details": null
-            })
-        };
-        let valid: EffectiveMembersWire = serde_json::from_value(json!({
-            "members": [effective_value(MEMBER_ID)]
-        }))
-        .unwrap();
-        let parsed =
-            effective_members_from_wire(valid, CodeSignerEffectiveMemberKind::Identity).unwrap();
-        assert_eq!(parsed[0].member_id, MEMBER_ID);
-        assert_eq!(parsed[0].via_group_ids, [OTHER_ID]);
-
-        let mut cases = Vec::new();
-        let mut no_actor = effective_value(MEMBER_ID);
-        no_actor["actorIdentityId"] = Value::Null;
-        cases.push(no_actor);
-        let mut two_actors = effective_value(MEMBER_ID);
-        two_actors["actorUserId"] = json!(OTHER_ID);
-        cases.push(two_actors);
-        cases.push(json!({
-            "actorUserId": MEMBER_ID,
-            "actorIdentityId": null,
-            "role": "operator",
-            "viaGroupIds": [],
-            "isDirect": true,
-            "details": null
-        }));
-        let mut invalid_actor = effective_value(MEMBER_ID);
-        invalid_actor["actorIdentityId"] = json!("not-a-uuid");
-        cases.push(invalid_actor);
-        let mut invalid_group = effective_value(MEMBER_ID);
-        invalid_group["viaGroupIds"] = json!(["not-a-uuid"]);
-        cases.push(invalid_group);
-        for (index, value) in cases.into_iter().enumerate() {
-            let response: EffectiveMembersWire =
-                serde_json::from_value(json!({ "members": [value] })).unwrap();
-            assert_eq!(
-                effective_members_from_wire(response, CodeSignerEffectiveMemberKind::Identity)
-                    .unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse,
-                "case {index}"
-            );
-        }
-        let duplicate: EffectiveMemberWire =
-            serde_json::from_value(effective_value(MEMBER_ID)).unwrap();
-        let duplicate_again: EffectiveMemberWire =
-            serde_json::from_value(effective_value(MEMBER_ID)).unwrap();
-        assert_eq!(
-            effective_members_from_wire(
-                EffectiveMembersWire {
-                    members: vec![duplicate, duplicate_again],
-                },
-                CodeSignerEffectiveMemberKind::Identity,
-            )
-            .unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn packed_permissions_are_strict_bounded_and_condition_safe() {
-        assert!(valid_permission_value("read:*_scope.value"));
-        assert!(!valid_permission_value(""));
-        assert!(!valid_permission_value("read/write"));
-        for invalid in ["read,", "read,write/value", "read, padded"] {
-            assert_eq!(
-                split_permission_values(invalid).unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse,
-                "{invalid}"
-            );
-        }
-
-        let rule = permission_rule_from_wire(json!([
-            "read,sign",
-            "signer",
-            {"projectId": PROJECT_ID},
-            0,
-            "name,status",
-            "bounded role"
-        ]))
-        .unwrap();
-
-        assert_eq!(rule.actions, ["read", "sign"]);
-        assert_eq!(rule.subjects, ["signer"]);
-        assert!(rule.conditional);
-        assert!(!rule.inverted);
-        assert_eq!(rule.fields, ["name", "status"]);
-        assert_eq!(rule.reason.as_deref(), Some("bounded role"));
-        let minimal = permission_rule_from_wire(json!(["read", "signer"])).unwrap();
-        assert!(!minimal.conditional);
-        assert!(!minimal.inverted);
-        assert_eq!(minimal.fields, [] as [String; 0]);
-        assert!(minimal.reason.is_none());
-        let inverted = permission_rule_from_wire(json!(["read", "signer", 0, 1, 0])).unwrap();
-        assert!(inverted.inverted);
-        assert!(!inverted.conditional);
-        assert_eq!(inverted.fields, [] as [String; 0]);
-        assert_eq!(
-            permission_rule_from_wire(json!(["read", "signer", "raw-condition"])).unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
-        for invalid in [
-            json!(["read", "signer", 0, 2]),
-            json!(["read", "signer", 0, -1]),
-            json!(["read", "signer", 0, "0"]),
-            json!(["read", "signer", 0, 0, 1]),
-            json!(["read", "signer", 0, 0, {}]),
-            json!(["read", "signer", 0, 0, 0, " padded "]),
-        ] {
-            assert_eq!(
-                permission_rule_from_wire(invalid).unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse
-            );
-        }
-
-        let membership = |id: &str| {
-            json!({
-                "id": id,
-                "actorUserId": null,
-                "actorIdentityId": MEMBER_ID,
-                "actorGroupId": null,
-                "roles": [{ "role": "operator", "customRoleSlug": null }]
-            })
-        };
-        let response: PermissionsWire = serde_json::from_value(json!({
-            "data": {
-                "permissions": [["read", "signer"]],
-                "memberships": [membership(MEMBERSHIP_ID)]
-            }
-        }))
-        .unwrap();
-        let parsed = permissions_from_wire(response, &signer_id()).unwrap();
-        assert_eq!(parsed.signer_id, SIGNER_ID);
-        assert_eq!(parsed.rules.len(), 1);
-        assert_eq!(parsed.memberships.len(), 1);
-
-        let mut membership_cases = Vec::new();
-        let mut invalid_id = membership(MEMBERSHIP_ID);
-        invalid_id["id"] = json!("not-a-uuid");
-        membership_cases.push(invalid_id);
-        let mut no_actor = membership(MEMBERSHIP_ID);
-        no_actor["actorIdentityId"] = Value::Null;
-        membership_cases.push(no_actor);
-        let mut two_actors = membership(MEMBERSHIP_ID);
-        two_actors["actorUserId"] = json!(OTHER_ID);
-        membership_cases.push(two_actors);
-        let mut invalid_actor = membership(MEMBERSHIP_ID);
-        invalid_actor["actorIdentityId"] = json!("not-a-uuid");
-        membership_cases.push(invalid_actor);
-        let mut no_roles = membership(MEMBERSHIP_ID);
-        no_roles["roles"] = json!([]);
-        membership_cases.push(no_roles);
-        let mut custom_role = membership(MEMBERSHIP_ID);
-        custom_role["roles"][0]["customRoleSlug"] = json!("custom");
-        membership_cases.push(custom_role);
-        for value in membership_cases {
-            let wire: PermissionMembershipWire = serde_json::from_value(value).unwrap();
-            assert_eq!(
-                permission_membership_from_wire(wire).unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse
-            );
-        }
     }
 
     #[test]
@@ -3243,622 +1401,8 @@ mod tests {
         );
     }
 
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn approval_policy_parser_validates_each_field_and_exact_boundaries() {
-        for valid in ["1ms", "1s", "1m", "1h", "1d", "1w", "999999999999w"] {
-            assert!(valid_policy_duration(valid), "{valid}");
-        }
-        for invalid in ["", "0s", "01s", "1y", "1 h", " 1h", "1h ", "1\nh"] {
-            assert!(!valid_policy_duration(invalid), "{invalid:?}");
-        }
-
-        let wire: PolicyWire = serde_json::from_value(policy_value()).unwrap();
-        let policy = policy_from_wire(wire, &signer_id()).unwrap();
-        assert_eq!(policy.id, POLICY_ID);
-        assert_eq!(policy.signer_id, SIGNER_ID);
-        assert_eq!(policy.steps.len(), 1);
-        assert_eq!(policy.steps[0].step_number, 1);
-        assert_eq!(policy.steps[0].required_approvals, 1);
-        assert_eq!(policy.constraints.max_signings, Some(2));
-
-        let mut top_level_cases = Vec::new();
-        for (pointer, replacement) in [
-            ("/id", json!("not-a-uuid")),
-            ("/signerId", json!(OTHER_ID)),
-            ("/hasSteps", json!(false)),
-            ("/constraints/maxSignings", json!(0)),
-            ("/constraints/maxWindowDuration", json!("0h")),
-        ] {
-            let mut value = policy_value();
-            *value.pointer_mut(pointer).unwrap() = replacement;
-            top_level_cases.push(value);
-        }
-        let mut no_limits = policy_value();
-        no_limits["constraints"]["maxSignings"] = Value::Null;
-        no_limits["constraints"]["maxWindowDuration"] = Value::Null;
-        top_level_cases.push(no_limits);
-        let mut empty_inconsistent = policy_value();
-        empty_inconsistent["steps"] = json!([]);
-        top_level_cases.push(empty_inconsistent);
-        for (index, value) in top_level_cases.into_iter().enumerate() {
-            let wire: PolicyWire = serde_json::from_value(value).unwrap();
-            assert_eq!(
-                policy_from_wire(wire, &signer_id()).unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse,
-                "top-level case {index}"
-            );
-        }
-        for missing_constraint in ["maxSignings", "maxWindowDuration"] {
-            let mut one_limit = policy_value();
-            one_limit["constraints"][missing_constraint] = Value::Null;
-            let wire: PolicyWire = serde_json::from_value(one_limit).unwrap();
-            assert!(
-                policy_from_wire(wire, &signer_id()).is_ok(),
-                "one finite limit remains when {missing_constraint} is absent"
-            );
-        }
-
-        let mut step_cases = Vec::new();
-        for (pointer, replacement) in [
-            ("/steps/0/requiredApprovals", json!(0)),
-            ("/steps/0/name", json!("")),
-            ("/steps/0/name", json!(" padded ")),
-            ("/steps/0/name", json!("control\n")),
-            (
-                "/steps/0/name",
-                json!("a".repeat(MAX_POLICY_STEP_NAME_BYTES + 1)),
-            ),
-            ("/steps/0/approvers/0/id", json!("not-a-uuid")),
-        ] {
-            let mut value = policy_value();
-            *value.pointer_mut(pointer).unwrap() = replacement;
-            step_cases.push(value);
-        }
-        let mut no_approvers = policy_value();
-        no_approvers["steps"][0]["approvers"] = json!([]);
-        step_cases.push(no_approvers);
-        let mut duplicate_approver = policy_value();
-        duplicate_approver["steps"][0]["approvers"] = json!([
-            { "type": "user", "id": MEMBER_ID },
-            { "type": "user", "id": MEMBER_ID }
-        ]);
-        step_cases.push(duplicate_approver);
-        let mut threshold_too_high = policy_value();
-        threshold_too_high["steps"][0]["requiredApprovals"] = json!(2);
-        step_cases.push(threshold_too_high);
-        for (index, value) in step_cases.into_iter().enumerate() {
-            let wire: PolicyWire = serde_json::from_value(value).unwrap();
-            assert_eq!(
-                policy_from_wire(wire, &signer_id()).unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse,
-                "step case {index}"
-            );
-        }
-        let mut max_name = policy_value();
-        max_name["steps"][0]["name"] = json!("a".repeat(MAX_POLICY_STEP_NAME_BYTES));
-        let wire: PolicyWire = serde_json::from_value(max_name).unwrap();
-        assert!(policy_from_wire(wire, &signer_id()).is_ok());
-        let mut group_threshold = policy_value();
-        group_threshold["steps"][0]["requiredApprovals"] = json!(2);
-        group_threshold["steps"][0]["approvers"][0]["type"] = json!("group");
-        let wire: PolicyWire = serde_json::from_value(group_threshold).unwrap();
-        assert!(policy_from_wire(wire, &signer_id()).is_ok());
-    }
-
-    #[test]
-    fn policy_reflection_and_approver_membership_are_exact() {
-        let step = CodeSignerApprovalPolicyStepChange::new(
-            1,
-            Some("Release approval".to_owned()),
-            1,
-            vec![member_id()],
-            Vec::new(),
-        )
-        .unwrap();
-        let replacement = CodeSignerApprovalPolicyReplacement::new(
-            vec![step],
-            CodeSignerApprovalPolicyConstraints {
-                max_signings: Some(2),
-                max_window_duration: Some("1h".to_owned()),
-            },
-        )
-        .unwrap();
-        let wire: PolicyWire = serde_json::from_value(policy_value()).unwrap();
-        let policy = policy_from_wire(wire, &signer_id()).unwrap();
-        assert!(policy_matches_replacement(&policy, &replacement));
-
-        let mut mismatches = Vec::new();
-        let mut mismatch = policy.clone();
-        mismatch.constraints.max_signings = Some(1);
-        mismatches.push(mismatch);
-        let mut mismatch = policy.clone();
-        mismatch.steps[0].step_number = 2;
-        mismatches.push(mismatch);
-        let mut mismatch = policy.clone();
-        mismatch.steps[0].name = Some("Other".to_owned());
-        mismatches.push(mismatch);
-        let mut mismatch = policy.clone();
-        mismatch.steps[0].required_approvals = 2;
-        mismatches.push(mismatch);
-        let mut mismatch = policy.clone();
-        mismatch.steps[0].notify_approvers = true;
-        mismatches.push(mismatch);
-        let mut mismatch = policy.clone();
-        mismatch.steps[0].approvers[0].id = OTHER_ID.to_owned();
-        mismatches.push(mismatch);
-        let mut mismatch = policy.clone();
-        mismatch.steps.clear();
-        mismatches.push(mismatch);
-        for mismatch in mismatches {
-            assert!(!policy_matches_replacement(&mismatch, &replacement));
-        }
-
-        let user: MembershipWire =
-            serde_json::from_value(member_value(CodeSignerMemberKind::User, "admin")).unwrap();
-        let user = membership_from_wire(
-            user,
-            &signer_id(),
-            CodeSignerMemberKind::User,
-            Some(&member_id()),
-        )
-        .unwrap();
-        assert!(approvers_are_active_members(
-            &replacement,
-            std::slice::from_ref(&user),
-            &[]
-        ));
-        let mut auditor = user.clone();
-        auditor.role = CodeSignerRole::Auditor;
-        assert!(!approvers_are_active_members(&replacement, &[auditor], &[]));
-        assert!(!approvers_are_active_members(&replacement, &[], &[]));
-
-        let group_id = CodeSignerMemberId::new(OTHER_ID).unwrap();
-        let group_step =
-            CodeSignerApprovalPolicyStepChange::new(1, None, 1, Vec::new(), vec![group_id])
-                .unwrap();
-        let group_replacement = CodeSignerApprovalPolicyReplacement::new(
-            vec![group_step],
-            CodeSignerApprovalPolicyConstraints {
-                max_signings: Some(1),
-                max_window_duration: None,
-            },
-        )
-        .unwrap();
-        let mut value = member_value(CodeSignerMemberKind::Group, "operator");
-        value["actorGroupId"] = json!(OTHER_ID);
-        let group: MembershipWire = serde_json::from_value(value).unwrap();
-        let group = membership_from_wire(
-            group,
-            &signer_id(),
-            CodeSignerMemberKind::Group,
-            Some(&CodeSignerMemberId::new(OTHER_ID).unwrap()),
-        )
-        .unwrap();
-        assert!(approvers_are_active_members(
-            &group_replacement,
-            &[],
-            std::slice::from_ref(&group)
-        ));
-        let mut auditor = group;
-        auditor.role = CodeSignerRole::Auditor;
-        assert!(!approvers_are_active_members(
-            &group_replacement,
-            &[],
-            &[auditor]
-        ));
-    }
-
-    #[test]
-    fn policy_limit_duration_math_is_exact() {
-        for (duration, millis) in [
-            ("1ms", 1),
-            ("2s", 2_000),
-            ("3m", 180_000),
-            ("4h", 14_400_000),
-            ("5d", 432_000_000),
-            ("6w", 3_628_800_000),
-        ] {
-            assert_eq!(policy_duration_millis(duration), Some(millis), "{duration}");
-        }
-        assert_eq!(policy_duration_millis("1y"), None);
-        assert_eq!(policy_duration_millis("999999999999999999999999w"), None);
-        assert!(valid_optional_timestamp(None));
-        assert!(valid_optional_timestamp(Some(CREATED_AT)));
-        assert!(!valid_optional_timestamp(Some("not-a-timestamp")));
-
-        let policy: PolicyWire = serde_json::from_value(policy_value()).unwrap();
-        let policy = policy_from_wire(policy, &signer_id()).unwrap();
-        let current_time = utc_timestamp_millis(CREATED_AT);
-        let within = CodeSignerApprovalRequestCreation::new(
-            "Publish".to_owned(),
-            Some(2),
-            Some(CodeSignerApprovalRequestWindow {
-                start: Some(CREATED_AT.to_owned()),
-                end: "2026-07-20T13:00:00.000Z".to_owned(),
-            }),
-        )
-        .unwrap();
-        assert!(requested_limits_fit_policy(&within, &policy, current_time));
-        let too_many =
-            CodeSignerApprovalRequestCreation::new("Publish".to_owned(), Some(3), None).unwrap();
-        assert!(!requested_limits_fit_policy(
-            &too_many,
-            &policy,
-            current_time
-        ));
-        let too_long = CodeSignerApprovalRequestCreation::new(
-            "Publish".to_owned(),
-            None,
-            Some(CodeSignerApprovalRequestWindow {
-                start: Some(CREATED_AT.to_owned()),
-                end: "2026-07-20T13:00:00.001Z".to_owned(),
-            }),
-        )
-        .unwrap();
-        assert!(!requested_limits_fit_policy(
-            &too_long,
-            &policy,
-            current_time
-        ));
-        let no_start_within = CodeSignerApprovalRequestCreation::new(
-            "Publish".to_owned(),
-            None,
-            Some(CodeSignerApprovalRequestWindow {
-                start: None,
-                end: "2026-07-20T13:00:00.000Z".to_owned(),
-            }),
-        )
-        .unwrap();
-        assert!(requested_limits_fit_policy(
-            &no_start_within,
-            &policy,
-            current_time
-        ));
-        let no_start_too_long = CodeSignerApprovalRequestCreation::new(
-            "Publish".to_owned(),
-            None,
-            Some(CodeSignerApprovalRequestWindow {
-                start: None,
-                end: "2026-07-20T13:00:00.001Z".to_owned(),
-            }),
-        )
-        .unwrap();
-        assert!(!requested_limits_fit_policy(
-            &no_start_too_long,
-            &policy,
-            current_time
-        ));
-        assert!(!requested_limits_fit_policy(
-            &no_start_within,
-            &policy,
-            None
-        ));
-    }
-
-    #[test]
-    fn request_creation_reflection_is_exact() {
-        let request: ApprovalRequestWire =
-            serde_json::from_value(approval_request_value("pending")).unwrap();
-        let request =
-            approval_request_from_wire(request, &project_id(), &signer_id(), None).unwrap();
-        let matching = approval_creation();
-        assert!(request_matches_creation(&request, &matching));
-        let mismatch_count = CodeSignerApprovalRequestCreation::new(
-            "Publish the verified release".to_owned(),
-            Some(1),
-            matching.requested_window.clone(),
-        )
-        .unwrap();
-        assert!(!request_matches_creation(&request, &mismatch_count));
-        let mismatch_justification = CodeSignerApprovalRequestCreation::new(
-            "Other".to_owned(),
-            Some(2),
-            matching.requested_window.clone(),
-        )
-        .unwrap();
-        assert!(!request_matches_creation(&request, &mismatch_justification));
-        let mismatch_window = CodeSignerApprovalRequestCreation::new(
-            "Publish the verified release".to_owned(),
-            Some(2),
-            Some(CodeSignerApprovalRequestWindow {
-                start: None,
-                end: "2026-07-20T13:00:00.000Z".to_owned(),
-            }),
-        )
-        .unwrap();
-        assert!(!request_matches_creation(&request, &mismatch_window));
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn approval_request_parser_validates_each_field_and_exact_boundaries() {
-        let wire: ApprovalRequestWire =
-            serde_json::from_value(approval_request_value("cancelled")).unwrap();
-        let request = approval_request_from_wire(wire, &project_id(), &signer_id(), None).unwrap();
-
-        assert_eq!(request.id, REQUEST_ID);
-        assert_eq!(request.status, CodeSignerApprovalRequestStatus::Revoked);
-        assert_eq!(request.max_signings, Some(2));
-        assert!(request.requester_email.is_none());
-
-        let mut user_request = approval_request_value("pending");
-        user_request["requesterId"] = json!(MEMBER_ID);
-        user_request["machineIdentityId"] = Value::Null;
-        let user_request: ApprovalRequestWire = serde_json::from_value(user_request).unwrap();
-        let user = approval_request_from_wire(
-            user_request,
-            &project_id(),
-            &signer_id(),
-            Some(&CodeSignerApprovalRequestId::new(REQUEST_ID).unwrap()),
-        )
-        .unwrap();
-        assert_eq!(user.requester_kind, CodeSignerOperationActorKind::User);
-
-        let mut invalid_cases = Vec::new();
-        for (pointer, replacement) in [
-            ("/id", json!("not-a-uuid")),
-            ("/projectId", json!(OTHER_ID)),
-            ("/policyId", json!(OTHER_ID)),
-            ("/requestData/version", json!(2)),
-            ("/requestData/requestData/signerId", json!(OTHER_ID)),
-            ("/requestData/requestData/approvalPolicyId", json!(OTHER_ID)),
-            ("/requestData/requestData/signerName", json!("")),
-            ("/type", json!("other")),
-            ("/scopeType", json!("other")),
-            ("/scopeId", json!(OTHER_ID)),
-            ("/machineIdentityId", json!("not-a-uuid")),
-            ("/requesterName", json!("")),
-            ("/requesterEmail", json!("control\n")),
-            ("/justification", json!("Other")),
-            ("/currentStep", json!(0)),
-            ("/requestData/requestData/requestedSignings", json!(0)),
-            ("/maxSignings", json!(0)),
-            (
-                "/requestData/requestData/requestedWindowStart",
-                json!("not-a-timestamp"),
-            ),
-            (
-                "/requestData/requestData/requestedWindowEnd",
-                json!("not-a-timestamp"),
-            ),
-            ("/expiresAt", json!("not-a-timestamp")),
-            ("/createdAt", json!("not-a-timestamp")),
-            ("/updatedAt", json!("not-a-timestamp")),
-        ] {
-            let mut value = approval_request_value("pending");
-            *value.pointer_mut(pointer).unwrap() = replacement;
-            invalid_cases.push(value);
-        }
-        let mut two_requesters = approval_request_value("pending");
-        two_requesters["requesterId"] = json!(OTHER_ID);
-        invalid_cases.push(two_requesters);
-        let mut mismatched_justification = approval_request_value("pending");
-        mismatched_justification["requestData"]["requestData"]["justification"] = json!("Other");
-        invalid_cases.push(mismatched_justification);
-        let mut empty_justification = approval_request_value("pending");
-        empty_justification["justification"] = json!("");
-        empty_justification["requestData"]["requestData"]["justification"] = json!("");
-        invalid_cases.push(empty_justification);
-        let mut start_without_end = approval_request_value("pending");
-        start_without_end["requestData"]["requestData"]["requestedWindowEnd"] = Value::Null;
-        invalid_cases.push(start_without_end);
-        let mut reversed_window = approval_request_value("pending");
-        reversed_window["requestData"]["requestData"]["requestedWindowStart"] =
-            json!("2026-07-20T13:00:00.000Z");
-        invalid_cases.push(reversed_window);
-        let mut overused = approval_request_value("pending");
-        overused["maxSignings"] = json!(1);
-        overused["usedSignings"] = json!(2);
-        invalid_cases.push(overused);
-        for (index, value) in invalid_cases.into_iter().enumerate() {
-            let wire: ApprovalRequestWire = serde_json::from_value(value).unwrap();
-            assert_eq!(
-                approval_request_from_wire(wire, &project_id(), &signer_id(), None).unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse,
-                "case {index}"
-            );
-        }
-
-        let wire: ApprovalRequestWire =
-            serde_json::from_value(approval_request_value("pending")).unwrap();
-        assert_eq!(
-            approval_request_from_wire(
-                wire,
-                &project_id(),
-                &signer_id(),
-                Some(&CodeSignerApprovalRequestId::new(OTHER_ID).unwrap()),
-            )
-            .unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn approval_grant_parser_validates_each_authority_binding() {
-        let request = CodeSignerApprovalRequestCreation::new(
-            "Publish the verified release".to_owned(),
-            Some(2),
-            Some(CodeSignerApprovalRequestWindow {
-                start: Some(CREATED_AT.to_owned()),
-                end: "2026-07-20T13:00:00.000Z".to_owned(),
-            }),
-        )
-        .unwrap();
-        let creation = CodeSignerPreApprovalCreation::new(
-            CodeSignerOperationActorKind::Identity,
-            member_id(),
-            request.clone(),
-        );
-        let wire: ApprovalGrantWire = serde_json::from_value(grant_value()).unwrap();
-        let grant =
-            approval_grant_from_wire(wire, &project_id(), &signer_id(), REQUEST_ID, &creation)
-                .unwrap();
-        assert_eq!(grant.id, OPERATION_ID);
-        assert_eq!(grant.grantee_id, MEMBER_ID);
-        assert_eq!(grant.max_signings, Some(2));
-
-        let mut user_value = grant_value();
-        user_value["granteeUserId"] = json!(MEMBER_ID);
-        user_value["granteeMachineIdentityId"] = Value::Null;
-        let user_creation = CodeSignerPreApprovalCreation::new(
-            CodeSignerOperationActorKind::User,
-            member_id(),
-            request,
-        );
-        let wire: ApprovalGrantWire = serde_json::from_value(user_value).unwrap();
-        assert_eq!(
-            approval_grant_from_wire(
-                wire,
-                &project_id(),
-                &signer_id(),
-                REQUEST_ID,
-                &user_creation,
-            )
-            .unwrap()
-            .grantee_kind,
-            CodeSignerOperationActorKind::User
-        );
-
-        let mut cases = Vec::new();
-        for (pointer, replacement) in [
-            ("/id", json!("not-a-uuid")),
-            ("/projectId", json!(OTHER_ID)),
-            ("/requestId", json!(OTHER_ID)),
-            ("/type", json!("other")),
-            ("/attributes/signerId", json!(OTHER_ID)),
-            ("/attributes/signerName", json!("")),
-            ("/granteeMachineIdentityId", json!(OTHER_ID)),
-            ("/status", json!("expired")),
-            ("/isBreakGlass", json!(true)),
-            ("/attributes/maxSignings", json!(1)),
-            ("/attributes/windowStart", json!(OTHER_ID)),
-            ("/expiresAt", json!(CREATED_AT)),
-        ] {
-            let mut value = grant_value();
-            *value.pointer_mut(pointer).unwrap() = replacement;
-            cases.push(value);
-        }
-        let mut no_request = grant_value();
-        no_request["requestId"] = Value::Null;
-        cases.push(no_request);
-        let mut two_grantees = grant_value();
-        two_grantees["granteeUserId"] = json!(OTHER_ID);
-        cases.push(two_grantees);
-        for (index, value) in cases.into_iter().enumerate() {
-            let wire: ApprovalGrantWire = serde_json::from_value(value).unwrap();
-            assert_eq!(
-                approval_grant_from_wire(wire, &project_id(), &signer_id(), REQUEST_ID, &creation,)
-                    .unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse,
-                "case {index}"
-            );
-        }
-    }
-
-    #[test]
-    fn approval_request_pages_reconcile_limit_offset_and_total() {
-        let request = CodeSignerApprovalRequestListRequest::new(
-            project_id(),
-            signer_id(),
-            PageRequest::new(0, 2).unwrap(),
-            Vec::new(),
-        )
-        .unwrap();
-        let request_value = |id: &str| {
-            let mut value = approval_request_value("pending");
-            value["id"] = json!(id);
-            value
-        };
-        let response: ApprovalRequestsWire = serde_json::from_value(json!({
-            "requests": [request_value(REQUEST_ID), request_value(OTHER_ID)],
-            "totalCount": 3
-        }))
-        .unwrap();
-        assert_eq!(
-            approval_requests_page_from_wire(response, &request)
-                .unwrap()
-                .items
-                .len(),
-            2
-        );
-        let response: ApprovalRequestsWire = serde_json::from_value(json!({
-            "requests": [request_value(REQUEST_ID)],
-            "totalCount": 1
-        }))
-        .unwrap();
-        assert_eq!(
-            approval_requests_page_from_wire(response, &request)
-                .unwrap()
-                .items
-                .len(),
-            1
-        );
-        for value in [
-            json!({
-                "requests": [
-                    request_value(REQUEST_ID),
-                    request_value(OTHER_ID),
-                    request_value(OPERATION_ID)
-                ],
-                "totalCount": 3
-            }),
-            json!({
-                "requests": [request_value(REQUEST_ID), request_value(OTHER_ID)],
-                "totalCount": 1
-            }),
-            json!({
-                "requests": [request_value(REQUEST_ID)],
-                "totalCount": 2
-            }),
-        ] {
-            let response: ApprovalRequestsWire = serde_json::from_value(value).unwrap();
-            assert_eq!(
-                approval_requests_page_from_wire(response, &request).unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse
-            );
-        }
-        let offset_request = CodeSignerApprovalRequestListRequest::new(
-            project_id(),
-            signer_id(),
-            PageRequest::new(2, 2).unwrap(),
-            Vec::new(),
-        )
-        .unwrap();
-        let response: ApprovalRequestsWire = serde_json::from_value(json!({
-            "requests": [request_value(REQUEST_ID)],
-            "totalCount": 3
-        }))
-        .unwrap();
-        assert!(approval_requests_page_from_wire(response, &offset_request).is_ok());
-
-        let pending_request = CodeSignerApprovalRequestListRequest::new(
-            project_id(),
-            signer_id(),
-            PageRequest::new(0, 2).unwrap(),
-            vec![CodeSignerApprovalRequestStatusFilter::Pending],
-        )
-        .unwrap();
-        let pending_response: ApprovalRequestsWire = serde_json::from_value(json!({
-            "requests": [request_value(REQUEST_ID)],
-            "totalCount": 1
-        }))
-        .unwrap();
-        assert!(approval_requests_page_from_wire(pending_response, &pending_request).is_ok());
-        let approved_response: ApprovalRequestsWire = serde_json::from_value(json!({
-            "requests": [approval_request_value("approved")],
-            "totalCount": 1
-        }))
-        .unwrap();
-        assert_eq!(
-            approval_requests_page_from_wire(approved_response, &pending_request).unwrap_err(),
-            ResourceError::InvalidCodeSignerGovernanceResponse
-        );
-    }
-
     #[tokio::test]
-    async fn revoked_request_filter_uses_the_public_value_and_normalizes_terminal_states() {
+    async fn the_revoked_filter_returns_rejected_and_cancelled_requests() {
         let server = MockServer::start().await;
         mount_login(&server, "governance-token").await;
         mount_signer(&server).await;
@@ -3892,476 +1436,8 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(page.items.len(), 2);
-        assert!(
-            page.items
-                .iter()
-                .all(|request| { request.status == CodeSignerApprovalRequestStatus::Revoked })
-        );
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn operation_history_validates_each_field_pagination_and_discards_data_hash() {
-        let response: SigningOperationsWire = serde_json::from_value(json!({
-            "operations": [operation_value(OPERATION_ID)],
-            "totalCount": 1
-        }))
-        .unwrap();
-        let request = CodeSignerSigningOperationListRequest::new(
-            project_id(),
-            signer_id(),
-            crate::PageRequest::new(0, 20).unwrap(),
-            Some(CodeSignerOperationStatus::Success),
-        );
-        let page = signing_operations_page_from_wire(response, &request).unwrap();
-
-        assert_eq!(page.items[0].id, OPERATION_ID);
-        assert_eq!(page.items[0].status, CodeSignerOperationStatus::Success);
-        let serialized = serde_json::to_string(&page).unwrap();
-        assert!(!serialized.contains("dataHash"));
-        assert!(!serialized.contains(&"a".repeat(64)));
-
-        let mut invalid_cases = Vec::new();
-        for (pointer, replacement) in [
-            ("/id", json!("not-a-uuid")),
-            ("/signerId", json!(OTHER_ID)),
-            ("/projectId", json!(OTHER_ID)),
-            ("/dataHash", json!("a".repeat(63))),
-            ("/dataHash", json!("g".repeat(64))),
-            ("/actorId", json!("not-a-uuid")),
-            ("/actorMembershipId", json!("not-a-uuid")),
-            ("/approvalGrantId", json!("not-a-uuid")),
-            ("/createdAt", json!("not-a-timestamp")),
-            ("/status", json!("failed")),
-        ] {
-            let mut value = operation_value(OPERATION_ID);
-            *value.pointer_mut(pointer).unwrap() = replacement;
-            invalid_cases.push(value);
-        }
-        for (index, operation) in invalid_cases.into_iter().enumerate() {
-            let response: SigningOperationsWire = serde_json::from_value(json!({
-                "operations": [operation],
-                "totalCount": 1
-            }))
-            .unwrap();
-            assert_eq!(
-                signing_operations_page_from_wire(response, &request).unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse,
-                "case {index}"
-            );
-        }
-
-        let paged_request = CodeSignerSigningOperationListRequest::new(
-            project_id(),
-            signer_id(),
-            PageRequest::new(0, 2).unwrap(),
-            Some(CodeSignerOperationStatus::Success),
-        );
-        let response: SigningOperationsWire = serde_json::from_value(json!({
-            "operations": [operation_value(OPERATION_ID), operation_value(OTHER_ID)],
-            "totalCount": 3
-        }))
-        .unwrap();
-        assert_eq!(
-            signing_operations_page_from_wire(response, &paged_request)
-                .unwrap()
-                .items
-                .len(),
-            2
-        );
-        let response: SigningOperationsWire = serde_json::from_value(json!({
-            "operations": [operation_value(OPERATION_ID)],
-            "totalCount": 1
-        }))
-        .unwrap();
-        assert!(signing_operations_page_from_wire(response, &paged_request).is_ok());
-        for value in [
-            json!({
-                "operations": [
-                    operation_value(OPERATION_ID),
-                    operation_value(OTHER_ID),
-                    operation_value(REQUEST_ID)
-                ],
-                "totalCount": 3
-            }),
-            json!({
-                "operations": [operation_value(OPERATION_ID), operation_value(OTHER_ID)],
-                "totalCount": 1
-            }),
-            json!({
-                "operations": [operation_value(OPERATION_ID)],
-                "totalCount": 2
-            }),
-        ] {
-            let response: SigningOperationsWire = serde_json::from_value(value).unwrap();
-            assert_eq!(
-                signing_operations_page_from_wire(response, &paged_request).unwrap_err(),
-                ResourceError::InvalidCodeSignerGovernanceResponse
-            );
-        }
-        let offset_request = CodeSignerSigningOperationListRequest::new(
-            project_id(),
-            signer_id(),
-            PageRequest::new(2, 2).unwrap(),
-            Some(CodeSignerOperationStatus::Success),
-        );
-        let response: SigningOperationsWire = serde_json::from_value(json!({
-            "operations": [operation_value(OPERATION_ID)],
-            "totalCount": 3
-        }))
-        .unwrap();
-        assert!(signing_operations_page_from_wire(response, &offset_request).is_ok());
-    }
-
-    #[tokio::test]
-    async fn policy_replacement_rejects_a_partial_response_mismatch() {
-        let server = MockServer::start().await;
-        mount_login(&server, "governance-token").await;
-        mount_signer(&server).await;
-        mount_policy(&server).await;
-        mount_memberships(
-            &server,
-            CodeSignerMemberKind::User,
-            vec![member_value(CodeSignerMemberKind::User, "operator")],
-        )
-        .await;
-        mount_memberships(&server, CodeSignerMemberKind::Group, Vec::new()).await;
-        Mock::given(method("PUT"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{SIGNER_ID}/approval-policy"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(policy_value()))
-            .mount(&server)
-            .await;
-
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .replace_code_signer_approval_policy(&project_id(), &signer_id(), replacement_policy())
-            .await
-            .unwrap_err();
-
-        assert_eq!(error, ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-
-    #[tokio::test]
-    async fn user_only_policy_replacement_reads_only_user_memberships() {
-        let server = MockServer::start().await;
-        mount_login(&server, "governance-token").await;
-        mount_signer(&server).await;
-        mount_policy(&server).await;
-        mount_memberships(
-            &server,
-            CodeSignerMemberKind::User,
-            vec![member_value(CodeSignerMemberKind::User, "operator")],
-        )
-        .await;
-        let mut replacement_response = policy_value();
-        replacement_response["constraints"]["maxSignings"] = json!(1);
-        Mock::given(method("PUT"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{SIGNER_ID}/approval-policy"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(replacement_response))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let policy = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .replace_code_signer_approval_policy(&project_id(), &signer_id(), replacement_policy())
-            .await
-            .unwrap();
-
-        assert_eq!(policy.constraints.max_signings, Some(1));
-    }
-
-    #[tokio::test]
-    async fn policy_disablement_avoids_unneeded_membership_reads() {
-        let server = MockServer::start().await;
-        mount_login(&server, "governance-token").await;
-        mount_signer(&server).await;
-        mount_policy(&server).await;
-        let mut disabled_policy = policy_value();
-        disabled_policy["hasSteps"] = json!(false);
-        disabled_policy["steps"] = json!([]);
-        disabled_policy["constraints"]["maxSignings"] = Value::Null;
-        disabled_policy["constraints"]["maxWindowDuration"] = Value::Null;
-        Mock::given(method("PUT"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{SIGNER_ID}/approval-policy"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(disabled_policy))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let replacement = CodeSignerApprovalPolicyReplacement::new(
-            Vec::new(),
-            CodeSignerApprovalPolicyConstraints {
-                max_signings: None,
-                max_window_duration: None,
-            },
-        )
-        .unwrap();
-
-        let policy = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .replace_code_signer_approval_policy(&project_id(), &signer_id(), replacement)
-            .await
-            .unwrap();
-
-        assert_eq!(policy.steps, [] as [CodeSignerApprovalPolicyStep; 0]);
-    }
-
-    #[tokio::test]
-    async fn request_creation_rejects_each_partial_response_mismatch() {
-        let mut wrong_policy = approval_request_value("pending");
-        wrong_policy["policyId"] = json!(OTHER_ID);
-        wrong_policy["requestData"]["requestData"]["approvalPolicyId"] = json!(OTHER_ID);
-        let mut wrong_creation = approval_request_value("pending");
-        wrong_creation["justification"] = json!("A different release");
-        wrong_creation["requestData"]["requestData"]["justification"] =
-            json!("A different release");
-
-        for response in [wrong_policy, wrong_creation] {
-            let server = MockServer::start().await;
-            mount_login(&server, "governance-token").await;
-            mount_signer(&server).await;
-            mount_policy(&server).await;
-            Mock::given(method("POST"))
-                .and(path(format!(
-                    "/api/v1/cert-manager/signers/{SIGNER_ID}/requests"
-                )))
-                .respond_with(ResponseTemplate::new(200).set_body_json(response))
-                .mount(&server)
-                .await;
-
-            let error = InfisicalClient::new(settings(&server))
-                .unwrap()
-                .create_code_signer_approval_request(
-                    &project_id(),
-                    &signer_id(),
-                    approval_creation(),
-                )
-                .await
-                .unwrap_err();
-
-            assert_eq!(error, ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-    }
-
-    #[tokio::test]
-    async fn request_creation_rejects_an_omitted_start_beyond_the_policy_before_mutation() {
-        let server = MockServer::start().await;
-        mount_login(&server, "governance-token").await;
-        mount_signer(&server).await;
-        mount_policy(&server).await;
-        let creation = CodeSignerApprovalRequestCreation::new(
-            "Publish the verified release".to_owned(),
-            None,
-            Some(CodeSignerApprovalRequestWindow {
-                start: None,
-                end: "9999-12-31T23:59:59.999Z".to_owned(),
-            }),
-        )
-        .unwrap();
-
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .create_code_signer_approval_request(&project_id(), &signer_id(), creation)
-            .await
-            .unwrap_err();
-
-        assert_eq!(error, ResourceError::InvalidCodeSignerGovernanceResponse);
-        let mutation_path = format!("/api/v1/cert-manager/signers/{SIGNER_ID}/requests");
-        assert!(
-            !server
-                .received_requests()
-                .await
-                .unwrap()
-                .iter()
-                .any(|request| {
-                    request.method.as_str() == "POST" && request.url.path() == mutation_path
-                })
-        );
-    }
-
-    #[tokio::test]
-    async fn pre_approval_requires_the_matching_non_auditor_member() {
-        let server = MockServer::start().await;
-        mount_login(&server, "governance-token").await;
-        mount_signer(&server).await;
-        mount_policy(&server).await;
-        mount_effective_identities(
-            &server,
-            vec![effective_identity_value(OTHER_ID, "operator")],
-        )
-        .await;
-
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .pre_approve_code_signer_request(&project_id(), &signer_id(), pre_approval_creation())
-            .await
-            .unwrap_err();
-
-        assert_eq!(error, ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-
-    #[tokio::test]
-    async fn pre_approval_rejects_each_partial_request_mismatch() {
-        let mut wrong_policy = approval_request_value("approved");
-        wrong_policy["policyId"] = json!(OTHER_ID);
-        wrong_policy["requestData"]["requestData"]["approvalPolicyId"] = json!(OTHER_ID);
-        let mut wrong_kind = approval_request_value("approved");
-        wrong_kind["requesterId"] = json!(MEMBER_ID);
-        wrong_kind["machineIdentityId"] = Value::Null;
-        let mut wrong_id = approval_request_value("approved");
-        wrong_id["machineIdentityId"] = json!(OTHER_ID);
-        let mut wrong_creation = approval_request_value("approved");
-        wrong_creation["justification"] = json!("A different release");
-        wrong_creation["requestData"]["requestData"]["justification"] =
-            json!("A different release");
-
-        for request in [wrong_policy, wrong_kind, wrong_id, wrong_creation] {
-            let server = MockServer::start().await;
-            mount_login(&server, "governance-token").await;
-            mount_signer(&server).await;
-            mount_policy(&server).await;
-            mount_effective_identities(
-                &server,
-                vec![effective_identity_value(MEMBER_ID, "operator")],
-            )
-            .await;
-            Mock::given(method("POST"))
-                .and(path(format!(
-                    "/api/v1/cert-manager/signers/{SIGNER_ID}/requests/pre-approve"
-                )))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "request": request,
-                    "grant": grant_value()
-                })))
-                .mount(&server)
-                .await;
-
-            let error = InfisicalClient::new(settings(&server))
-                .unwrap()
-                .pre_approve_code_signer_request(
-                    &project_id(),
-                    &signer_id(),
-                    pre_approval_creation(),
-                )
-                .await
-                .unwrap_err();
-
-            assert_eq!(error, ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-    }
-
-    #[tokio::test]
-    async fn adding_a_user_rejects_skipped_or_unresolved_results() {
-        for (skipped, unresolved) in [(vec![MEMBER_ID], Vec::new()), (Vec::new(), vec![MEMBER_ID])]
-        {
-            let server = MockServer::start().await;
-            mount_login(&server, "governance-token").await;
-            mount_signer(&server).await;
-            Mock::given(method("POST"))
-                .and(path(format!(
-                    "/api/v1/cert-manager/signers/{SIGNER_ID}/users"
-                )))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "memberships": [member_value(CodeSignerMemberKind::User, "operator")],
-                    "skipped": skipped,
-                    "unresolved": unresolved
-                })))
-                .mount(&server)
-                .await;
-
-            let error = InfisicalClient::new(settings(&server))
-                .unwrap()
-                .add_code_signer_member(
-                    &project_id(),
-                    &signer_id(),
-                    CodeSignerMemberKind::User,
-                    &member_id(),
-                    CodeSignerRole::Operator,
-                )
-                .await
-                .unwrap_err();
-
-            assert_eq!(error, ResourceError::InvalidCodeSignerGovernanceResponse);
-        }
-    }
-
-    #[tokio::test]
-    async fn role_update_rejects_a_reflected_role_mismatch() {
-        let server = MockServer::start().await;
-        mount_login(&server, "governance-token").await;
-        mount_signer(&server).await;
-        mount_memberships(
-            &server,
-            CodeSignerMemberKind::User,
-            vec![member_value(CodeSignerMemberKind::User, "operator")],
-        )
-        .await;
-        Mock::given(method("PATCH"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{SIGNER_ID}/users/{MEMBER_ID}"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "membership": member_value(CodeSignerMemberKind::User, "operator")
-            })))
-            .mount(&server)
-            .await;
-
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .update_code_signer_member_role(
-                &project_id(),
-                &signer_id(),
-                CodeSignerMemberKind::User,
-                &member_id(),
-                CodeSignerRole::Admin,
-            )
-            .await
-            .unwrap_err();
-
-        assert_eq!(error, ResourceError::InvalidCodeSignerGovernanceResponse);
-    }
-
-    #[tokio::test]
-    async fn member_removal_rejects_a_reflected_signer_mismatch() {
-        let server = MockServer::start().await;
-        mount_login(&server, "governance-token").await;
-        mount_signer(&server).await;
-        mount_memberships(
-            &server,
-            CodeSignerMemberKind::User,
-            vec![member_value(CodeSignerMemberKind::User, "operator")],
-        )
-        .await;
-        Mock::given(method("DELETE"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{SIGNER_ID}/users/{MEMBER_ID}"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "membershipId": MEMBERSHIP_ID,
-                "signerId": OTHER_ID
-            })))
-            .mount(&server)
-            .await;
-
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .remove_code_signer_member(
-                &project_id(),
-                &signer_id(),
-                CodeSignerMemberKind::User,
-                &member_id(),
-            )
-            .await
-            .unwrap_err();
-
-        assert_eq!(error, ResourceError::InvalidCodeSignerGovernanceResponse);
+        assert_eq!(page.items[0]["status"], "rejected");
+        assert_eq!(page.items[1]["status"], "cancelled");
     }
 
     #[tokio::test]
@@ -4399,43 +1475,102 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(membership.membership_id, MEMBERSHIP_ID);
-        assert_eq!(membership.member_id, MEMBER_ID);
-        assert_eq!(membership.role, CodeSignerRole::Operator);
+        assert_eq!(
+            membership["memberships"][0],
+            member_value(CodeSignerMemberKind::User, "operator")
+        );
     }
 
     #[tokio::test]
-    async fn effective_identity_list_rejects_user_shaped_results() {
+    async fn every_read_and_change_returns_the_reply() {
         let server = MockServer::start().await;
         mount_login(&server, "governance-token").await;
         mount_signer(&server).await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{SIGNER_ID}/effective-identities"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "members": [{
-                    "actorUserId": MEMBER_ID,
-                    "actorIdentityId": null,
-                    "role": "operator",
-                    "viaGroupIds": [],
-                    "isDirect": true,
-                    "details": null
-                }]
-            })))
-            .mount(&server)
-            .await;
-
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .list_code_signer_effective_members(
-                &project_id(),
-                &signer_id(),
-                CodeSignerEffectiveMemberKind::Identity,
-            )
+        let reply = json!({
+            "operations": [{"dataHash": "abc", "errorMessage": "why", "clientMetadata": {"tool": "x"}}],
+            "totalCount": 1,
+            "data": {"permissions": [[["sign"], "signer", {"id": "x"}]], "memberships": []},
+            "newField": [null]
+        });
+        let base = format!("/api/v1/cert-manager/signers/{SIGNER_ID}");
+        for (verb, suffix) in [
+            ("GET", "identities".to_owned()),
+            ("GET", "effective-identities".to_owned()),
+            ("GET", "permissions".to_owned()),
+            ("GET", "approval-policy".to_owned()),
+            ("GET", "operations".to_owned()),
+            ("PUT", "approval-policy".to_owned()),
+            ("POST", "requests".to_owned()),
+            ("POST", "requests/pre-approve".to_owned()),
+            ("POST", format!("requests/{OTHER_ID}/revoke")),
+            ("PATCH", format!("identities/{MEMBER_ID}")),
+            ("DELETE", format!("identities/{MEMBER_ID}")),
+        ] {
+            Mock::given(method(verb))
+                .and(path(format!("{base}/{suffix}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(&reply))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let client = InfisicalClient::new(settings(&server)).unwrap();
+        let (project, signer, member) = (project_id(), signer_id(), member_id());
+        let kind = CodeSignerMemberKind::Identity;
+        let operations = client
+            .list_code_signer_signing_operations(CodeSignerSigningOperationListRequest::new(
+                project_id(),
+                signer_id(),
+                PageRequest::new(0, 20).unwrap(),
+                None,
+            ))
             .await
-            .unwrap_err();
-
-        assert_eq!(error, ResourceError::InvalidCodeSignerGovernanceResponse);
+            .unwrap();
+        assert_eq!(operations.items[0], reply["operations"][0]);
+        for result in [
+            client
+                .list_code_signer_members(&project, &signer, kind)
+                .await,
+            client
+                .list_code_signer_effective_members(
+                    &project,
+                    &signer,
+                    CodeSignerEffectiveMemberKind::Identity,
+                )
+                .await,
+            client.get_code_signer_permissions(&project, &signer).await,
+            client
+                .get_code_signer_approval_policy(&project, &signer)
+                .await,
+            client
+                .replace_code_signer_approval_policy(&project, &signer, replacement_policy())
+                .await,
+            client
+                .create_code_signer_approval_request(&project, &signer, approval_creation())
+                .await,
+            client
+                .pre_approve_code_signer_request(&project, &signer, pre_approval_creation())
+                .await,
+            client
+                .revoke_code_signer_approval_request(
+                    &project,
+                    &signer,
+                    &CodeSignerApprovalRequestId::new(OTHER_ID).unwrap(),
+                )
+                .await,
+            client
+                .update_code_signer_member_role(
+                    &project,
+                    &signer,
+                    kind,
+                    &member,
+                    CodeSignerRole::Auditor,
+                )
+                .await,
+            client
+                .remove_code_signer_member(&project, &signer, kind, &member)
+                .await,
+        ] {
+            assert_eq!(result.unwrap(), reply);
+        }
     }
 }

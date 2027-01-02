@@ -18,7 +18,7 @@ fn plane() -> Arc<SecretFilePlane> {
             client_upload_origin: None,
             ttl: Duration::from_secs(1),
             max_staged: 4,
-            max_staged_bytes: MAX_ENVELOPE_BYTES * 4,
+            max_staged_bytes: 1024 * 1024,
         },
         Duration::from_secs(60),
     )

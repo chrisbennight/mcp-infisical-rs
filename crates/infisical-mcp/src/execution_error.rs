@@ -281,28 +281,11 @@ impl ExecutionError {
                 result.request_id = Self::from_resource(cause).request_id;
                 result
             }
-            ResourceError::KmsInput(_) => {
+            ResourceError::KmsInput(_) | ResourceError::Precondition(_) => {
                 let mut result = Self::new(
                     Category::Validation,
                     Effect::NotStarted,
                     Recovery::CorrectRequest,
-                    error.to_string(),
-                );
-                result.preflight_observations_possible = Some(true);
-                result
-            }
-            ResourceError::KmsBulkPreflightFailed { source, .. } => {
-                let mut result = Self::from_resource(source);
-                result.effect = Effect::NotStarted;
-                result.preflight_observations_possible = Some(true);
-                result.correction = error.to_string();
-                result
-            }
-            ResourceError::KmsBulkPreflightTimeout { .. } => {
-                let mut result = Self::new(
-                    Category::Capacity,
-                    Effect::NotStarted,
-                    Recovery::Wait,
                     error.to_string(),
                 );
                 result.preflight_observations_possible = Some(true);
@@ -329,83 +312,14 @@ impl ExecutionError {
             ),
             ResourceError::Pagination(_)
             | ResourceError::InvalidAppAutomationScope
-            | ResourceError::InvalidKmsKeyScope
-            | ResourceError::InvalidKmsKeyUsage
-            | ResourceError::KmsKeyDisabled
-            | ResourceError::InvalidCertificateAuthorityScope
-            | ResourceError::InvalidCertificateAuthorityCertificateState
-            | ResourceError::InvalidCertificateAuthorityProjectKind
-            | ResourceError::InvalidCertificatePolicyScope
-            | ResourceError::InvalidCertificateInventoryScope
-            | ResourceError::CertificatePrivateKeyUnavailable
-            | ResourceError::InvalidCertificateLifecycleState
-            | ResourceError::InvalidCertificateRequestScope
-            | ResourceError::InvalidCertificateRequestState
-            | ResourceError::InvalidCertificateIssuanceProfile
-            | ResourceError::InvalidCertificateProfileScope
-            | ResourceError::InvalidCertificateProfileState
-            | ResourceError::InvalidCodeSignerScope
-            | ResourceError::InvalidCodeSignerState
-            | ResourceError::InvalidCodeSignerCertificateState
-            | ResourceError::MissingCodeSignerCertificatePrivateKey
-            | ResourceError::InvalidSshCertificateAuthorityScope
-            | ResourceError::InvalidSshCertificateAuthorityState
-            | ResourceError::InvalidSshCertificateTemplateScope
-            | ResourceError::InvalidSshCertificateTemplateState
-            | ResourceError::SshCertificateTypeNotAllowed
-            | ResourceError::SshCertificatePrincipalNotAllowed
-            | ResourceError::SshCertificateTtlNotAllowed
-            | ResourceError::SshCertificateCustomKeyIdNotAllowed
-            | ResourceError::InvalidSshHostScope
-            | ResourceError::InvalidSshHostGroupScope => Self::new(
+            | ResourceError::InvalidCertificateRequestScope => Self::new(
                 Category::Validation,
                 Effect::Unknown,
                 Recovery::CorrectRequest,
                 error.to_string(),
             ),
             ResourceError::CertificateIssuanceResponseUnverified { .. }
-            | ResourceError::CollectionTooLarge
-            | ResourceError::CollectionCountMismatch
-            | ResourceError::InvalidProjectResponse
-            | ResourceError::MissingMutationResource
-            | ResourceError::InvalidRoleScope
-            | ResourceError::InvalidRoleResponse
-            | ResourceError::MissingRolePermissions
-            | ResourceError::InvalidGroupMembershipScope
-            | ResourceError::InvalidGroupResponse
-            | ResourceError::InvalidGroupProjectAssignment
-            | ResourceError::InvalidAdditionalPrivilegeScope
-            | ResourceError::InvalidAdditionalPrivilegeLifetime
-            | ResourceError::InvalidAdditionalPrivilegePermissions
-            | ResourceError::InvalidAuditLogResponse
-            | ResourceError::InvalidAppAutomationResponse
-            | ResourceError::InvalidDynamicSecretResponse
-            | ResourceError::InvalidDynamicSecretLeaseResponse
-            | ResourceError::InvalidKmsResponse
-            | ResourceError::InvalidCertificateAuthorityResponse
-            | ResourceError::InvalidCertificatePolicyResponse
-            | ResourceError::InvalidCertificateInventoryResponse
-            | ResourceError::InvalidCertificateMaterialResponse
-            | ResourceError::CertificateImportOutcomeUnknown
-            | ResourceError::InvalidCertificateLifecycleResponse
-            | ResourceError::CertificateRenewalOutcomeUnknown
-            | ResourceError::CertificateRevocationOutcomeUnknown
-            | ResourceError::CertificateRenewalConfigurationOutcomeUnknown
-            | ResourceError::CertificateDeletionOutcomeUnknown
-            | ResourceError::InvalidCertificateRequestInventoryResponse
-            | ResourceError::InvalidCertificateRequestMaterialResponse
-            | ResourceError::InvalidCertificateRequestCancellationResponse
-            | ResourceError::InvalidCertificateIssuanceResponse
-            | ResourceError::CertificateIssuanceOutcomeUnknown
-            | ResourceError::InvalidCertificateProfileResponse
-            | ResourceError::InvalidCodeSignerResponse
-            | ResourceError::InvalidCodeSignerGovernanceResponse
-            | ResourceError::InvalidSshCertificateAuthorityResponse
-            | ResourceError::InvalidSshCertificateTemplateResponse
-            | ResourceError::InvalidSshCertificateResponse
-            | ResourceError::InvalidSshHostResponse
-            | ResourceError::InvalidSshHostGroupResponse
-            | ResourceError::InvalidSshHostGroupMembershipResponse => Self::new(
+            | ResourceError::CollectionTooLarge => Self::new(
                 Category::ResponseValidation,
                 Effect::Unknown,
                 Recovery::Reconcile,
@@ -443,13 +357,9 @@ mod tests {
         let text = final_request["correction"].as_str().unwrap();
         assert!(text.contains("request timed out: deadline elapsed"));
         assert!(final_request.get("preflightObservationsPossible").is_none());
-        let preflight = value(ExecutionError::from_resource(
-            &ResourceError::KmsBulkPreflightFailed {
-                validated: 1,
-                requested: 2,
-                source: Box::new(ResourceError::Client(transport)),
-            },
-        ));
+        let preflight = value(ExecutionError::from_resource(&ResourceError::Precondition(
+            "the key belongs to another project".into(),
+        )));
         assert_eq!(preflight["effect"], "notStarted");
         assert_eq!(preflight["preflightObservationsPossible"], true);
     }

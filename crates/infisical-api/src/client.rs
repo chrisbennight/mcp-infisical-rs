@@ -310,10 +310,6 @@ impl InfisicalClient {
         self.inner.settings.max_concurrent_requests
     }
 
-    pub(crate) fn preflight_timeout(&self) -> Duration {
-        self.inner.settings.request_timeout
-    }
-
     /// Execute a crate-declared idempotent read, refreshing authentication and
     /// retrying exactly once when Infisical rejects the first access token.
     ///

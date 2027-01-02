@@ -2,14 +2,15 @@ use std::collections::HashSet;
 
 use reqwest::Method;
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
+use serde_json::Value;
 use thiserror::Error;
 
 use crate::{
     IdentityId, InfisicalClient, MutationOperation, Page, PageRequest, ProjectId, ReadOperation,
     ResourceError,
     client::{ApiVersion, Endpoint, sealed},
-    resources::paginate_with,
+    reply::{local_page, upstream_page},
 };
 
 /// A validated built-in or custom project-role slug.
@@ -180,171 +181,6 @@ fn is_valid_email(value: &str) -> bool {
     })
 }
 
-/// Non-secret user metadata embedded in a project membership.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectMemberUser {
-    /// Opaque user identifier.
-    pub id: String,
-    /// Stable username.
-    pub username: String,
-    /// Optional email address returned by Infisical.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub email: Option<String>,
-    /// Optional first name.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub first_name: Option<String>,
-    /// Optional last name.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_name: Option<String>,
-    /// Configured user authentication-method names.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auth_methods: Option<Vec<String>>,
-    /// Whether the email address has been verified.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub is_email_verified: Option<bool>,
-}
-
-/// One role attached to a project membership.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectMembershipRole {
-    /// Opaque role-assignment identifier.
-    pub id: String,
-    /// Built-in or custom role slug.
-    pub role: String,
-    /// Custom role identifier, when applicable.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custom_role_id: Option<String>,
-    /// Custom role display name, when returned by the route.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custom_role_name: Option<String>,
-    /// Custom role slug, when returned separately by the route.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custom_role_slug: Option<String>,
-    /// Whether this role expires.
-    #[serde(default)]
-    pub is_temporary: bool,
-    /// Upstream scheduling mode for an existing temporary role.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub temporary_mode: Option<String>,
-    /// Upstream relative-duration expression for an existing temporary role.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub temporary_range: Option<String>,
-    /// Scheduled access start timestamp for an existing temporary role.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub temporary_access_start_time: Option<String>,
-    /// Scheduled access end timestamp for an existing temporary role.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub temporary_access_end_time: Option<String>,
-    /// Membership identifier, when returned by a mutation route.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_membership_id: Option<String>,
-}
-
-/// One human-user membership in a project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectUserMembership {
-    /// Opaque membership identifier used by get, update, and delete routes.
-    pub id: String,
-    /// Owning project identifier.
-    pub project_id: String,
-    /// Member user identifier.
-    pub user_id: String,
-    /// Membership creation timestamp from Infisical.
-    pub created_at: String,
-    /// Sanitized member profile.
-    pub user: ProjectMemberUser,
-    /// Complete role assignments returned by Infisical.
-    pub roles: Vec<ProjectMembershipRole>,
-}
-
-/// Non-secret machine-identity metadata embedded in a project membership.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectMemberIdentity {
-    /// Opaque identity identifier.
-    pub id: String,
-    /// Identity display name.
-    pub name: String,
-    /// Owning organization identifier.
-    pub org_id: String,
-    /// Optional legacy project association.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_id: Option<String>,
-    /// Configured authentication-method names.
-    #[serde(default)]
-    pub auth_methods: Vec<String>,
-}
-
-/// One machine-identity membership in a project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectIdentityMembership {
-    /// Opaque project-membership identifier.
-    pub id: String,
-    /// Owning project identifier.
-    pub project_id: String,
-    /// Member identity identifier.
-    pub identity_id: String,
-    /// Membership creation timestamp from Infisical.
-    pub created_at: String,
-    /// Membership update timestamp from Infisical.
-    pub updated_at: String,
-    /// Complete role assignments returned by Infisical.
-    pub roles: Vec<ProjectMembershipRole>,
-    /// Concise machine-identity metadata.
-    pub identity: ProjectMemberIdentity,
-}
-
-/// Narrow result returned by project-membership mutations.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectMembershipMutationReceipt {
-    /// Affected membership identifier.
-    pub membership_id: String,
-    /// Owning project identifier.
-    pub project_id: String,
-    /// Affected user or machine-identity identifier.
-    pub principal_id: String,
-}
-
-/// Every membership created by one bounded invitation batch.
-///
-/// The collection is wrapped in a named field because a tool result is
-/// carried in `structuredContent`, which MCP defines as a JSON object: a
-/// bare array is neither a valid payload nor a valid `outputSchema` root,
-/// and a strict client rejects the entire `tools/list` response over it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct ProjectMembershipMutationReceiptBatch {
-    /// Memberships created by this invitation, in the order Infisical returned them.
-    pub memberships: Vec<ProjectMembershipMutationReceipt>,
-}
-
-impl From<Vec<ProjectMembershipMutationReceipt>> for ProjectMembershipMutationReceiptBatch {
-    fn from(memberships: Vec<ProjectMembershipMutationReceipt>) -> Self {
-        Self { memberships }
-    }
-}
-
-/// The complete role set attached to one membership after a replacement.
-///
-/// Wrapped for the same reason as
-/// [`ProjectMembershipMutationReceiptBatch`]: `structuredContent` is an
-/// object, so a bare array cannot be the payload or the schema root.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ProjectMembershipRoleSet {
-    /// Roles now attached to the membership, in the order Infisical returned them.
-    pub roles: Vec<ProjectMembershipRole>,
-}
-
-impl From<Vec<ProjectMembershipRole>> for ProjectMembershipRoleSet {
-    fn from(roles: Vec<ProjectMembershipRole>) -> Self {
-        Self { roles }
-    }
-}
-
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectMembershipInputError {
     #[error("project membership batches must name at least one user")]
@@ -370,46 +206,12 @@ struct ListUserMembershipsQuery {
     project_id: ProjectId,
 }
 
-#[derive(Deserialize)]
-struct ListUserMembershipsResponse {
-    memberships: Vec<UserMembershipWire>,
-}
-
 #[derive(Serialize)]
 struct GetUserMembershipQuery {
     #[serde(skip_serializing)]
     project_id: ProjectId,
     #[serde(skip_serializing)]
     membership_id: crate::ProjectMembershipId,
-}
-
-#[derive(Deserialize)]
-struct UserMembershipResponse {
-    membership: UserMembershipWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct UserMembershipWire {
-    id: String,
-    created_at: String,
-    user_id: String,
-    project_id: String,
-    user: ProjectMemberUser,
-    roles: Vec<ProjectMembershipRole>,
-}
-
-impl From<UserMembershipWire> for ProjectUserMembership {
-    fn from(membership: UserMembershipWire) -> Self {
-        Self {
-            id: membership.id,
-            project_id: membership.project_id,
-            user_id: membership.user_id,
-            created_at: membership.created_at,
-            user: membership.user,
-            roles: membership.roles,
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -440,29 +242,6 @@ impl InviteUsersRequest {
     }
 }
 
-#[derive(Deserialize)]
-struct MembershipReceiptsResponse {
-    memberships: Vec<UserMembershipReceiptWire>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct UserMembershipReceiptWire {
-    id: String,
-    project_id: String,
-    user_id: String,
-}
-
-impl From<UserMembershipReceiptWire> for ProjectMembershipMutationReceipt {
-    fn from(membership: UserMembershipReceiptWire) -> Self {
-        Self {
-            membership_id: membership.id,
-            project_id: membership.project_id,
-            principal_id: membership.user_id,
-        }
-    }
-}
-
 #[derive(Serialize)]
 struct UpdateUserMembershipRequest {
     #[serde(skip_serializing)]
@@ -472,22 +251,12 @@ struct UpdateUserMembershipRequest {
     roles: Vec<RoleRequest>,
 }
 
-#[derive(Deserialize)]
-struct RolesResponse {
-    roles: Vec<ProjectMembershipRole>,
-}
-
 #[derive(Serialize)]
 struct DeleteUserMembershipRequest {
     #[serde(skip_serializing)]
     project_id: ProjectId,
     #[serde(skip_serializing)]
     membership_id: crate::ProjectMembershipId,
-}
-
-#[derive(Deserialize)]
-struct UserMembershipReceiptResponse {
-    membership: UserMembershipReceiptWire,
 }
 
 #[derive(Serialize)]
@@ -499,52 +268,12 @@ struct ListIdentityMembershipsQuery {
     limit: usize,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ListIdentityMembershipsResponse {
-    identity_memberships: Vec<IdentityMembershipWire>,
-    total_count: u64,
-}
-
 #[derive(Serialize)]
 struct GetIdentityMembershipQuery {
     #[serde(skip_serializing)]
     project_id: ProjectId,
     #[serde(skip_serializing)]
     identity_id: IdentityId,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IdentityMembershipResponse {
-    identity_membership: IdentityMembershipWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IdentityMembershipWire {
-    id: String,
-    created_at: String,
-    updated_at: String,
-    #[serde(default)]
-    identity_id: Option<String>,
-    roles: Vec<ProjectMembershipRole>,
-    identity: ProjectMemberIdentity,
-}
-
-impl IdentityMembershipWire {
-    fn into_membership(self, project_id: &ProjectId) -> ProjectIdentityMembership {
-        let identity_id = self.identity_id.unwrap_or_else(|| self.identity.id.clone());
-        ProjectIdentityMembership {
-            id: self.id,
-            project_id: project_id.as_str().to_owned(),
-            identity_id,
-            created_at: self.created_at,
-            updated_at: self.updated_at,
-            roles: self.roles,
-            identity: self.identity,
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -564,35 +293,11 @@ struct DeleteIdentityMembershipRequest {
     identity_id: IdentityId,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IdentityMembershipReceiptResponse {
-    identity_membership: IdentityMembershipReceiptWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IdentityMembershipReceiptWire {
-    id: String,
-    project_id: String,
-    identity_id: String,
-}
-
-impl From<IdentityMembershipReceiptWire> for ProjectMembershipMutationReceipt {
-    fn from(membership: IdentityMembershipReceiptWire) -> Self {
-        Self {
-            membership_id: membership.id,
-            project_id: membership.project_id,
-            principal_id: membership.identity_id,
-        }
-    }
-}
-
 struct ListUserMemberships;
 impl sealed::Sealed for ListUserMemberships {}
 impl ReadOperation for ListUserMemberships {
     type Query = ListUserMembershipsQuery;
-    type Output = ListUserMembershipsResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -606,7 +311,7 @@ struct GetUserMembership;
 impl sealed::Sealed for GetUserMembership {}
 impl ReadOperation for GetUserMembership {
     type Query = GetUserMembershipQuery;
-    type Output = UserMembershipResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -625,7 +330,7 @@ struct InviteUsers;
 impl sealed::Sealed for InviteUsers {}
 impl MutationOperation for InviteUsers {
     type Input = InviteUsersRequest;
-    type Output = MembershipReceiptsResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -643,7 +348,7 @@ struct UpdateUserMembership;
 impl sealed::Sealed for UpdateUserMembership {}
 impl MutationOperation for UpdateUserMembership {
     type Input = UpdateUserMembershipRequest;
-    type Output = RolesResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -666,7 +371,7 @@ struct DeleteUserMembership;
 impl sealed::Sealed for DeleteUserMembership {}
 impl MutationOperation for DeleteUserMembership {
     type Input = DeleteUserMembershipRequest;
-    type Output = UserMembershipReceiptResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -689,7 +394,7 @@ struct ListIdentityMemberships;
 impl sealed::Sealed for ListIdentityMemberships {}
 impl ReadOperation for ListIdentityMemberships {
     type Query = ListIdentityMembershipsQuery;
-    type Output = ListIdentityMembershipsResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -708,7 +413,7 @@ struct GetIdentityMembership;
 impl sealed::Sealed for GetIdentityMembership {}
 impl ReadOperation for GetIdentityMembership {
     type Query = GetIdentityMembershipQuery;
-    type Output = IdentityMembershipResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -728,7 +433,7 @@ struct CreateIdentityMembership;
 impl sealed::Sealed for CreateIdentityMembership {}
 impl MutationOperation for CreateIdentityMembership {
     type Input = IdentityMembershipMutationRequest;
-    type Output = IdentityMembershipReceiptResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -743,7 +448,7 @@ struct UpdateIdentityMembership;
 impl sealed::Sealed for UpdateIdentityMembership {}
 impl MutationOperation for UpdateIdentityMembership {
     type Input = IdentityMembershipMutationRequest;
-    type Output = IdentityMembershipReceiptResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -771,7 +476,7 @@ struct DeleteIdentityMembership;
 impl sealed::Sealed for DeleteIdentityMembership {}
 impl MutationOperation for DeleteIdentityMembership {
     type Input = DeleteIdentityMembershipRequest;
-    type Output = IdentityMembershipReceiptResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -801,13 +506,13 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         page: PageRequest,
-    ) -> Result<Page<ProjectUserMembership>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let response = self
             .execute_read::<ListUserMemberships>(&ListUserMembershipsQuery {
                 project_id: project_id.clone(),
             })
             .await?;
-        paginate_with(page, response.memberships, ProjectUserMembership::from)
+        local_page("projectUserMemberships.list", response, "memberships", page)
     }
 
     /// Get one human-user project membership by exact membership ID.
@@ -819,14 +524,14 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         membership_id: &crate::ProjectMembershipId,
-    ) -> Result<ProjectUserMembership, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<GetUserMembership>(&GetUserMembershipQuery {
                 project_id: project_id.clone(),
                 membership_id: membership_id.clone(),
             })
             .await?;
-        Ok(response.membership.into())
+        Ok(response)
     }
 
     /// Invite a bounded batch of users with complete long-lived roles.
@@ -838,15 +543,11 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         invitation: ProjectUserInvitation,
-    ) -> Result<Vec<ProjectMembershipMutationReceipt>, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<InviteUsers>(&InviteUsersRequest::new(project_id, invitation))
             .await?;
-        Ok(response
-            .memberships
-            .into_iter()
-            .map(ProjectMembershipMutationReceipt::from)
-            .collect())
+        Ok(response)
     }
 
     /// Replace every role on one human-user membership.
@@ -860,7 +561,7 @@ impl InfisicalClient {
         project_id: &ProjectId,
         membership_id: &crate::ProjectMembershipId,
         roles: ProjectMembershipRoles,
-    ) -> Result<Vec<ProjectMembershipRole>, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<UpdateUserMembership>(&UpdateUserMembershipRequest {
                 project_id: project_id.clone(),
@@ -868,7 +569,7 @@ impl InfisicalClient {
                 roles: roles.into_requests(),
             })
             .await?;
-        Ok(response.roles)
+        Ok(response)
     }
 
     /// Delete one human-user project membership.
@@ -880,14 +581,14 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         membership_id: &crate::ProjectMembershipId,
-    ) -> Result<ProjectMembershipMutationReceipt, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<DeleteUserMembership>(&DeleteUserMembershipRequest {
                 project_id: project_id.clone(),
                 membership_id: membership_id.clone(),
             })
             .await?;
-        Ok(response.membership.into())
+        Ok(response)
     }
 
     /// List a bounded upstream page of machine-identity memberships for one project.
@@ -899,7 +600,7 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         page: PageRequest,
-    ) -> Result<Page<ProjectIdentityMembership>, ResourceError> {
+    ) -> Result<Page<Value>, ResourceError> {
         let page = page.clamped_to(1000);
         let response = self
             .execute_read::<ListIdentityMemberships>(&ListIdentityMembershipsQuery {
@@ -908,12 +609,12 @@ impl InfisicalClient {
                 limit: page.limit(),
             })
             .await?;
-        let memberships = response
-            .identity_memberships
-            .into_iter()
-            .map(|membership| membership.into_membership(project_id))
-            .collect();
-        Ok(Page::new(page, memberships, Some(response.total_count))?)
+        upstream_page(
+            "projectIdentityMemberships.list",
+            response,
+            "identityMemberships",
+            page,
+        )
     }
 
     /// Get one machine-identity project membership by exact identity ID.
@@ -925,14 +626,14 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         identity_id: &IdentityId,
-    ) -> Result<ProjectIdentityMembership, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<GetIdentityMembership>(&GetIdentityMembershipQuery {
                 project_id: project_id.clone(),
                 identity_id: identity_id.clone(),
             })
             .await?;
-        Ok(response.identity_membership.into_membership(project_id))
+        Ok(response)
     }
 
     /// Add one machine identity to a project with complete long-lived roles.
@@ -945,7 +646,7 @@ impl InfisicalClient {
         project_id: &ProjectId,
         identity_id: &IdentityId,
         roles: ProjectMembershipRoles,
-    ) -> Result<ProjectMembershipMutationReceipt, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.mutate_project_identity_membership::<CreateIdentityMembership>(
             project_id,
             identity_id,
@@ -965,7 +666,7 @@ impl InfisicalClient {
         project_id: &ProjectId,
         identity_id: &IdentityId,
         roles: ProjectMembershipRoles,
-    ) -> Result<ProjectMembershipMutationReceipt, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.mutate_project_identity_membership::<UpdateIdentityMembership>(
             project_id,
             identity_id,
@@ -979,12 +680,9 @@ impl InfisicalClient {
         project_id: &ProjectId,
         identity_id: &IdentityId,
         roles: ProjectMembershipRoles,
-    ) -> Result<ProjectMembershipMutationReceipt, ResourceError>
+    ) -> Result<Value, ResourceError>
     where
-        O: MutationOperation<
-                Input = IdentityMembershipMutationRequest,
-                Output = IdentityMembershipReceiptResponse,
-            >,
+        O: MutationOperation<Input = IdentityMembershipMutationRequest, Output = Value>,
     {
         let response = self
             .execute_mutation::<O>(&IdentityMembershipMutationRequest {
@@ -993,7 +691,7 @@ impl InfisicalClient {
                 roles: roles.into_requests(),
             })
             .await?;
-        Ok(response.identity_membership.into())
+        Ok(response)
     }
 
     /// Delete one machine-identity project membership.
@@ -1005,14 +703,14 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         identity_id: &IdentityId,
-    ) -> Result<ProjectMembershipMutationReceipt, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<DeleteIdentityMembership>(&DeleteIdentityMembershipRequest {
                 project_id: project_id.clone(),
                 identity_id: identity_id.clone(),
             })
             .await?;
-        Ok(response.identity_membership.into())
+        Ok(response)
     }
 }
 
@@ -1264,7 +962,7 @@ mod tests {
             .list_project_user_memberships(&project_id, PageRequest::new(1, 1).unwrap())
             .await
             .unwrap();
-        assert_eq!(user_page.items[0].id, "membership-2");
+        assert_eq!(user_page.items[0]["id"], "membership-2");
         assert_eq!(user_page.total, Some(2));
         let user = client
             .get_project_user_membership(
@@ -1273,12 +971,9 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(user.user.username, "two");
-        assert_eq!(user.roles[0].temporary_mode.as_deref(), Some("relative"));
-        assert_eq!(user.roles[0].temporary_range.as_deref(), Some("1h"));
         assert_eq!(
-            user.roles[0].temporary_access_end_time.as_deref(),
-            Some("2026-07-19T21:00:00.000Z")
+            user["membership"],
+            user_membership("membership-2", "user-2", "two")
         );
         let identity_page = client
             .list_project_identity_memberships(&project_id, PageRequest::new(0, 1).unwrap())
@@ -1290,7 +985,10 @@ mod tests {
             .get_project_identity_membership(&project_id, &IdentityId::new("identity-1").unwrap())
             .await
             .unwrap();
-        assert_eq!(identity.identity.name, "automation");
+        assert_eq!(
+            identity["identityMembership"]["identity"]["activeLockoutAuthMethods"],
+            json!([])
+        );
     }
 
     async fn mount_user_membership_mutations(server: &MockServer, user_receipt: &Value) {

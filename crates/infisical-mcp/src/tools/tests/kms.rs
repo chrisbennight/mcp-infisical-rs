@@ -139,7 +139,7 @@ async fn kms_read_handlers_dispatch_each_pinned_route() {
         .unwrap()
         .structured_content
         .unwrap();
-    assert_eq!(exact["id"], key_id);
+    assert_eq!(exact["key"]["id"], key_id);
 
     let by_name = dispatch_tool(
         &client,
@@ -153,7 +153,7 @@ async fn kms_read_handlers_dispatch_each_pinned_route() {
     .unwrap()
     .structured_content
     .unwrap();
-    assert_eq!(by_name["name"], "signing-key");
+    assert_eq!(by_name["key"]["name"], "signing-key");
 
     let public_key = dispatch_tool(&client, None, request("kms.keys.publicKey.get", &target))
         .await
@@ -239,15 +239,9 @@ async fn kms_handlers_dispatch_audited_metadata_and_explicit_plaintext_reveal() 
     .structured_content
     .unwrap();
     assert_eq!(listed["items"][0]["id"], key_id);
-    assert!(
-        serde_json::to_string(&listed)
-            .unwrap()
-            .contains("application-key")
-    );
-    assert!(
-        !serde_json::to_string(&listed)
-            .unwrap()
-            .contains("plaintext")
+    assert_eq!(
+        listed["items"][0]["orgId"],
+        "44444444-4444-4444-8444-444444444444"
     );
 
     let decrypted = dispatch_tool(
@@ -265,6 +259,5 @@ async fn kms_handlers_dispatch_audited_metadata_and_explicit_plaintext_reveal() 
     .unwrap()
     .structured_content
     .unwrap();
-    assert_eq!(decrypted["keyId"], key_id);
     assert_eq!(decrypted["plaintext"], "cGxhaW50ZXh0LWNhbmFyeQ==");
 }

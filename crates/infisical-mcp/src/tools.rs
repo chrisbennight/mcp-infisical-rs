@@ -1,10 +1,10 @@
 #[path = "kms.rs"]
 mod kms;
 use kms::{
-    KmsBulkImportInput, KmsBulkPrivateKeyRevealInput, KmsBulkPrivateKeysOutput, KmsDecryptInput,
-    KmsDecryptedDataOutput, KmsEncryptInput, KmsKeyByNameInput, KmsKeyCreateInput,
-    KmsKeyDeleteInput, KmsKeyTargetInput, KmsKeyUpdateInput, KmsKeysListInput, KmsPrivateKeyOutput,
-    KmsPrivateKeyRevealInput, KmsSignInput, KmsVerifyInput, dispatch_kms_workflow,
+    KmsBulkImportInput, KmsBulkPrivateKeyRevealInput, KmsDecryptInput, KmsEncryptInput,
+    KmsKeyByNameInput, KmsKeyCreateInput, KmsKeyDeleteInput, KmsKeyTargetInput, KmsKeyUpdateInput,
+    KmsKeysListInput, KmsPrivateKeyRevealInput, KmsSignInput, KmsVerifyInput,
+    dispatch_kms_workflow,
 };
 
 use std::{
@@ -42,107 +42,80 @@ use crate::policy::{OperationProfile, PolicyFacts};
 use infisical_api::{
     AdditionalPrivilegeChange, AdditionalPrivilegeCreation, AdditionalPrivilegeId,
     AdditionalPrivilegeLifetime, AdditionalPrivilegeSlug, AdditionalPrivilegeStartTime,
-    AppConnection, AppConnectionRoute, AuditLog, AuditLogActorType, AuditLogEventType,
-    AuditLogListRequest, AuditLogTimestamp, AuditLogUserAgentType, AutomationDescriptionChange,
-    Certificate, CertificateAuthorityCertificate, CertificateAuthorityCertificateGeneration,
-    CertificateAuthorityCertificateImport, CertificateAuthorityCertificateRenewal,
-    CertificateAuthorityCrl, CertificateAuthorityCsr, CertificateAuthorityId,
-    CertificateAuthorityImportReceipt, CertificateAuthorityName, CertificateAuthorityProjectId,
-    CertificateAuthoritySignedIntermediate, CertificateAuthoritySigningRequest,
-    CertificateAuthorityStatus, CertificateAuthoritySubject, CertificateAuthoritySummary,
-    CertificateBundle, CertificateExtendedKeyUsage, CertificateId, CertificateImport,
+    AppConnectionRoute, AuditLogActorType, AuditLogEventType, AuditLogListRequest,
+    AuditLogTimestamp, AuditLogUserAgentType, AutomationDescriptionChange,
+    CertificateAuthorityCertificateGeneration, CertificateAuthorityCertificateImport,
+    CertificateAuthorityCertificateRenewal, CertificateAuthorityId, CertificateAuthorityName,
+    CertificateAuthorityProjectId, CertificateAuthoritySigningRequest, CertificateAuthorityStatus,
+    CertificateAuthoritySubject, CertificateExtendedKeyUsage, CertificateId, CertificateImport,
     CertificateInventorySort, CertificateInventorySortOrder, CertificateIssuance,
     CertificateIssuanceAttributes, CertificateIssuanceBasicConstraints,
-    CertificateIssuanceMetadata, CertificateIssuanceMethod, CertificateIssuanceOutcome,
-    CertificateIssuanceSan, CertificateIssuanceValidity, CertificateKeyAlgorithm,
-    CertificateKeyUsage, CertificateListRequest, CertificatePolicy, CertificatePolicyAlgorithms,
-    CertificatePolicyBasicConstraints, CertificatePolicyChange, CertificatePolicyCreation,
-    CertificatePolicyFieldChange, CertificatePolicyId, CertificatePolicyKeyAlgorithm,
-    CertificatePolicyListRequest, CertificatePolicyMaxValidity, CertificatePolicySanType,
-    CertificatePolicySignatureAlgorithm, CertificatePolicyState, CertificatePolicySubjectAttribute,
-    CertificatePolicyUsageRule, CertificatePolicyValidity, CertificatePolicyValueRule,
-    CertificatePrivateKey, CertificateProfile, CertificateProfileAcmeChange,
-    CertificateProfileApplicationId, CertificateProfileBundle, CertificateProfileCertificate,
-    CertificateProfileCertificateListRequest, CertificateProfileCertificateStatus,
-    CertificateProfileChange, CertificateProfileCreation, CertificateProfileDefaults,
-    CertificateProfileDefaultsChange, CertificateProfileDescriptionChange,
-    CertificateProfileEabSecret, CertificateProfileEnrollmentChange,
+    CertificateIssuanceMetadata, CertificateIssuanceMethod, CertificateIssuanceSan,
+    CertificateIssuanceValidity, CertificateKeyAlgorithm, CertificateKeyUsage,
+    CertificateListRequest, CertificatePolicyAlgorithms, CertificatePolicyBasicConstraints,
+    CertificatePolicyChange, CertificatePolicyCreation, CertificatePolicyFieldChange,
+    CertificatePolicyId, CertificatePolicyKeyAlgorithm, CertificatePolicyListRequest,
+    CertificatePolicyMaxValidity, CertificatePolicySanType, CertificatePolicySignatureAlgorithm,
+    CertificatePolicyState, CertificatePolicySubjectAttribute, CertificatePolicyUsageRule,
+    CertificatePolicyValidity, CertificatePolicyValueRule, CertificateProfileAcmeChange,
+    CertificateProfileApplicationId, CertificateProfileCertificateListRequest,
+    CertificateProfileCertificateStatus, CertificateProfileChange, CertificateProfileCreation,
+    CertificateProfileDefaults, CertificateProfileDefaultsChange,
+    CertificateProfileDescriptionChange, CertificateProfileEnrollmentChange,
     CertificateProfileEnrollmentConfiguration, CertificateProfileEnrollmentType,
     CertificateProfileExternalConfig, CertificateProfileExternalConfigChange, CertificateProfileId,
     CertificateProfileIssuer, CertificateProfileIssuerType, CertificateProfileListRequest,
-    CertificateProfileScepChallengeType, CertificateProfileSlug, CertificatePublicMaterial,
-    CertificateRenewalConfiguration, CertificateRenewalConfigurationChange, CertificateRequest,
-    CertificateRequestCancellation, CertificateRequestId, CertificateRequestListRequest,
-    CertificateRequestMaterial, CertificateRequestSort, CertificateRequestSortOrder,
-    CertificateRequestStatus, CertificateRevocation, CertificateRevocationReason,
-    CertificateSignatureAlgorithm, CertificateStatus, CodeSigner, CodeSignerApprovalPolicy,
+    CertificateProfileScepChallengeType, CertificateProfileSlug,
+    CertificateRenewalConfigurationChange, CertificateRequestId, CertificateRequestListRequest,
+    CertificateRequestSort, CertificateRequestSortOrder, CertificateRequestStatus,
+    CertificateRevocationReason, CertificateSignatureAlgorithm, CertificateStatus,
     CodeSignerApprovalPolicyConstraints, CodeSignerApprovalPolicyReplacement,
-    CodeSignerApprovalPolicyStepChange, CodeSignerApprovalRequest,
-    CodeSignerApprovalRequestCreation, CodeSignerApprovalRequestId,
-    CodeSignerApprovalRequestListRequest, CodeSignerApprovalRequestRevocation,
-    CodeSignerApprovalRequestStatusFilter, CodeSignerApprovalRequestWindow, CodeSignerCertificate,
+    CodeSignerApprovalPolicyStepChange, CodeSignerApprovalRequestCreation,
+    CodeSignerApprovalRequestId, CodeSignerApprovalRequestListRequest,
+    CodeSignerApprovalRequestStatusFilter, CodeSignerApprovalRequestWindow,
     CodeSignerCertificateId, CodeSignerCertificateReissue, CodeSignerCertificateSource,
     CodeSignerChange, CodeSignerCreation, CodeSignerDescriptionChange, CodeSignerDesiredStatus,
-    CodeSignerEffectiveMember, CodeSignerEffectiveMemberKind, CodeSignerId, CodeSignerListRequest,
-    CodeSignerMemberId, CodeSignerMemberKind, CodeSignerMembership,
-    CodeSignerMembershipMutationReceipt, CodeSignerName, CodeSignerOperationActorKind,
-    CodeSignerOperationStatus, CodeSignerPermissions, CodeSignerPreApproval,
-    CodeSignerPreApprovalCreation, CodeSignerPublicKey, CodeSignerRenewBeforeChange,
-    CodeSignerRole, CodeSignerSignature, CodeSignerSigningOperation,
+    CodeSignerEffectiveMemberKind, CodeSignerId, CodeSignerListRequest, CodeSignerMemberId,
+    CodeSignerMemberKind, CodeSignerName, CodeSignerOperationActorKind, CodeSignerOperationStatus,
+    CodeSignerPreApprovalCreation, CodeSignerRenewBeforeChange, CodeSignerRole,
     CodeSignerSigningOperationListRequest, CodeSigningAlgorithm, CodeSigningClientMetadata,
-    CodeSigningData, CreatedSqlDynamicSecretLease, DynamicSecret, DynamicSecretChange,
-    DynamicSecretLease, DynamicSecretLeaseDetails, DynamicSecretLeaseId, DynamicSecretName,
-    DynamicSecretScope, DynamicSecretTtlSeconds, Environment, EnvironmentChange,
-    EnvironmentCreation, EnvironmentId, EnvironmentName, EnvironmentPosition, EnvironmentSlug,
-    ExternalCertificateAuthority, ExternalCertificateAuthorityChange,
-    ExternalCertificateAuthorityProvider, ExternalCertificateAuthorityStatus, Folder, FolderBatch,
-    FolderBatchUpdate, FolderCreation, FolderDescription, FolderId, FolderName, FolderParent,
-    FolderUpdate, GitHubAppConnection, GitHubAppConnectionChange, GitHubAppConnectionCreation,
-    GitHubAppConnectionCredentials, GitHubInstance, GitHubSecretSync, GitHubSecretSyncChange,
-    GitHubSecretSyncCreation, GitHubSecretSyncDestination, GitHubSecretSyncOptions,
-    GitHubSyncVisibility, Group, GroupChanges, GroupId, GroupIdentityReceipt, GroupMember,
-    GroupMemberChange, GroupMemberTypeFilter, GroupProject, GroupProjectFilter, GroupReference,
-    GroupUser, IdentityChange, IdentityCreation, IdentityId, IdentityName,
-    IdentityProjectAdditionalPrivilege, IdentityProjectAdditionalPrivilegeSummary, InfisicalClient,
-    InternalCertificateAuthority, InternalCertificateAuthorityChange,
-    InternalCertificateAuthorityCreation, InternalCertificateAuthorityType, IssuedSshCertificate,
-    KmsBulkImportEntry, KmsBulkImportResult, KmsBulkPrivateKey, KmsCiphertext, KmsData,
-    KmsDecryptedData, KmsKey, KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId,
-    KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage, KmsPrivateKey, KmsPublicKey,
-    KmsSignature, KmsSigningAlgorithm, KmsSigningAlgorithms, KmsVerification, KubernetesAuthChange,
-    KubernetesAuthConfig, KubernetesAuthSettings, KubernetesAuthTokenReviewMode, KubernetesGateway,
-    KubernetesReviewer, KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, MachineIdentity,
-    MachineIdentityPage, NewProjectSlug, OrganizationGroupMembership, OrganizationId,
-    OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, Project, ProjectChange,
-    ProjectCreation, ProjectDescription, ProjectGroupMembership, ProjectGroupRemoval, ProjectId,
-    ProjectIdentityMembership, ProjectKind, ProjectMemberIdentity, ProjectMemberUser,
-    ProjectMembershipId, ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch,
-    ProjectMembershipRole, ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectName,
-    ProjectRoleSlug, ProjectSlug, ProjectUserInvitation, ProjectUserMembership, RenewedCertificate,
-    Role, RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug, RoleSummary,
-    RotationTimeOfDay, SecretImportChange, SecretImportId, SecretImportPosition, SecretName,
-    SecretPath, SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation,
+    CodeSigningData, DynamicSecretChange, DynamicSecretLeaseId, DynamicSecretName,
+    DynamicSecretScope, DynamicSecretTtlSeconds, EnvironmentChange, EnvironmentCreation,
+    EnvironmentId, EnvironmentName, EnvironmentPosition, EnvironmentSlug,
+    ExternalCertificateAuthorityChange, ExternalCertificateAuthorityProvider,
+    ExternalCertificateAuthorityStatus, FolderBatchUpdate, FolderCreation, FolderDescription,
+    FolderId, FolderName, FolderParent, FolderUpdate, GitHubAppConnectionChange,
+    GitHubAppConnectionCreation, GitHubAppConnectionCredentials, GitHubInstance,
+    GitHubSecretSyncChange, GitHubSecretSyncCreation, GitHubSecretSyncDestination,
+    GitHubSecretSyncOptions, GitHubSyncVisibility, GroupChanges, GroupId, GroupMemberChange,
+    GroupMemberTypeFilter, GroupProjectFilter, IdentityChange, IdentityCreation, IdentityId,
+    IdentityName, InfisicalClient, InternalCertificateAuthorityChange,
+    InternalCertificateAuthorityCreation, InternalCertificateAuthorityType, KmsBulkImportEntry,
+    KmsData, KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId, KmsKeyListRequest,
+    KmsKeyMaterial, KmsKeyName, KmsKeyUsage, KmsSigningAlgorithm, KubernetesAuthChange,
+    KubernetesAuthSettings, KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
+    KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, NewProjectSlug, OrganizationId,
+    OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, ProjectChange, ProjectCreation,
+    ProjectDescription, ProjectId, ProjectKind, ProjectMembershipId, ProjectMembershipRoles,
+    ProjectName, ProjectRoleSlug, ProjectSlug, ProjectUserInvitation, RoleFields, RoleId,
+    RoleMutation, RolePermission, RoleSlug, RotationTimeOfDay, SecretImportChange, SecretImportId,
+    SecretImportPosition, SecretName, SecretPath, SecretScope, SecretValue, SecretValueMutation,
     SensitiveObject, SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
     SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
-    SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredential,
-    SqlGeneratedCredentialCleanup, SqlGeneratedCredentials, SqlMappedSecretCleanup,
-    SqlSecretRotationChange, SqlSecretRotationCreation, SqlSecretRotationName,
-    SqlSecretRotationNameTarget, SqlSecretRotationParameters, SqlSecretRotationProvider,
-    SqlSecretRotationSecretsMapping, SqlSecretRotationTarget, SshCaKeyMaterial, SshCaReplacement,
-    SshCaStatus, SshCertificateAuthority, SshCertificateAuthorityCreation,
-    SshCertificateAuthorityId, SshCertificateAuthoritySummary, SshCertificateIssueRequest,
-    SshCertificateRequest, SshCertificateSignRequest, SshCertificateTemplate,
-    SshCertificateTemplateCreation, SshCertificateTemplateId, SshCertificateTemplateReplacement,
-    SshCertificateTemplateStatus, SshCertificateType, SshDuration, SshHost, SshHostCreation,
-    SshHostDuration, SshHostGroup, SshHostGroupId, SshHostGroupMembers,
-    SshHostGroupMembershipFilter, SshHostGroupMembershipReceipt, SshHostGroupPolicy, SshHostId,
-    SshHostLinkedCaPublicKey, SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId,
-    SshPublicKey, TARGET_INFISICAL_VERSION, Tag, TagColor, TagCreation, TagId, TagSelector,
-    TagSlug, TagUpdate, TokenAuthChange, TokenAuthConfig, TokenAuthSettings, TokenAuthToken,
-    TokenAuthTokenCreation, TokenAuthTokenId, TokenAuthTokenRevocation, TrustedIpRanges,
-    UniversalAuthChange, UniversalAuthClientSecret, UniversalAuthClientSecretCreation,
-    UniversalAuthClientSecretId, UniversalAuthConfig, UniversalAuthLockoutClear,
-    UniversalAuthLockoutPolicy, UniversalAuthSettings,
+    SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredentialCleanup,
+    SqlMappedSecretCleanup, SqlSecretRotationChange, SqlSecretRotationCreation,
+    SqlSecretRotationName, SqlSecretRotationNameTarget, SqlSecretRotationParameters,
+    SqlSecretRotationProvider, SqlSecretRotationSecretsMapping, SqlSecretRotationTarget,
+    SshCaKeyMaterial, SshCaReplacement, SshCaStatus, SshCertificateAuthorityCreation,
+    SshCertificateAuthorityId, SshCertificateIssueRequest, SshCertificateRequest,
+    SshCertificateSignRequest, SshCertificateTemplateCreation, SshCertificateTemplateId,
+    SshCertificateTemplateReplacement, SshCertificateTemplateStatus, SshCertificateType,
+    SshDuration, SshHostCreation, SshHostDuration, SshHostGroupId, SshHostGroupMembershipFilter,
+    SshHostGroupPolicy, SshHostId, SshHostReplacement, SshKeyAlgorithm, SshLoginMapping,
+    SshProjectId, SshPublicKey, TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId,
+    TagSelector, TagSlug, TagUpdate, TokenAuthChange, TokenAuthSettings, TokenAuthTokenCreation,
+    TokenAuthTokenId, TrustedIpRanges, UniversalAuthChange, UniversalAuthClientSecretCreation,
+    UniversalAuthClientSecretId, UniversalAuthLockoutPolicy, UniversalAuthSettings,
 };
 use rmcp::{
     ErrorData as McpError,
@@ -156,7 +129,7 @@ mod file_receipt;
 
 use crate::files::{SecretFilePlane, SecretFileReference, StageSlot, secret_envelope};
 use schemars::{JsonSchema, schema_for};
-use serde::{Deserialize, Serialize, Serializer, de::DeserializeOwned, ser::SerializeStruct};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 use crate::runtime::{RuntimeCapabilities, RuntimeSettings, SCHEMA_REVISION, Transport};
@@ -531,50 +504,13 @@ struct Capability {
 #[serde(rename_all = "camelCase")]
 enum TypeName {
     ExecutionError,
-    AuditLog,
-    AppConnection,
     #[serde(rename = "githubAppConnectionInput")]
     GitHubAppConnectionInput,
-    SecretSync,
     #[serde(rename = "githubSecretSyncConfig")]
     GitHubSecretSyncConfig,
-    SecretRotation,
     #[serde(rename = "sqlSecretRotationConfig")]
     SqlSecretRotationConfig,
-    Project,
-    Environment,
-    Folder,
-    Tag,
-    MachineIdentity,
-    ProjectMemberUser,
-    ProjectMemberIdentity,
-    ProjectMembershipRole,
-    ProjectUserMembership,
-    ProjectIdentityMembership,
-    ProjectMembershipMutationReceipt,
-    Role,
-    RoleSummary,
-    Group,
-    GroupMember,
-    GroupProject,
-    ProjectGroupMembership,
-    IdentityProjectAdditionalPrivilege,
-    IdentityProjectAdditionalPrivilegeSummary,
-    UniversalAuthConfig,
-    UniversalAuthClientSecret,
-    TokenAuthConfig,
-    TokenAuthToken,
-    KubernetesAuthConfig,
-    KmsKey,
-    DynamicSecret,
     DynamicSecretProviderInput,
-    DynamicSecretLease,
-    DynamicSecretLeaseDetails,
-    SshHost,
-    SshHostGroup,
-    SshHostGroupMembers,
-    SshHostGroupMembershipReceipt,
-    SshHostLinkedCaPublicKey,
     SshLoginMapping,
     PageRequest,
 }
@@ -1624,57 +1560,6 @@ struct SqlGeneratedCredentialsGetInput {
     delivery: Option<SecretDeliveryMode>,
 }
 
-/// Reveal result for one SQL rotation, shaped by delivery mode.
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SqlGeneratedCredentialsOutput {
-    /// Exact rotation identifier validated against the request.
-    rotation_id: String,
-    /// Exact provider validated against the request.
-    provider: SqlSecretRotationProvider,
-    /// Active zero-based credential slot.
-    active_index: u8,
-    /// One or two generated credential slots, present only for inline delivery. The
-    /// passwords are sensitive.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    credentials: Option<Vec<SqlGeneratedCredential>>,
-    /// Out-of-context reference to every credential pair, present only for reference
-    /// delivery. The envelope's data carries a credentials array of username and
-    /// password fields.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    secret_file: Option<SecretFileReference>,
-}
-
-impl SqlGeneratedCredentialsOutput {
-    fn deliver(
-        value: SqlGeneratedCredentials,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file =
-            disposition.stage(SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL, || {
-                serde_json::json!({
-                    "credentials": value
-                        .credentials
-                        .iter()
-                        .map(|credential| {
-                            serde_json::json!({
-                                "username": credential.username,
-                                "password": credential.password.expose_secret(),
-                            })
-                        })
-                        .collect::<Vec<_>>(),
-                })
-            })?;
-        Ok(Self {
-            rotation_id: value.rotation_id,
-            provider: value.provider,
-            active_index: value.active_index,
-            credentials: secret_file.is_none().then_some(value.credentials),
-            secret_file,
-        })
-    }
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SqlSecretRotationMoveInput {
@@ -1722,9 +1607,6 @@ struct SqlCredentialCheckOutput {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ProjectsListInput {
-    /// Include descriptions and embedded environments; affects MCP output only.
-    #[serde(default, rename = "includeDetails")]
-    include_details: bool,
     /// Zero-based collection offset.
     #[serde(default)]
     #[schemars(range(min = 0))]
@@ -3710,7 +3592,25 @@ struct TokenAuthRemoveInput {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct KubernetesAuthGetInput {
+    /// Opaque machine-identity identifier.
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    identity_id: String,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct KubernetesAuthAttachInput {
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
     /// Defaults to api. Use gateway to review tokens with a gateway service account.
     token_review_mode: Option<KubernetesAuthTokenReviewMode>,
     /// UUID of the selected gateway. Mutually exclusive with gatewayPoolId.
@@ -3734,7 +3634,7 @@ struct KubernetesAuthAttachInput {
     ca_cert: Option<String>,
     /// Required in api mode. Verify the Kubernetes API certificate using the supplied CA bundle.
     verify_tls_certificate: Option<bool>,
-    /// Optional Kubernetes token-reviewer service-account JWT; never returned by tools.
+    /// Optional Kubernetes token-reviewer service-account JWT.
     #[serde(default, deserialize_with = "deserialize_optional_secret_input")]
     #[schemars(with = "Option<String>")]
     token_reviewer_jwt: Option<SecretValue>,
@@ -3959,6 +3859,11 @@ struct KubernetesAuthUpdateInput {
     identity_id: String,
     /// Exactly one coherent configuration change.
     change: KubernetesAuthChangeInput,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -3967,6 +3872,11 @@ struct KubernetesAuthRemoveInput {
     /// Opaque machine-identity identifier.
     #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
     identity_id: String,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -4526,7 +4436,7 @@ struct SqlDynamicSecretProviderInputsInput {
     /// Root provider username used only by Infisical.
     #[schemars(length(min = 1))]
     username: String,
-    /// Root provider password sent only to Infisical and never returned.
+    /// Root provider password.
     #[serde(deserialize_with = "deserialize_secret_input")]
     #[schemars(with = "String", length(min = 1))]
     password: SecretValue,
@@ -4626,6 +4536,11 @@ struct DynamicSecretCreateInput {
     max_ttl_seconds: Option<u32>,
     /// One exact provider-tagged configuration.
     provider: DynamicSecretProviderInput,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
 }
 
 impl DynamicSecretCreateInput {
@@ -4718,6 +4633,21 @@ impl DynamicSecretsListInput {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DynamicSecretGetInput {
+    /// Exact project, environment, and path containing the configuration.
+    scope: DynamicSecretScopeInput,
+    /// Exact canonical dynamic-secret name.
+    #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 64))]
+    dynamic_secret_name: String,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DynamicSecretTargetInput {
     /// Exact project, environment, and path containing the configuration.
     scope: DynamicSecretScopeInput,
@@ -4794,6 +4724,11 @@ struct DynamicSecretUpdateInput {
     target: DynamicSecretTargetInput,
     /// Exactly one change.
     change: DynamicSecretChangeInput,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
 }
 
 impl DynamicSecretUpdateInput {
@@ -4813,6 +4748,11 @@ struct DynamicSecretDeleteInput {
     /// Bypass provider cleanup and remove Infisical tracking immediately.
     #[serde(default)]
     force: bool,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
 }
 
 impl DynamicSecretDeleteInput {
@@ -5008,13 +4948,6 @@ struct ExternalCertificateAuthorityUpdateInput {
     /// New provider settings; omit to keep them. This field can hold credentials and is
     /// sensitive.
     configuration: Option<SensitiveObject>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct ExternalCertificateAuthoritiesListOutput {
-    /// Certificate authorities of this provider in the project.
-    certificate_authorities: Vec<ExternalCertificateAuthority>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -5399,34 +5332,6 @@ impl InternalCaCertificateImportInput {
     }
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct CertificateAuthoritiesListOutput {
-    /// Bounded value-free CA metadata across all pinned provider families.
-    certificate_authorities: Vec<CertificateAuthoritySummary>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct InternalCertificateAuthoritiesListOutput {
-    /// Bounded typed internal CAs in the exact requested project.
-    certificate_authorities: Vec<InternalCertificateAuthority>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct InternalCaCertificatesListOutput {
-    /// Bounded historical certificate versions for the exact internal CA.
-    certificates: Vec<CertificateAuthorityCertificate>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct InternalCaCrlsListOutput {
-    /// Bounded PEM certificate revocation lists for the exact internal CA.
-    crls: Vec<CertificateAuthorityCrl>,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SshProjectInput {
@@ -5719,90 +5624,6 @@ struct SshCertificateIssueInput {
     delivery: Option<SecretDeliveryMode>,
 }
 
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct IssuedSshCertificateOutput {
-    /// Canonical unsigned 64-bit decimal serial, kept as text to preserve JSON precision.
-    #[schemars(regex(pattern = r"^(?:0|[1-9][0-9]{0,19})$"))]
-    serial_number: String,
-    /// Canonical OpenSSH certificate line whose trust and requested semantics were verified.
-    signed_key: String,
-    /// Explicitly revealed unencrypted OpenSSH private key, present only for inline
-    /// delivery. This field is sensitive.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context reference to the one-time private key, present only for reference
-    /// delivery. The envelope's data carries a privateKey field.
-    secret_file: Option<SecretFileReference>,
-    /// Canonical public half of the verified generated key pair.
-    public_key: String,
-    /// Exact reflected key-pair algorithm.
-    key_algorithm: SshKeyAlgorithm,
-}
-
-impl IssuedSshCertificateOutput {
-    fn deliver(
-        value: IssuedSshCertificate,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            SSH_CERTIFICATES_ISSUE_TOOL,
-            || serde_json::json!({ "privateKey": value.private_key.expose_secret() }),
-        )?;
-        Ok(Self {
-            serial_number: value.serial_number,
-            signed_key: value.signed_key,
-            private_key: secret_file.is_none().then_some(value.private_key),
-            secret_file,
-            public_key: value.public_key,
-            key_algorithm: value.key_algorithm,
-        })
-    }
-}
-
-impl Serialize for IssuedSshCertificateOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("IssuedSshCertificateOutput", 5)?;
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        output.serialize_field("signedKey", &self.signed_key)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.serialize_field("publicKey", &self.public_key)?;
-        output.serialize_field("keyAlgorithm", &self.key_algorithm)?;
-        output.end()
-    }
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SshCertificateAuthoritiesListOutput {
-    /// Bounded value-free SSH certificate-authority metadata.
-    certificate_authorities: Vec<SshCertificateAuthoritySummary>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SshCertificateTemplatesListOutput {
-    /// Bounded SSH certificate templates bound to the requested project or CA.
-    certificate_templates: Vec<SshCertificateTemplate>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SshCertificateAuthorityPublicKeyOutput {
-    /// Canonical SSH certificate-authority UUID.
-    ssh_ca_id: String,
-    /// Canonical supported OpenSSH public key.
-    public_key: SshPublicKey,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SshHostTargetInput {
@@ -5967,13 +5788,6 @@ struct SshHostCertificateIssueInput {
     public_key: String,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SshHostsListOutput {
-    /// Bounded canonical host inventory.
-    hosts: Vec<SshHost>,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SshHostGroupTargetInput {
@@ -6065,13 +5879,6 @@ struct SshHostGroupMembershipMutationInput {
         pattern = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
     ))]
     ssh_host_id: String,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct SshHostGroupsListOutput {
-    /// Bounded canonical host-group inventory.
-    groups: Vec<SshHostGroup>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -6522,20 +6329,6 @@ struct CodeSignerEffectiveMembersListInput {
     member_kind: CodeSignerEffectiveMemberKind,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct CodeSignerMembershipsOutput {
-    /// Bounded direct signer memberships.
-    memberships: Vec<CodeSignerMembership>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct CodeSignerEffectiveMembersOutput {
-    /// Bounded direct and group-derived signer members.
-    members: Vec<CodeSignerEffectiveMember>,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CodeSignerApprovalPolicyStepInput {
@@ -6869,6 +6662,11 @@ struct CertificateImportInput {
     certificate_file: SecretFileInput,
     /// Optional out-of-context upload containing the matching PEM private key.
     private_key_file: Option<SecretFileInput>,
+    /// Optional delivery mode for the returned credential: reference stages an
+    /// out-of-context envelope; inlineValue places it in the tool result. Defaults to
+    /// reference when this server's transfer plane is enabled and inlineValue otherwise.
+    #[serde(default)]
+    delivery: Option<SecretDeliveryMode>,
     /// Optional out-of-context upload containing the ordered PEM issuer chain.
     certificate_chain_file: Option<SecretFileInput>,
     /// Optional inventory display name accepted by Infisical.
@@ -6926,183 +6724,6 @@ struct CertificateMaterialRevealInput {
     /// Optional private-material delivery. Defaults to a reference when available.
     #[serde(default)]
     delivery: Option<SecretDeliveryMode>,
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateBundleOutput {
-    project_id: String,
-    certificate_id: String,
-    serial_number: String,
-    certificate: String,
-    certificate_chain: String,
-    /// Stored private key, present only for explicit inline delivery.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context private-key reference.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificateBundleOutput {
-    fn deliver(
-        value: CertificateBundle,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = match value.private_key.as_ref() {
-            Some(private_key) => disposition.stage(
-                CERTIFICATES_BUNDLE_REVEAL_TOOL,
-                || serde_json::json!({ "privateKey": private_key.expose_secret() }),
-            )?,
-            None => None,
-        };
-        Ok(Self {
-            project_id: value.project_id,
-            certificate_id: value.certificate_id,
-            serial_number: value.serial_number,
-            certificate: value.certificate,
-            certificate_chain: value.certificate_chain,
-            private_key: secret_file.is_none().then_some(value.private_key).flatten(),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for CertificateBundleOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateBundleOutput", 7)?;
-        output.serialize_field("projectId", &self.project_id)?;
-        output.serialize_field("certificateId", &self.certificate_id)?;
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        output.serialize_field("certificate", &self.certificate)?;
-        output.serialize_field("certificateChain", &self.certificate_chain)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(value) = &self.secret_file {
-            output.serialize_field("secretFile", value)?;
-        }
-        output.end()
-    }
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificatePrivateKeyOutput {
-    project_id: String,
-    certificate_id: String,
-    serial_number: String,
-    /// Stored private key, present only for explicit inline delivery.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context private-key reference.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificatePrivateKeyOutput {
-    fn deliver(
-        value: CertificatePrivateKey,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL,
-            || serde_json::json!({ "privateKey": value.private_key.expose_secret() }),
-        )?;
-        Ok(Self {
-            project_id: value.project_id,
-            certificate_id: value.certificate_id,
-            serial_number: value.serial_number,
-            private_key: secret_file.is_none().then_some(value.private_key),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for CertificatePrivateKeyOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificatePrivateKeyOutput", 5)?;
-        output.serialize_field("projectId", &self.project_id)?;
-        output.serialize_field("certificateId", &self.certificate_id)?;
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(value) = &self.secret_file {
-            output.serialize_field("secretFile", value)?;
-        }
-        output.end()
-    }
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateRenewOutput {
-    project_id: String,
-    previous_certificate_id: String,
-    certificate_id: String,
-    request_id: String,
-    serial_number: String,
-    certificate: String,
-    issuing_ca_certificate: String,
-    certificate_chain: String,
-    /// Renewed private key, present only for explicit inline delivery.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context renewed private-key reference.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificateRenewOutput {
-    fn deliver(
-        value: RenewedCertificate,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            CERTIFICATES_RENEW_TOOL,
-            || serde_json::json!({ "privateKey": value.private_key.expose_secret() }),
-        )?;
-        Ok(Self {
-            project_id: value.project_id,
-            previous_certificate_id: value.previous_certificate_id,
-            certificate_id: value.certificate_id,
-            request_id: value.request_id,
-            serial_number: value.serial_number,
-            certificate: value.certificate,
-            issuing_ca_certificate: value.issuing_ca_certificate,
-            certificate_chain: value.certificate_chain,
-            private_key: secret_file.is_none().then_some(value.private_key),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for CertificateRenewOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateRenewOutput", 10)?;
-        output.serialize_field("projectId", &self.project_id)?;
-        output.serialize_field("previousCertificateId", &self.previous_certificate_id)?;
-        output.serialize_field("certificateId", &self.certificate_id)?;
-        output.serialize_field("requestId", &self.request_id)?;
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        output.serialize_field("certificate", &self.certificate)?;
-        output.serialize_field("issuingCaCertificate", &self.issuing_ca_certificate)?;
-        output.serialize_field("certificateChain", &self.certificate_chain)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(value) = &self.secret_file {
-            output.serialize_field("secretFile", value)?;
-        }
-        output.end()
-    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -7396,124 +7017,6 @@ impl TryFrom<CertificateIssueBasicConstraintsInput> for CertificateIssuanceBasic
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-enum CertificateIssueOutcomeKind {
-    Issued,
-    Pending,
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateIssueOutput {
-    outcome: CertificateIssueOutcomeKind,
-    project_id: String,
-    profile_id: String,
-    request_id: String,
-    status: Option<CertificateRequestStatus>,
-    certificate_id: Option<String>,
-    serial_number: Option<String>,
-    certificate: Option<String>,
-    issuing_ca_certificate: Option<String>,
-    certificate_chain: Option<String>,
-    /// Immediate managed private key, present only for inline delivery.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context private-key reference for immediate managed issuance.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificateIssueOutput {
-    fn deliver(
-        value: CertificateIssuanceOutcome,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        match value {
-            CertificateIssuanceOutcome::Issued(value) => {
-                let secret_file = if let Some(private_key) = &value.private_key {
-                    disposition.stage(
-                        CERTIFICATES_ISSUE_TOOL,
-                        || serde_json::json!({ "privateKey": private_key.expose_secret() }),
-                    )?
-                } else {
-                    None
-                };
-                Ok(Self {
-                    outcome: CertificateIssueOutcomeKind::Issued,
-                    project_id: value.project_id,
-                    profile_id: value.profile_id,
-                    request_id: value.request_id,
-                    status: None,
-                    certificate_id: Some(value.certificate_id),
-                    serial_number: Some(value.serial_number),
-                    certificate: Some(value.certificate),
-                    issuing_ca_certificate: Some(value.issuing_ca_certificate),
-                    certificate_chain: Some(value.certificate_chain),
-                    private_key: secret_file.is_none().then_some(value.private_key).flatten(),
-                    secret_file,
-                })
-            }
-            CertificateIssuanceOutcome::Pending {
-                project_id,
-                profile_id,
-                request_id,
-                status,
-            } => Ok(Self {
-                outcome: CertificateIssueOutcomeKind::Pending,
-                project_id,
-                profile_id,
-                request_id,
-                status,
-                certificate_id: None,
-                serial_number: None,
-                certificate: None,
-                issuing_ca_certificate: None,
-                certificate_chain: None,
-                private_key: None,
-                secret_file: None,
-            }),
-        }
-    }
-}
-
-impl Serialize for CertificateIssueOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateIssueOutput", 12)?;
-        output.serialize_field("outcome", &self.outcome)?;
-        output.serialize_field("projectId", &self.project_id)?;
-        output.serialize_field("profileId", &self.profile_id)?;
-        output.serialize_field("requestId", &self.request_id)?;
-        if let Some(value) = self.status {
-            output.serialize_field("status", &value)?;
-        }
-        if let Some(value) = &self.certificate_id {
-            output.serialize_field("certificateId", value)?;
-        }
-        if let Some(value) = &self.serial_number {
-            output.serialize_field("serialNumber", value)?;
-        }
-        if let Some(value) = &self.certificate {
-            output.serialize_field("certificate", value)?;
-        }
-        if let Some(value) = &self.issuing_ca_certificate {
-            output.serialize_field("issuingCaCertificate", value)?;
-        }
-        if let Some(value) = &self.certificate_chain {
-            output.serialize_field("certificateChain", value)?;
-        }
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(value) = &self.secret_file {
-            output.serialize_field("secretFile", value)?;
-        }
-        output.end()
-    }
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CertificateRequestTargetInput {
@@ -7606,69 +7109,6 @@ struct CertificateRequestRevealInput {
 struct CertificateRequestCancelInput {
     /// Exact project and pending certificate request to cancel.
     target: CertificateRequestTargetInput,
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateRequestMaterialOutput {
-    project_id: String,
-    request_id: String,
-    certificate_id: String,
-    serial_number: String,
-    certificate: String,
-    /// Explicitly revealed PEM private key, present only for inline delivery and only
-    /// when Infisical generated the request key. This field is sensitive.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context reference to the private key, present for reference delivery when
-    /// the issued request has Infisical-held key material.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificateRequestMaterialOutput {
-    fn deliver(
-        value: CertificateRequestMaterial,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = if let Some(private_key) = &value.private_key {
-            disposition.stage(
-                CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
-                || serde_json::json!({ "privateKey": private_key.expose_secret() }),
-            )?
-        } else {
-            None
-        };
-        Ok(Self {
-            project_id: value.project_id,
-            request_id: value.request_id,
-            certificate_id: value.certificate_id,
-            serial_number: value.serial_number,
-            certificate: value.certificate,
-            private_key: secret_file.is_none().then_some(value.private_key).flatten(),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for CertificateRequestMaterialOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateRequestMaterialOutput", 7)?;
-        output.serialize_field("projectId", &self.project_id)?;
-        output.serialize_field("requestId", &self.request_id)?;
-        output.serialize_field("certificateId", &self.certificate_id)?;
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        output.serialize_field("certificate", &self.certificate)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.end()
-    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -8601,119 +8041,6 @@ struct CertificateProfileSecretRevealInput {
     delivery: Option<SecretDeliveryMode>,
 }
 
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateProfileBundleOutput {
-    profile_id: String,
-    certificate: String,
-    certificate_chain: String,
-    /// Explicitly revealed PEM private key, present only for inline delivery. This field
-    /// is sensitive.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context reference to the private key, present only for reference delivery.
-    /// The envelope's data carries a privateKey field.
-    secret_file: Option<SecretFileReference>,
-    serial_number: String,
-}
-
-impl CertificateProfileBundleOutput {
-    fn deliver(
-        value: CertificateProfileBundle,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
-            || serde_json::json!({ "privateKey": value.private_key.expose_secret() }),
-        )?;
-        Ok(Self {
-            profile_id: value.profile_id,
-            certificate: value.certificate,
-            certificate_chain: value.certificate_chain,
-            private_key: secret_file.is_none().then_some(value.private_key),
-            secret_file,
-            serial_number: value.serial_number,
-        })
-    }
-}
-
-impl Serialize for CertificateProfileBundleOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateProfileBundleOutput", 5)?;
-        output.serialize_field("profileId", &self.profile_id)?;
-        output.serialize_field("certificate", &self.certificate)?;
-        output.serialize_field("certificateChain", &self.certificate_chain)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        output.end()
-    }
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct CertificateProfileLatestBundleOutput {
-    /// Latest active bundle, or null when the profile has no active certificate.
-    bundle: Option<CertificateProfileBundleOutput>,
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateProfileEabSecretOutput {
-    profile_id: String,
-    eab_kid: String,
-    /// Explicitly revealed ACME EAB secret, present only for inline delivery. This field
-    /// is sensitive.
-    #[schemars(with = "Option<String>")]
-    eab_secret: Option<SecretValue>,
-    /// Out-of-context reference to the EAB secret, present only for reference delivery.
-    /// The envelope's data carries an eabSecret field.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificateProfileEabSecretOutput {
-    fn deliver(
-        value: CertificateProfileEabSecret,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
-            || serde_json::json!({ "eabSecret": value.eab_secret.expose_secret() }),
-        )?;
-        Ok(Self {
-            profile_id: value.profile_id,
-            eab_kid: value.eab_kid,
-            eab_secret: secret_file.is_none().then_some(value.eab_secret),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for CertificateProfileEabSecretOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateProfileEabSecretOutput", 3)?;
-        output.serialize_field("profileId", &self.profile_id)?;
-        output.serialize_field("eabKid", &self.eab_kid)?;
-        if let Some(value) = &self.eab_secret {
-            output.serialize_field("eabSecret", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.end()
-    }
-}
-
 fn deserialize_secret_input<'de, D>(deserializer: D) -> Result<SecretValue, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -8985,7 +8312,7 @@ struct InfisicalReply {
 #[serde(rename_all = "camelCase")]
 struct RevealedReply {
     /// Out-of-context reference to the values, present only for reference delivery.
-    /// The envelope's data carries them, and the reply then leaves out secretValue.
+    /// The envelope's data carries them, and the reply then leaves them out.
     #[serde(skip_serializing_if = "Option::is_none")]
     secret_file: Option<SecretFileReference>,
     #[serde(flatten)]
@@ -9007,6 +8334,41 @@ impl RevealedReply {
                 secret_file = disposition.stage(operation, || values)?;
             }
         }
+        Self::new(operation, secret_file, reply)
+    }
+
+    /// Deliver a reply whose `fields` hold secret values; the envelope carries those fields.
+    ///
+    /// A field inside another object is named by its JSON pointer.
+    fn deliver_fields(
+        operation: &str,
+        mut reply: Value,
+        disposition: SecretDisposition<'_>,
+        fields: &[&str],
+    ) -> Result<Self, McpError> {
+        let mut secret_file = None;
+        if matches!(disposition, SecretDisposition::Reference(_)) {
+            let mut values = Map::new();
+            for field in fields {
+                let (holder, name) = field.rsplit_once('/').unwrap_or(("", field));
+                if let Some(Value::Object(holder)) = reply.pointer_mut(holder)
+                    && holder.get(name).is_some_and(|value| !value.is_null())
+                {
+                    values.extend(holder.remove_entry(name));
+                }
+            }
+            if !values.is_empty() {
+                secret_file = disposition.stage(operation, || Value::Object(values))?;
+            }
+        }
+        Self::new(operation, secret_file, reply)
+    }
+
+    fn new(
+        operation: &str,
+        secret_file: Option<SecretFileReference>,
+        reply: Value,
+    ) -> Result<Self, McpError> {
         let Value::Object(reply) = reply else {
             return Err(McpError::internal_error(
                 format!("{operation} needs an object from Infisical"),
@@ -9017,192 +8379,8 @@ impl RevealedReply {
     }
 }
 
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct UniversalAuthClientSecretCreateOutput {
-    /// Generated credential returned once, present only for inline delivery. This field
-    /// is sensitive.
-    #[schemars(with = "Option<String>")]
-    client_secret: Option<SecretValue>,
-    /// Out-of-context reference to the one-time credential, present only for reference
-    /// delivery. The envelope's data carries a clientSecret field.
-    secret_file: Option<SecretFileReference>,
-    /// Non-secret credential metadata safe for later identification.
-    metadata: UniversalAuthClientSecret,
-}
-
-impl UniversalAuthClientSecretCreateOutput {
-    fn deliver(
-        created: infisical_api::CreatedUniversalAuthClientSecret,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            UNIVERSAL_AUTH_CLIENT_SECRETS_CREATE_TOOL,
-            || serde_json::json!({ "clientSecret": created.client_secret.expose_secret() }),
-        )?;
-        Ok(Self {
-            client_secret: secret_file.is_none().then_some(created.client_secret),
-            secret_file,
-            metadata: created.metadata,
-        })
-    }
-}
-
-impl Serialize for UniversalAuthClientSecretCreateOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("UniversalAuthClientSecretCreateOutput", 2)?;
-        if let Some(value) = &self.client_secret {
-            output.serialize_field("clientSecret", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.serialize_field("metadata", &self.metadata)?;
-        output.end()
-    }
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct TokenAuthTokenCreateOutput {
-    /// Generated bearer credential returned once, present only for inline delivery.
-    /// This field is sensitive.
-    #[schemars(with = "Option<String>")]
-    access_token: Option<SecretValue>,
-    /// Out-of-context reference to the one-time credential, present only for reference
-    /// delivery. The envelope's data carries an accessToken field.
-    secret_file: Option<SecretFileReference>,
-    /// Lifetime of the generated token in seconds.
-    expires_in: u32,
-    /// Maximum renewable lifetime of the generated token in seconds.
-    #[schemars(rename = "accessTokenMaxTTL")]
-    access_token_max_ttl: u32,
-    /// Non-secret token metadata safe for later identification.
-    metadata: TokenAuthToken,
-}
-
-impl TokenAuthTokenCreateOutput {
-    fn deliver(
-        created: infisical_api::CreatedTokenAuthToken,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            TOKEN_AUTH_TOKENS_CREATE_TOOL,
-            || serde_json::json!({ "accessToken": created.access_token.expose_secret() }),
-        )?;
-        Ok(Self {
-            access_token: secret_file.is_none().then_some(created.access_token),
-            secret_file,
-            expires_in: created.expires_in,
-            access_token_max_ttl: created.access_token_max_ttl,
-            metadata: created.metadata,
-        })
-    }
-}
-
-impl Serialize for TokenAuthTokenCreateOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("TokenAuthTokenCreateOutput", 4)?;
-        if let Some(value) = &self.access_token {
-            output.serialize_field("accessToken", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.serialize_field("expiresIn", &self.expires_in)?;
-        output.serialize_field("accessTokenMaxTTL", &self.access_token_max_ttl)?;
-        output.serialize_field("metadata", &self.metadata)?;
-        output.end()
-    }
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct DynamicSecretLeaseCreateOutput {
-    /// Provider contract used to interpret the one-time credential fields.
-    #[schemars(extend("const" = "sqlDatabase"))]
-    provider: &'static str,
-    /// Value-free lease metadata safe for later reads.
-    lease: DynamicSecretLease,
-    /// Value-free owning configuration metadata.
-    dynamic_secret: DynamicSecret,
-    /// Provider-created database username.
-    username: String,
-    /// Provider-created password returned exactly once, present only for inline
-    /// delivery. This field is sensitive.
-    #[schemars(with = "Option<String>")]
-    password: Option<SecretValue>,
-    /// Out-of-context reference to the one-time credential, present only for reference
-    /// delivery. The envelope's data carries username and password fields.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl DynamicSecretLeaseCreateOutput {
-    fn deliver(
-        created: CreatedSqlDynamicSecretLease,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(DYNAMIC_SECRET_LEASES_CREATE_TOOL, || {
-            serde_json::json!({
-                "username": created.username,
-                "password": created.password.expose_secret(),
-            })
-        })?;
-        Ok(Self {
-            provider: "sqlDatabase",
-            lease: created.lease,
-            dynamic_secret: created.dynamic_secret,
-            username: created.username,
-            password: secret_file.is_none().then_some(created.password),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for DynamicSecretLeaseCreateOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("DynamicSecretLeaseCreateOutput", 5)?;
-        output.serialize_field("provider", self.provider)?;
-        output.serialize_field("lease", &self.lease)?;
-        output.serialize_field("dynamicSecret", &self.dynamic_secret)?;
-        output.serialize_field("username", &self.username)?;
-        if let Some(value) = &self.password {
-            output.serialize_field("password", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.end()
-    }
-}
-
 fn page_request(offset: u32, limit: usize) -> Result<PageRequest, McpError> {
     PageRequest::new(offset, limit).map_err(invalid_input)
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct ProjectGetOutput {
-    /// Project metadata, or null when Infisical returns an empty project result.
-    project: Option<Project>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct EnvironmentsListOutput {
-    /// Validated project identifier used for the lookup.
-    project_id: String,
-    /// Bounded environment page, or null when the project is absent.
-    environments: Option<Page<Environment>>,
 }
 
 /// The tools a client sees: local discovery plus one executor per tier.
@@ -9244,7 +8422,8 @@ pub(crate) fn catalog() -> ListToolsResult {
         .materialize(),
         read_tool::<TypeDescribeInput, TypeDescribeOutput>(
             TYPES_DESCRIBE_TOOL,
-            "Get a resource's data model, such as a project, a secret's metadata, or a dynamic secret. \
+            "Get a data model, such as a dynamic secret's provider input or a GitHub secret sync's \
+             configuration. \
              Use operations_describe for a call's arguments and result.",
             false,
         )
@@ -9391,71 +8570,68 @@ fn build_operation_catalog() -> Vec<OperationDefinition> {
 
 fn ssh_certificate_authority_tools() -> [OperationDefinition; 14] {
     [
-        observable_read_tool::<SshProjectInput, SshCertificateAuthoritiesListOutput>(
+        observable_read_tool::<SshProjectInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_LIST_TOOL,
-            "List bounded value-free SSH certificate-authority metadata for one exact SSH Access project.",
+            "List the SSH certificate authorities of one SSH Access project.",
         ),
-        observable_read_tool::<SshCertificateAuthorityTargetInput, SshCertificateAuthority>(
+        observable_read_tool::<SshCertificateAuthorityTargetInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_GET_TOOL,
-            "Get one exact SSH certificate authority after proving its stated SSH Access project ownership; only public key material is returned.",
+            "Get one SSH certificate authority of the stated SSH Access project.",
         ),
-        observable_read_tool::<
-            SshCertificateAuthorityTargetInput,
-            SshCertificateAuthorityPublicKeyOutput,
-        >(
+        observable_read_tool::<SshCertificateAuthorityTargetInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_PUBLIC_KEY_GET_TOOL,
-            "Read the dedicated SSH CA public-key route and bind it to the authenticated authority record.",
+            "Get the public key of one SSH certificate authority of the stated project.",
         ),
-        mutation_tool::<SshCertificateAuthorityCreateInput, SshCertificateAuthority>(
+        mutation_tool::<SshCertificateAuthorityCreateInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
-            "Create one internally generated or externally keyed SSH certificate authority in the exact requested project; imported private keys are consumed and never returned.",
+            "Create one internally generated or externally keyed SSH certificate authority in the exact requested project; imported private keys are sent once.",
             false,
         ),
-        mutation_tool::<SshCertificateAuthorityReplaceInput, SshCertificateAuthority>(
+        mutation_tool::<SshCertificateAuthorityReplaceInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_REPLACE_TOOL,
             "Replace every mutable SSH certificate-authority field after an exact ownership preflight.",
             true,
         ),
-        mutation_tool::<SshCertificateAuthorityDeleteInput, SshCertificateAuthoritySummary>(
+        mutation_tool::<SshCertificateAuthorityDeleteInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
             "Permanently delete one exact SSH certificate authority after ownership preflight.",
             true,
         ),
-        observable_read_tool::<SshProjectInput, SshCertificateTemplatesListOutput>(
+        observable_read_tool::<SshProjectInput, InfisicalReply>(
             SSH_CERTIFICATE_TEMPLATES_LIST_TOOL,
-            "List every bounded SSH certificate template in one exact SSH Access project.",
+            "List the SSH certificate templates of one SSH Access project.",
         ),
-        observable_read_tool::<SshCertificateAuthorityTargetInput, SshCertificateTemplatesListOutput>(
+        observable_read_tool::<SshCertificateAuthorityTargetInput, InfisicalReply>(
             SSH_CERTIFICATE_AUTHORITY_TEMPLATES_LIST_TOOL,
-            "List bounded templates attached to one exact SSH certificate authority after an ownership preflight.",
+            "List the templates attached to one exact SSH certificate authority after an ownership preflight.",
         ),
-        observable_read_tool::<SshCertificateTemplateTargetInput, SshCertificateTemplate>(
+        observable_read_tool::<SshCertificateTemplateTargetInput, InfisicalReply>(
             SSH_CERTIFICATE_TEMPLATES_GET_TOOL,
             "Get one exact SSH certificate template after proving its SSH CA and project ownership.",
         ),
-        mutation_tool::<SshCertificateTemplateCreateInput, SshCertificateTemplate>(
+        mutation_tool::<SshCertificateTemplateCreateInput, InfisicalReply>(
             SSH_CERTIFICATE_TEMPLATES_CREATE_TOOL,
             "Create one closed SSH certificate issuance policy beneath an active exact CA.",
             false,
         ),
-        mutation_tool::<SshCertificateTemplateReplaceInput, SshCertificateTemplate>(
+        mutation_tool::<SshCertificateTemplateReplaceInput, InfisicalReply>(
             SSH_CERTIFICATE_TEMPLATES_REPLACE_TOOL,
             "Replace every mutable SSH certificate-template field as one complete validated policy.",
             true,
         ),
-        mutation_tool::<SshCertificateTemplateDeleteInput, SshCertificateTemplate>(
+        mutation_tool::<SshCertificateTemplateDeleteInput, InfisicalReply>(
             SSH_CERTIFICATE_TEMPLATES_DELETE_TOOL,
             "Permanently delete one exact SSH certificate template after CA ownership preflight.",
             true,
         ),
-        mutation_tool::<SshCertificateSignInput, infisical_api::SignedSshCertificate>(
+        mutation_tool::<SshCertificateSignInput, InfisicalReply>(
             SSH_CERTIFICATES_SIGN_TOOL,
-            "Sign one bounded existing OpenSSH public key after exact CA ownership and template-policy preflights; the single mutation is never replayed and the returned certificate is cryptographically and semantically verified.",
+            "Sign one existing OpenSSH public key with a template of the stated authority; the single mutation is never replayed.",
             false,
         ),
-        mutation_tool::<SshCertificateIssueInput, IssuedSshCertificateOutput>(
+        mutation_tool::<SshCertificateIssueInput, RevealedReply>(
             SSH_CERTIFICATES_ISSUE_TOOL,
-            "Generate one supported OpenSSH key pair and issue its certificate after exact policy preflights; the private key is returned once only after pair and certificate verification.",
+            "Generate one supported OpenSSH key pair and issue its certificate with a template of the stated authority; the private key is returned once.",
             false,
         ),
     ]
@@ -9463,77 +8639,77 @@ fn ssh_certificate_authority_tools() -> [OperationDefinition; 14] {
 
 fn ssh_host_tools() -> [OperationDefinition; 16] {
     [
-        observable_read_tool::<SshProjectInput, SshHostsListOutput>(
+        observable_read_tool::<SshProjectInput, InfisicalReply>(
             SSH_HOSTS_LIST_TOOL,
-            "List a bounded canonical SSH host inventory for one exact SSH Access project, including direct and inherited login-policy provenance.",
+            "List the SSH hosts of one SSH Access project, including direct and inherited login mappings.",
         ),
-        observable_read_tool::<SshHostTargetInput, SshHost>(
+        observable_read_tool::<SshHostTargetInput, InfisicalReply>(
             SSH_HOSTS_GET_TOOL,
-            "Get one exact SSH host after proving its project ownership and canonicalizing its effective login policy.",
+            "Get one SSH host of the stated project with its effective login mappings.",
         ),
-        mutation_tool::<SshHostCreateInput, SshHost>(
+        mutation_tool::<SshHostCreateInput, InfisicalReply>(
             SSH_HOSTS_CREATE_TOOL,
             "Register one complete SSH host policy beneath explicit active user and host CAs; no implicit CA selection is permitted.",
             false,
         ),
-        mutation_tool::<SshHostReplaceInput, SshHost>(
+        mutation_tool::<SshHostReplaceInput, InfisicalReply>(
             SSH_HOSTS_REPLACE_TOOL,
             "Replace every mutable SSH host field and direct login mapping after an exact ownership preflight.",
             true,
         ),
-        mutation_tool::<SshHostDeleteInput, SshHost>(
+        mutation_tool::<SshHostDeleteInput, InfisicalReply>(
             SSH_HOSTS_DELETE_TOOL,
             "Permanently delete one exact SSH host after ownership preflight.",
             true,
         ),
-        observable_read_tool::<SshHostTargetInput, SshHostLinkedCaPublicKey>(
+        observable_read_tool::<SshHostTargetInput, InfisicalReply>(
             SSH_HOSTS_USER_CA_PUBLIC_KEY_GET_TOOL,
-            "Read and verify the public key for the user CA linked to one exact SSH host.",
+            "Get the public key of the user CA linked to one exact SSH host.",
         ),
-        observable_read_tool::<SshHostTargetInput, SshHostLinkedCaPublicKey>(
+        observable_read_tool::<SshHostTargetInput, InfisicalReply>(
             SSH_HOSTS_HOST_CA_PUBLIC_KEY_GET_TOOL,
-            "Read and verify the public key for the host CA linked to one exact SSH host.",
+            "Get the public key of the host CA linked to one exact SSH host.",
         ),
-        mutation_tool::<SshHostCertificateIssueInput, infisical_api::SignedSshCertificate>(
+        mutation_tool::<SshHostCertificateIssueInput, InfisicalReply>(
             SSH_HOSTS_HOST_CERTIFICATE_ISSUE_TOOL,
-            "Issue one host certificate under the exact host record; the single mutation is never replayed and signer, subject, hostname principal, key ID, type, authorization fields, serial, and TTL are verified.",
+            "Issue one host certificate under the exact host record; the linked host CA must be active and the single mutation is never replayed.",
             false,
         ),
-        observable_read_tool::<SshProjectInput, SshHostGroupsListOutput>(
+        observable_read_tool::<SshProjectInput, InfisicalReply>(
             SSH_HOST_GROUPS_LIST_TOOL,
-            "List a bounded canonical SSH host-group inventory and reflected host counts for one exact project.",
+            "List the SSH host groups of one project with their host counts.",
         ),
-        observable_read_tool::<SshHostGroupTargetInput, SshHostGroup>(
+        observable_read_tool::<SshHostGroupTargetInput, InfisicalReply>(
             SSH_HOST_GROUPS_GET_TOOL,
             "Get one exact SSH host group after proving its project ownership.",
         ),
-        mutation_tool::<SshHostGroupCreateInput, SshHostGroup>(
+        mutation_tool::<SshHostGroupCreateInput, InfisicalReply>(
             SSH_HOST_GROUPS_CREATE_TOOL,
             "Create one complete bounded SSH host-group login policy.",
             false,
         ),
-        mutation_tool::<SshHostGroupReplaceInput, SshHostGroup>(
+        mutation_tool::<SshHostGroupReplaceInput, InfisicalReply>(
             SSH_HOST_GROUPS_REPLACE_TOOL,
             "Replace every mutable SSH host-group field and login mapping after an exact ownership preflight.",
             true,
         ),
-        mutation_tool::<SshHostGroupDeleteInput, SshHostGroup>(
+        mutation_tool::<SshHostGroupDeleteInput, InfisicalReply>(
             SSH_HOST_GROUPS_DELETE_TOOL,
             "Permanently delete one exact SSH host group after ownership preflight.",
             true,
         ),
-        observable_read_tool::<SshHostGroupHostsListInput, SshHostGroupMembers>(
+        observable_read_tool::<SshHostGroupHostsListInput, InfisicalReply>(
             SSH_HOST_GROUP_HOSTS_LIST_TOOL,
-            "List a bounded, filter-consistent set of current members or non-members for one exact SSH host group.",
+            "List the member or non-member hosts of one SSH host group.",
         ),
-        mutation_tool::<SshHostGroupMembershipMutationInput, SshHostGroupMembershipReceipt>(
+        mutation_tool::<SshHostGroupMembershipMutationInput, InfisicalReply>(
             SSH_HOST_GROUP_HOSTS_ADD_TOOL,
-            "Add one exact host to one exact host group after project ownership preflight; return the reflected mutation receipt without a race-prone follow-up read.",
+            "Add one exact host to one exact host group after an audited project check.",
             false,
         ),
-        mutation_tool::<SshHostGroupMembershipMutationInput, SshHostGroupMembershipReceipt>(
+        mutation_tool::<SshHostGroupMembershipMutationInput, InfisicalReply>(
             SSH_HOST_GROUP_HOSTS_REMOVE_TOOL,
-            "Remove one exact host from one exact host group after project ownership preflight; return the reflected mutation receipt without a race-prone follow-up read.",
+            "Remove one exact host from one exact host group after an audited project check.",
             true,
         ),
     ]
@@ -9542,135 +8718,135 @@ fn ssh_host_tools() -> [OperationDefinition; 16] {
 #[allow(clippy::too_many_lines)]
 fn code_signer_tools() -> [OperationDefinition; 23] {
     [
-        observable_read_tool::<CodeSignersListInput, Page<CodeSigner>>(
+        observable_read_tool::<CodeSignersListInput, Page<InfisicalReply>>(
             CODE_SIGNERS_LIST_TOOL,
-            "List one bounded page of code signers after binding every result to the requested Certificate Manager project.",
+            "List one page of code signers in one Certificate Manager project.",
         ),
-        observable_read_tool::<CodeSignerTargetInput, CodeSigner>(
+        observable_read_tool::<CodeSignerTargetInput, InfisicalReply>(
             CODE_SIGNERS_GET_TOOL,
             "Get one exact code signer after proving its stated Certificate Manager project ownership.",
         ),
-        mutation_tool::<CodeSignerCreateInput, CodeSigner>(
+        mutation_tool::<CodeSignerCreateInput, InfisicalReply>(
             CODE_SIGNERS_CREATE_TOOL,
-            "Create one signer from an active existing code-signing certificate or enabled internal CA after audited scope preflights.",
+            "Create one signer from an existing code-signing certificate or an internal CA.",
             false,
         ),
-        mutation_tool::<CodeSignerUpdateInput, CodeSigner>(
+        mutation_tool::<CodeSignerUpdateInput, InfisicalReply>(
             CODE_SIGNERS_UPDATE_TOOL,
-            "Apply one non-empty signer metadata or renewal-window change after an audited ownership preflight.",
+            "Apply one non-empty signer metadata or renewal-window change after an audited project check.",
             false,
         ),
-        mutation_tool::<CodeSignerDeleteInput, CodeSigner>(
+        mutation_tool::<CodeSignerDeleteInput, InfisicalReply>(
             CODE_SIGNERS_DELETE_TOOL,
-            "Permanently delete one exact signer and its governance state after an audited ownership preflight.",
+            "Permanently delete one exact signer and its governance state after an audited project check.",
             true,
         ),
-        mutation_tool::<CodeSignerStatusUpdateInput, CodeSigner>(
+        mutation_tool::<CodeSignerStatusUpdateInput, InfisicalReply>(
             CODE_SIGNERS_STATUS_UPDATE_TOOL,
-            "Enable or disable one exact signer after validating a real state transition.",
+            "Enable or disable one exact signer after an audited project check.",
             false,
         ),
-        mutation_tool::<CodeSignerCertificateReissueInput, CodeSigner>(
+        mutation_tool::<CodeSignerCertificateReissueInput, InfisicalReply>(
             CODE_SIGNERS_CERTIFICATE_REISSUE_TOOL,
-            "Issue and attach a replacement signer certificate from an enabled internal CA after signer and CA scope preflights.",
+            "Issue and attach a replacement signer certificate from an internal CA after an audited project check.",
             false,
         ),
-        observable_read_tool::<CodeSignerTargetInput, CodeSignerCertificate>(
+        observable_read_tool::<CodeSignerTargetInput, InfisicalReply>(
             CODE_SIGNERS_CERTIFICATE_EXPORT_TOOL,
-            "Export one exact signer's validated public leaf certificate after an audited ownership preflight.",
+            "Export one exact signer's certificate after an audited project check.",
         ),
-        observable_read_tool::<CodeSignerTargetInput, CodeSignerPublicKey>(
+        observable_read_tool::<CodeSignerTargetInput, InfisicalReply>(
             CODE_SIGNERS_PUBLIC_KEY_GET_TOOL,
-            "Get one exact signer's bounded base64 DER SubjectPublicKeyInfo after an audited ownership preflight.",
+            "Get one exact signer's public key after an audited project check.",
         ),
-        mutation_tool::<CodeSignerSignInput, CodeSignerSignature>(
+        mutation_tool::<CodeSignerSignInput, InfisicalReply>(
             CODE_SIGNERS_SIGN_TOOL,
-            "Sign at most 128 decoded bytes with one active signer after project, certificate, state, digest, and algorithm preflights; the operation is never replayed.",
+            "Sign at most 128 decoded bytes with one signer after an audited project check; the operation is never replayed.",
             false,
         ),
-        observable_read_tool::<CodeSignerMembersListInput, CodeSignerMembershipsOutput>(
+        observable_read_tool::<CodeSignerMembersListInput, InfisicalReply>(
             CODE_SIGNER_MEMBERS_LIST_TOOL,
-            "List bounded direct user, machine-identity, or group memberships for one exact signer after an audited ownership preflight.",
+            "List bounded direct user, machine-identity, or group memberships for one exact signer after an audited project check.",
         ),
-        mutation_tool::<CodeSignerMemberRoleMutationInput, CodeSignerMembership>(
+        mutation_tool::<CodeSignerMemberRoleMutationInput, InfisicalReply>(
             CODE_SIGNER_MEMBERS_ADD_TOOL,
-            "Add one exact direct signer member with a built-in role after project and signer preflights.",
+            "Add one direct signer member with a built-in role after an audited project check. A user listed in skipped or unresolved was not added.",
             false,
         ),
-        mutation_tool::<CodeSignerMemberRoleMutationInput, CodeSignerMembership>(
+        mutation_tool::<CodeSignerMemberRoleMutationInput, InfisicalReply>(
             CODE_SIGNER_MEMBER_ROLE_UPDATE_TOOL,
-            "Replace one exact direct signer member's built-in role after confirming current membership.",
+            "Replace one direct signer member's built-in role after an audited project check.",
             false,
         ),
-        mutation_tool::<CodeSignerMemberRemovalInput, CodeSignerMembershipMutationReceipt>(
+        mutation_tool::<CodeSignerMemberRemovalInput, InfisicalReply>(
             CODE_SIGNER_MEMBERS_REMOVE_TOOL,
-            "Remove one exact direct signer membership after an audited ownership and membership preflight.",
+            "Remove one direct signer membership after an audited project check.",
             true,
         ),
-        observable_read_tool::<CodeSignerEffectiveMembersListInput, CodeSignerEffectiveMembersOutput>(
+        observable_read_tool::<CodeSignerEffectiveMembersListInput, InfisicalReply>(
             CODE_SIGNER_EFFECTIVE_MEMBERS_LIST_TOOL,
             "List bounded direct and group-derived user or machine-identity access for one exact signer.",
         ),
-        observable_read_tool::<CodeSignerTargetInput, CodeSignerPermissions>(
+        observable_read_tool::<CodeSignerTargetInput, InfisicalReply>(
             CODE_SIGNER_PERMISSIONS_GET_TOOL,
             "Get normalized effective signer permissions for the authenticated Infisical identity without exposing arbitrary CASL condition payloads.",
         ),
-        observable_read_tool::<CodeSignerTargetInput, CodeSignerApprovalPolicy>(
+        observable_read_tool::<CodeSignerTargetInput, InfisicalReply>(
             CODE_SIGNER_APPROVAL_POLICY_GET_TOOL,
-            "Get one exact signer's bounded approval steps, approvers, and signing limits.",
+            "Get one exact signer's approval steps, approvers, and signing limits.",
         ),
-        mutation_tool::<CodeSignerApprovalPolicyReplaceInput, CodeSignerApprovalPolicy>(
+        mutation_tool::<CodeSignerApprovalPolicyReplaceInput, InfisicalReply>(
             CODE_SIGNER_APPROVAL_POLICY_REPLACE_TOOL,
-            "Replace one exact signer's complete approval policy after verifying every approver is a non-auditor signer member.",
+            "Replace one exact signer's complete approval policy after an audited project check.",
             true,
         ),
-        observable_read_tool::<CodeSignerApprovalRequestsListInput, Page<CodeSignerApprovalRequest>>(
+        observable_read_tool::<CodeSignerApprovalRequestsListInput, Page<InfisicalReply>>(
             CODE_SIGNER_APPROVAL_REQUESTS_LIST_TOOL,
-            "List one bounded page of sanitized signing approval requests for one exact signer.",
+            "List one page of signing approval requests for one exact signer.",
         ),
-        mutation_tool::<CodeSignerApprovalRequestCreateInput, CodeSignerApprovalRequest>(
+        mutation_tool::<CodeSignerApprovalRequestCreateInput, InfisicalReply>(
             CODE_SIGNER_APPROVAL_REQUESTS_CREATE_TOOL,
             "Open one finite signing approval request after validating it against the current signer policy.",
             false,
         ),
-        mutation_tool::<CodeSignerPreApprovalInput, CodeSignerPreApproval>(
+        mutation_tool::<CodeSignerPreApprovalInput, InfisicalReply>(
             CODE_SIGNER_APPROVAL_REQUESTS_PRE_APPROVE_TOOL,
             "Create one finite active signing grant for an effective non-auditor signer member.",
             false,
         ),
-        mutation_tool::<CodeSignerApprovalRequestRevokeInput, CodeSignerApprovalRequestRevocation>(
+        mutation_tool::<CodeSignerApprovalRequestRevokeInput, InfisicalReply>(
             CODE_SIGNER_APPROVAL_REQUESTS_REVOKE_TOOL,
             "Revoke one exact pending or active signer approval request and its active grants.",
             true,
         ),
-        observable_read_tool::<CodeSignerOperationsListInput, Page<CodeSignerSigningOperation>>(
+        observable_read_tool::<CodeSignerOperationsListInput, Page<InfisicalReply>>(
             CODE_SIGNER_OPERATIONS_LIST_TOOL,
-            "List one bounded page of sanitized code-signing operation history without returning signed-data hashes, client metadata, or upstream error text.",
+            "List one page of code-signing operation history for one exact signer.",
         ),
     ]
 }
 
 fn certificate_policy_tools() -> [OperationDefinition; 5] {
     [
-        observable_read_tool::<CertificatePoliciesListInput, Page<CertificatePolicy>>(
+        observable_read_tool::<CertificatePoliciesListInput, Page<InfisicalReply>>(
             CERTIFICATE_POLICIES_LIST_TOOL,
-            "List one bounded page of typed certificate-policy metadata in one Certificate Manager project.",
+            "List one page of certificate policies in one Certificate Manager project.",
         ),
-        observable_read_tool::<CertificatePolicyTargetInput, CertificatePolicy>(
+        observable_read_tool::<CertificatePolicyTargetInput, InfisicalReply>(
             CERTIFICATE_POLICIES_GET_TOOL,
             "Get one exact certificate policy after proving its stated Certificate Manager project ownership.",
         ),
-        mutation_tool::<CertificatePolicyCreateInput, CertificatePolicy>(
+        mutation_tool::<CertificatePolicyCreateInput, InfisicalReply>(
             CERTIFICATE_POLICIES_CREATE_TOOL,
-            "Create one typed certificate policy after validating its rules, project scope.",
+            "Create one certificate policy after validating its rules.",
             false,
         ),
-        mutation_tool::<CertificatePolicyUpdateInput, CertificatePolicy>(
+        mutation_tool::<CertificatePolicyUpdateInput, InfisicalReply>(
             CERTIFICATE_POLICIES_UPDATE_TOOL,
             "Update one exact project-owned certificate policy after validating a non-empty change.",
             false,
         ),
-        mutation_tool::<CertificatePolicyDeleteInput, CertificatePolicy>(
+        mutation_tool::<CertificatePolicyDeleteInput, InfisicalReply>(
             CERTIFICATE_POLICIES_DELETE_TOOL,
             "Delete one exact project-owned certificate policy after an ownership preflight.",
             true,
@@ -9680,71 +8856,71 @@ fn certificate_policy_tools() -> [OperationDefinition; 5] {
 
 fn certificate_tools() -> [OperationDefinition; 15] {
     [
-        observable_read_tool::<CertificatesListInput, Page<Certificate>>(
+        observable_read_tool::<CertificatesListInput, Page<InfisicalReply>>(
             CERTIFICATES_LIST_TOOL,
-            "Search one bounded page of project-scoped certificate metadata without returning certificate bodies, issuer chains, or private keys.",
+            "Search one page of certificate records in one Certificate Manager project.",
         ),
-        observable_read_tool::<CertificateTargetInput, Certificate>(
+        observable_read_tool::<CertificateTargetInput, InfisicalReply>(
             CERTIFICATES_GET_TOOL,
-            "Get one exact project-owned certificate as sanitized metadata, including lifecycle state and whether Infisical holds its private key.",
+            "Get the record of one exact certificate after checking its Certificate Manager project; certificates.list also reports hasPrivateKey and enrollmentType.",
         ),
-        mutation_tool::<CertificateIssueInput, CertificateIssueOutput>(
+        mutation_tool::<CertificateIssueInput, RevealedReply>(
             CERTIFICATES_ISSUE_TOOL,
-            "Request one certificate through a project-owned API-enrolled profile, returning either a pending request reference or validated immediate material with governed private-key delivery.",
+            "Request one certificate through an API-enrolled profile, returning either the material, with governed private-key delivery, or the pending request.",
             false,
         ),
-        mutation_tool::<CertificateRenewInput, CertificateRenewOutput>(
+        mutation_tool::<CertificateRenewInput, RevealedReply>(
             CERTIFICATES_RENEW_TOOL,
-            "Renew an active API-enrolled managed-key certificate, returning validated replacement material through governed private-key delivery.",
+            "Renew an API-enrolled managed-key certificate, returning the replacement with governed private-key delivery. An empty certificate means an external authority still has to issue it; follow certificateRequestId.",
             false,
         ),
-        mutation_tool::<CertificateRevokeInput, CertificateRevocation>(
+        mutation_tool::<CertificateRevokeInput, InfisicalReply>(
             CERTIFICATES_REVOKE_TOOL,
             "Revoke an active project-owned certificate with a selected RFC 5280 reason.",
             true,
         ),
-        mutation_tool::<CertificateRenewalConfigurationUpdateInput, CertificateRenewalConfiguration>(
+        mutation_tool::<CertificateRenewalConfigurationUpdateInput, InfisicalReply>(
             CERTIFICATES_RENEWAL_CONFIGURATION_UPDATE_TOOL,
             "Set or disable renewal for an eligible project-owned managed-key certificate.",
             false,
         ),
-        mutation_tool::<CertificateDeleteInput, Certificate>(
+        mutation_tool::<CertificateDeleteInput, InfisicalReply>(
             CERTIFICATES_DELETE_TOOL,
             "Remove a project-owned certificate record.",
             true,
         ),
-        mutation_tool::<CertificateImportInput, Certificate>(
+        mutation_tool::<CertificateImportInput, RevealedReply>(
             CERTIFICATES_IMPORT_TOOL,
-            "Import one validated certificate and optional matching private material from governed uploads, then reconcile the created project inventory record.",
+            "Import one certificate and optional matching private key and chain from governed uploads.",
             false,
         ),
-        observable_read_tool::<CertificateTargetInput, CertificatePublicMaterial>(
+        observable_read_tool::<CertificateTargetInput, InfisicalReply>(
             CERTIFICATES_CERTIFICATE_GET_TOOL,
             "Retrieve a project-owned certificate body and issuer chain as public material after binding the response to inventory.",
         ),
-        observable_read_tool::<CertificateMaterialRevealInput, CertificateBundleOutput>(
+        observable_read_tool::<CertificateMaterialRevealInput, RevealedReply>(
             CERTIFICATES_BUNDLE_REVEAL_TOOL,
             "Retrieve a project-owned certificate bundle, with private-key material returned inline unless the HTTP file-transfer extension is configured.",
         ),
-        observable_read_tool::<CertificateMaterialRevealInput, CertificatePrivateKeyOutput>(
+        observable_read_tool::<CertificateMaterialRevealInput, RevealedReply>(
             CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL,
             "Retrieve a project-owned stored private key and bind it cryptographically to the selected certificate, returning it inline unless the HTTP file-transfer extension is configured.",
         ),
-        observable_read_tool::<CertificateRequestsListInput, Page<CertificateRequest>>(
+        observable_read_tool::<CertificateRequestsListInput, Page<InfisicalReply>>(
             CERTIFICATE_REQUESTS_LIST_TOOL,
-            "Search one bounded page of project-scoped certificate-request status metadata without returning certificate bodies, private keys, or upstream status messages.",
+            "Search one page of certificate requests in one Certificate Manager project.",
         ),
-        observable_read_tool::<CertificateRequestTargetInput, CertificateRequest>(
+        observable_read_tool::<CertificateRequestTargetInput, InfisicalReply>(
             CERTIFICATE_REQUESTS_GET_TOOL,
-            "Find one exact certificate request through project-scoped sanitized inventory without returning certificate or private-key material.",
+            "Get the record of one exact certificate request; certificateRequests.result.reveal returns its certificate and private key.",
         ),
-        observable_read_tool::<CertificateRequestRevealInput, CertificateRequestMaterialOutput>(
+        observable_read_tool::<CertificateRequestRevealInput, RevealedReply>(
             CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
-            "Retrieve one issued request's certificate and optional private key after an project-scoped status preflight.",
+            "Retrieve one request's certificate and optional private key after an audited project check.",
         ),
-        mutation_tool::<CertificateRequestCancelInput, CertificateRequestCancellation>(
+        mutation_tool::<CertificateRequestCancelInput, InfisicalReply>(
             CERTIFICATE_REQUESTS_CANCEL_TOOL,
-            "Cancel one pending or pending-validation certificate request after a project-scoped status preflight.",
+            "Cancel one pending certificate request after an audited project check; cancelled is false when it was already settled.",
             true,
         ),
     ]
@@ -9752,162 +8928,141 @@ fn certificate_tools() -> [OperationDefinition; 15] {
 
 fn certificate_profile_tools() -> [OperationDefinition; 9] {
     [
-        observable_read_tool::<CertificateProfilesListInput, Page<CertificateProfile>>(
+        observable_read_tool::<CertificateProfilesListInput, Page<InfisicalReply>>(
             CERTIFICATE_PROFILES_LIST_TOOL,
-            "List one bounded page of sanitized certificate profiles with typed issuer and enrollment metadata; EST passphrases are discarded before the MCP boundary.",
+            "List one page of certificate profiles.",
         ),
-        observable_read_tool::<CertificateProfileTargetInput, CertificateProfile>(
+        observable_read_tool::<CertificateProfileTargetInput, InfisicalReply>(
             CERTIFICATE_PROFILES_GET_TOOL,
-            "Get one exact sanitized certificate profile after proving its stated Certificate Manager project ownership.",
+            "Get one exact certificate profile after checking its Certificate Manager project.",
         ),
-        observable_read_tool::<CertificateProfileBySlugInput, CertificateProfile>(
+        observable_read_tool::<CertificateProfileBySlugInput, InfisicalReply>(
             CERTIFICATE_PROFILES_GET_BY_SLUG_TOOL,
-            "Get one exact sanitized certificate profile by project-local slug through a non-replayed audited GET.",
+            "Get one certificate profile by its slug in one Certificate Manager project.",
         ),
-        mutation_tool::<CertificateProfileCreateInput, CertificateProfile>(
+        mutation_tool::<CertificateProfileCreateInput, InfisicalReply>(
             CERTIFICATE_PROFILES_CREATE_TOOL,
-            "Create one API, EST, ACME, or SCEP certificate profile after project, policy, and optional CA scope preflights.",
+            "Create one API, EST, ACME, or SCEP certificate profile.",
             false,
         ),
-        mutation_tool::<CertificateProfileUpdateInput, CertificateProfile>(
+        mutation_tool::<CertificateProfileUpdateInput, InfisicalReply>(
             CERTIFICATE_PROFILES_UPDATE_TOOL,
-            "Apply one non-empty metadata, defaults, or same-enrollment-family configuration change after an audited ownership preflight.",
+            "Apply one non-empty metadata, defaults, or same-enrollment-family configuration change after an audited project check.",
             true,
         ),
-        mutation_tool::<CertificateProfileDeleteInput, CertificateProfile>(
+        mutation_tool::<CertificateProfileDeleteInput, InfisicalReply>(
             CERTIFICATE_PROFILES_DELETE_TOOL,
-            "Permanently delete one exact certificate profile after an audited ownership preflight.",
+            "Permanently delete one exact certificate profile after an audited project check.",
             true,
         ),
-        observable_read_tool::<
-            CertificateProfileCertificatesListInput,
-            Page<CertificateProfileCertificate>,
-        >(
+        observable_read_tool::<CertificateProfileCertificatesListInput, Page<InfisicalReply>>(
             CERTIFICATE_PROFILE_CERTIFICATES_LIST_TOOL,
-            "List one bounded page of certificate metadata issued through an exact profile after an audited ownership preflight.",
+            "List one bounded page of certificate metadata issued through an exact profile after an audited project check.",
         ),
-        observable_read_tool::<
-            CertificateProfileSecretRevealInput,
-            CertificateProfileLatestBundleOutput,
-        >(
+        observable_read_tool::<CertificateProfileSecretRevealInput, RevealedReply>(
             CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
-            "Reveal the latest active certificate, chain, and private key for one exact profile after an audited ownership preflight, and current leaf/issuer validity checks.",
+            "Reveal the latest active certificate, chain, and private key for one exact profile after an audited project check.",
         ),
-        observable_read_tool::<
-            CertificateProfileSecretRevealInput,
-            CertificateProfileEabSecretOutput,
-        >(
+        observable_read_tool::<CertificateProfileSecretRevealInput, RevealedReply>(
             CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
-            "Reveal the ACME External Account Binding secret for one exact ACME profile after an audited ownership preflight.",
+            "Reveal the ACME External Account Binding secret for one exact ACME profile after an audited project check.",
         ),
     ]
 }
 
 fn certificate_authority_tools() -> [OperationDefinition; 15] {
     [
-        observable_read_tool::<CertificateAuthorityProjectInput, CertificateAuthoritiesListOutput>(
+        observable_read_tool::<CertificateAuthorityProjectInput, InfisicalReply>(
             CERTIFICATE_AUTHORITIES_LIST_TOOL,
-            "List bounded value-free metadata for every CA provider family in one Certificate Manager project; provider configuration is discarded before the MCP boundary.",
+            "List certificate authorities of every provider family in one Certificate Manager project.",
         ),
-        observable_read_tool::<
-            CertificateAuthorityProjectInput,
-            InternalCertificateAuthoritiesListOutput,
-        >(
+        observable_read_tool::<CertificateAuthorityProjectInput, InfisicalReply>(
             INTERNAL_CERTIFICATE_AUTHORITIES_LIST_TOOL,
-            "List bounded typed internal-CA metadata in one exact Certificate Manager project through a non-replayed audited GET.",
+            "List internal certificate authorities in one Certificate Manager project.",
         ),
-        observable_read_tool::<InternalCertificateAuthorityTargetInput, InternalCertificateAuthority>(
+        observable_read_tool::<InternalCertificateAuthorityTargetInput, InfisicalReply>(
             INTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL,
-            "Get one exact internal CA after proving its stated Certificate Manager project ownership; encrypted private material never crosses the MCP boundary.",
+            "Get one exact internal CA after checking its Certificate Manager project.",
         ),
-        mutation_tool::<InternalCertificateAuthorityCreateInput, InternalCertificateAuthority>(
+        mutation_tool::<InternalCertificateAuthorityCreateInput, InfisicalReply>(
             INTERNAL_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
-            "Create one typed internal CA and encrypted private key after project validation; optional root validity creates the root certificate in the same non-replayed mutation.",
+            "Create one internal CA and its private key; optional root validity creates the root certificate in the same mutation, which is never replayed.",
             false,
         ),
-        mutation_tool::<InternalCertificateAuthorityUpdateInput, InternalCertificateAuthority>(
+        mutation_tool::<InternalCertificateAuthorityUpdateInput, InfisicalReply>(
             INTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL,
-            "Apply one non-empty name, lifecycle-state, or CRL-distribution change after an audited ownership preflight.",
+            "Apply one non-empty name, lifecycle-state, or CRL-distribution change after an audited project check.",
             true,
         ),
-        mutation_tool::<InternalCertificateAuthorityDeleteInput, InternalCertificateAuthority>(
+        mutation_tool::<InternalCertificateAuthorityDeleteInput, InfisicalReply>(
             INTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
-            "Permanently delete one exact internal CA and its key, certificates, and CRLs after an audited ownership preflight.",
+            "Permanently delete one exact internal CA and its key, certificates, and CRLs after an audited project check.",
             true,
         ),
-        observable_read_tool::<InternalCertificateAuthorityTargetInput, CertificateAuthorityCsr>(
+        observable_read_tool::<InternalCertificateAuthorityTargetInput, InfisicalReply>(
             INTERNAL_CA_CSR_GET_TOOL,
-            "Get the bounded PKCS #10 CSR for one exact internal CA after proving Certificate Manager project ownership.",
+            "Get the PKCS #10 CSR for one exact internal CA after an audited project check.",
         ),
-        observable_read_tool::<
-            InternalCertificateAuthorityTargetInput,
-            InternalCaCertificatesListOutput,
-        >(
+        observable_read_tool::<InternalCertificateAuthorityTargetInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATES_LIST_TOOL,
-            "List the bounded PEM certificate history for one exact internal CA after an audited ownership preflight.",
+            "List the PEM certificate history for one exact internal CA after an audited project check.",
         ),
-        observable_read_tool::<
-            InternalCertificateAuthorityTargetInput,
-            CertificateAuthorityCertificate,
-        >(
+        observable_read_tool::<InternalCertificateAuthorityTargetInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATE_GET_TOOL,
-            "Get the active PEM certificate and chain for one exact internal CA after an audited ownership preflight.",
+            "Get the active PEM certificate and chain for one exact internal CA after an audited project check.",
         ),
-        observable_read_tool::<InternalCaCertificateVersionInput, CertificateAuthorityCertificate>(
+        observable_read_tool::<InternalCaCertificateVersionInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATE_VERSION_GET_TOOL,
             "Get one exact historical CA certificate version after proving its internal CA and Certificate Manager project scope.",
         ),
-        mutation_tool::<InternalCaCertificateGenerateInput, CertificateAuthorityCertificate>(
+        mutation_tool::<InternalCaCertificateGenerateInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATE_GENERATE_TOOL,
-            "Generate and install one root or intermediate CA certificate after target and optional parent scope preflights.",
+            "Generate and install the first certificate of one root or intermediate CA after an audited project and state check.",
             true,
         ),
-        mutation_tool::<InternalCaCertificateRenewInput, CertificateAuthorityCertificate>(
+        mutation_tool::<InternalCaCertificateRenewInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATE_RENEW_TOOL,
             "Rotate the active internal-CA certificate with a future validity boundary after scope preflight.",
             true,
         ),
-        mutation_tool::<InternalCaIntermediateSignInput, CertificateAuthoritySignedIntermediate>(
+        mutation_tool::<InternalCaIntermediateSignInput, InfisicalReply>(
             INTERNAL_CA_INTERMEDIATE_SIGN_TOOL,
             "Sign one bounded intermediate-CA CSR exactly once after signer scope preflight.",
             false,
         ),
-        mutation_tool::<InternalCaCertificateImportInput, CertificateAuthorityImportReceipt>(
+        mutation_tool::<InternalCaCertificateImportInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATE_IMPORT_TOOL,
-            "Install bounded CA certificate and chain PEM into one exact internal CA after scope preflight.",
+            "Install the first CA certificate and chain into one exact internal CA after an audited project and state check.",
             true,
         ),
-        observable_read_tool::<InternalCertificateAuthorityTargetInput, InternalCaCrlsListOutput>(
+        observable_read_tool::<InternalCertificateAuthorityTargetInput, InfisicalReply>(
             INTERNAL_CA_CRLS_LIST_TOOL,
-            "List bounded PEM certificate revocation lists for one exact internal CA after an audited ownership preflight.",
+            "List PEM certificate revocation lists for one exact internal CA after an audited project check.",
         ),
     ]
 }
 
 fn external_certificate_authority_tools() -> [OperationDefinition; 5] {
     [
-        observable_read_tool::<
-            ExternalCertificateAuthoritiesListInput,
-            ExternalCertificateAuthoritiesListOutput,
-        >(
+        observable_read_tool::<ExternalCertificateAuthoritiesListInput, InfisicalReply>(
             EXTERNAL_CERTIFICATE_AUTHORITIES_LIST_TOOL,
             "List one external provider's certificate authorities in a project, with their configuration; Infisical leaves credentials out.",
         ),
-        observable_read_tool::<ExternalCertificateAuthorityTargetInput, ExternalCertificateAuthority>(
+        observable_read_tool::<ExternalCertificateAuthorityTargetInput, InfisicalReply>(
             EXTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL,
             "Get one external certificate authority and its configuration; Infisical leaves credentials out.",
         ),
-        mutation_tool::<ExternalCertificateAuthorityCreateInput, ExternalCertificateAuthority>(
+        mutation_tool::<ExternalCertificateAuthorityCreateInput, InfisicalReply>(
             EXTERNAL_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
             "Create one certificate authority run by an external provider; Infisical validates the provider configuration.",
             false,
         ),
-        mutation_tool::<ExternalCertificateAuthorityUpdateInput, ExternalCertificateAuthority>(
+        mutation_tool::<ExternalCertificateAuthorityUpdateInput, InfisicalReply>(
             EXTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL,
             "Change the name, status or provider configuration of one external certificate authority.",
             true,
         ),
-        mutation_tool::<ExternalCertificateAuthorityTargetInput, ExternalCertificateAuthority>(
+        mutation_tool::<ExternalCertificateAuthorityTargetInput, InfisicalReply>(
             EXTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
             "Permanently delete one external certificate authority from Infisical.",
             true,
@@ -9916,7 +9071,10 @@ fn external_certificate_authority_tools() -> [OperationDefinition; 5] {
 }
 
 fn audit_log_tools() -> [OperationDefinition; 1] {
-    [observable_read_tool::<AuditLogsListInput, Page<AuditLog>>(
+    [observable_read_tool::<
+        AuditLogsListInput,
+        Page<InfisicalReply>,
+    >(
         AUDIT_LOGS_LIST_TOOL,
         "List one bounded organization or project audit-log page without arbitrary actor or event metadata; requesting offset zero creates Infisical's view-audit-logs record.",
     )]
@@ -9924,109 +9082,109 @@ fn audit_log_tools() -> [OperationDefinition; 1] {
 
 fn app_automation_tools() -> [OperationDefinition; 14] {
     [
-        observable_read_tool::<AppConnectionsListInput, Page<AppConnection>>(
+        observable_read_tool::<AppConnectionsListInput, Page<InfisicalReply>>(
             APP_CONNECTIONS_LIST_TOOL,
-            "List one locally bounded page of value-free app connections; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+            "List one locally bounded page of app connections; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        observable_read_tool::<GitHubAppConnectionTargetInput, GitHubAppConnection>(
+        observable_read_tool::<GitHubAppConnectionTargetInput, InfisicalReply>(
             GITHUB_APP_CONNECTION_GET_TOOL,
-            "Get one exact value-free GitHub app connection; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+            "Get one exact GitHub app connection; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        mutation_tool::<GitHubAppConnectionCreateInput, GitHubAppConnection>(
+        mutation_tool::<GitHubAppConnectionCreateInput, InfisicalReply>(
             GITHUB_APP_CONNECTION_CREATE_TOOL,
-            "Create one typed GitHub app connection; authorization codes and tokens are sent only to Infisical and never returned.",
+            "Create one typed GitHub app connection; authorization codes and tokens are sent only to Infisical.",
             false,
         ),
-        mutation_tool::<GitHubAppConnectionUpdateInput, GitHubAppConnection>(
+        mutation_tool::<GitHubAppConnectionUpdateInput, InfisicalReply>(
             GITHUB_APP_CONNECTION_UPDATE_TOOL,
             "Update one exact GitHub app connection; credential replacement requires the stored immutable method, and the mutation is sent once.",
             true,
         ),
-        mutation_tool::<GitHubAppConnectionCredentialRotationInput, GitHubAppConnection>(
+        mutation_tool::<GitHubAppConnectionCredentialRotationInput, InfisicalReply>(
             GITHUB_APP_CONNECTION_ROTATE_CREDENTIALS_TOOL,
-            "Rotate the stored credential of one exact GitHub app connection; the bodyless action is sent once and returns value-free metadata.",
+            "Rotate the stored credential of one exact GitHub app connection; the bodyless action is sent once.",
             true,
         ),
-        mutation_tool::<GitHubAppConnectionDeleteInput, GitHubAppConnection>(
+        mutation_tool::<GitHubAppConnectionDeleteInput, InfisicalReply>(
             GITHUB_APP_CONNECTION_DELETE_TOOL,
             "Permanently delete one exact GitHub app connection.",
             true,
         ),
-        observable_read_tool::<ProjectPageInput, Page<SecretSync>>(
+        observable_read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             SECRET_SYNCS_LIST_TOOL,
-            "List one locally bounded project page of value-free secret-sync inventory; provider destination configuration and status messages never cross the MCP boundary.",
+            "List one locally bounded project page of secret syncs, including destination configuration and status messages.",
         ),
-        observable_read_tool::<GitHubSecretSyncTargetInput, GitHubSecretSync>(
+        observable_read_tool::<GitHubSecretSyncTargetInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_GET_TOOL,
-            "Get one exact typed GitHub secret sync after validating its project and joined environment; the audited provider GET is sent once.",
+            "Get one exact typed GitHub secret sync after checking its project; the audited provider GET is sent once.",
         ),
-        mutation_tool::<GitHubSecretSyncCreateInput, GitHubSecretSync>(
+        mutation_tool::<GitHubSecretSyncCreateInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_CREATE_TOOL,
             "Create one typed GitHub secret sync. Its initial run overwrites destination keys.",
             true,
         ),
-        mutation_tool::<GitHubSecretSyncUpdateInput, GitHubSecretSync>(
+        mutation_tool::<GitHubSecretSyncUpdateInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_UPDATE_TOOL,
             "Update one exact GitHub secret sync after an audited project-scope preflight.",
             true,
         ),
-        mutation_tool::<GitHubSecretSyncDeleteInput, GitHubSecretSync>(
+        mutation_tool::<GitHubSecretSyncDeleteInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_DELETE_TOOL,
             "Delete one exact GitHub secret sync, optionally removing its destination secrets.",
             true,
         ),
-        mutation_tool::<GitHubSecretSyncActionInput, GitHubSecretSync>(
+        mutation_tool::<GitHubSecretSyncActionInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_RUN_TOOL,
             "Manually overwrite one GitHub sync destination from Infisical after an audited scope preflight.",
             true,
         ),
-        mutation_tool::<GitHubSecretSyncActionInput, GitHubSecretSync>(
+        mutation_tool::<GitHubSecretSyncActionInput, InfisicalReply>(
             GITHUB_SECRET_SYNC_REMOVE_SECRETS_TOOL,
             "Remove previously synchronized secrets from one exact GitHub destination after an audited scope preflight.",
             true,
         ),
-        observable_read_tool::<ProjectPageInput, Page<SecretRotation>>(
+        observable_read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             SECRET_ROTATIONS_LIST_TOOL,
-            "List one locally bounded project page of value-free secret-rotation inventory; provider parameters, mappings, generated credentials, and status messages never cross the MCP boundary.",
+            "List one locally bounded project page of secret rotations; generated credentials are available only through the generated-credentials reveal.",
         ),
     ]
 }
 
 fn sql_secret_rotation_tools() -> [OperationDefinition; 9] {
     [
-        observable_read_tool::<SqlSecretRotationTargetInput, SecretRotation>(
+        observable_read_tool::<SqlSecretRotationTargetInput, InfisicalReply>(
             SQL_SECRET_ROTATION_GET_TOOL,
-            "Get one exact value-free SQL credential rotation after validating its project, provider, connection, and joined environment; the audited provider GET is sent once.",
+            "Get one exact SQL credential rotation after checking its project; the audited provider GET is sent once.",
         ),
-        observable_read_tool::<SqlSecretRotationNameTargetInput, SecretRotation>(
+        observable_read_tool::<SqlSecretRotationNameTargetInput, InfisicalReply>(
             SQL_SECRET_ROTATION_GET_BY_NAME_TOOL,
-            "Get one exact value-free SQL credential rotation by canonical project scope and name; the audited provider GET is sent once.",
+            "Get one exact SQL credential rotation by canonical project scope and name; the audited provider GET is sent once.",
         ),
-        mutation_tool::<SqlSecretRotationCreateInput, SecretRotation>(
+        mutation_tool::<SqlSecretRotationCreateInput, InfisicalReply>(
             SQL_SECRET_ROTATION_CREATE_TOOL,
             "Create one provider-tagged SQL credential rotation after complete validation; database principals and mapped secrets are created immediately.",
             true,
         ),
-        mutation_tool::<SqlSecretRotationUpdateInput, SecretRotation>(
+        mutation_tool::<SqlSecretRotationUpdateInput, InfisicalReply>(
             SQL_SECRET_ROTATION_UPDATE_TOOL,
             "Update one exact SQL credential rotation after an audited scope preflight; this can rename mapped secrets or trigger an imminent scheduled rotation.",
             true,
         ),
-        mutation_tool::<SqlSecretRotationDeleteInput, SecretRotation>(
+        mutation_tool::<SqlSecretRotationDeleteInput, InfisicalReply>(
             SQL_SECRET_ROTATION_DELETE_TOOL,
             "Delete one exact SQL credential rotation with independent choices for mapped-secret deletion and generated-credential revocation.",
             true,
         ),
-        observable_read_tool::<SqlGeneratedCredentialsGetInput, SqlGeneratedCredentialsOutput>(
+        observable_read_tool::<SqlGeneratedCredentialsGetInput, RevealedReply>(
             SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
-            "Reveal one exact SQL rotation's one or two live credential slots after an audited ownership preflight.",
+            "Reveal one exact SQL rotation's one or two live credential pairs after an audited project check.",
         ),
-        mutation_tool::<SqlSecretRotationMoveInput, SecretRotation>(
+        mutation_tool::<SqlSecretRotationMoveInput, InfisicalReply>(
             SQL_SECRET_ROTATION_MOVE_TOOL,
             "Move one exact SQL rotation and its mapped secrets; destination secrets are overwritten only when overwriteDestination is true.",
             true,
         ),
-        mutation_tool::<SqlSecretRotationActionInput, SecretRotation>(
+        mutation_tool::<SqlSecretRotationActionInput, InfisicalReply>(
             SQL_SECRET_ROTATION_ROTATE_TOOL,
             "Rotate one exact SQL credential pair and mapped secrets after an audited scope preflight.",
             true,
@@ -10041,73 +9199,73 @@ fn sql_secret_rotation_tools() -> [OperationDefinition; 9] {
 
 fn kms_tools() -> [OperationDefinition; 15] {
     [
-        observable_read_tool::<KmsKeysListInput, Page<KmsKey>>(
+        observable_read_tool::<KmsKeysListInput, Page<InfisicalReply>>(
             KMS_KEYS_LIST_TOOL,
-            "List one bounded project page of value-free KMS key metadata; Infisical audits the GET, so it is sent exactly once.",
+            "List one bounded project page of KMS keys; Infisical audits the GET, so it is sent exactly once.",
         ),
-        observable_read_tool::<KmsKeyTargetInput, KmsKey>(
+        observable_read_tool::<KmsKeyTargetInput, InfisicalReply>(
             KMS_KEYS_GET_TOOL,
-            "Get one exact value-free KMS key after validating its stated project; the audited GET is sent exactly once.",
+            "Get one exact KMS key after checking its stated project; the audited GET is sent exactly once.",
         ),
-        observable_read_tool::<KmsKeyByNameInput, KmsKey>(
+        observable_read_tool::<KmsKeyByNameInput, InfisicalReply>(
             KMS_KEYS_GET_BY_NAME_TOOL,
-            "Get one exact value-free KMS key by canonical project and name; the audited GET is sent exactly once.",
+            "Get one exact KMS key by canonical project and name; the audited GET is sent exactly once.",
         ),
-        mutation_tool::<KmsKeyCreateInput, KmsKey>(
+        mutation_tool::<KmsKeyCreateInput, InfisicalReply>(
             KMS_KEYS_CREATE_TOOL,
             "Create one typed KMS key after project validation; the mutation is sent exactly once.",
             false,
         ),
-        mutation_tool::<KmsKeyUpdateInput, KmsKey>(
+        mutation_tool::<KmsKeyUpdateInput, InfisicalReply>(
             KMS_KEYS_UPDATE_TOOL,
-            "Apply one non-empty metadata or disabled-state change after an audited ownership preflight.",
+            "Apply one non-empty metadata or disabled-state change after an audited project check.",
             true,
         ),
-        mutation_tool::<KmsKeyDeleteInput, KmsKey>(
+        mutation_tool::<KmsKeyDeleteInput, InfisicalReply>(
             KMS_KEYS_DELETE_TOOL,
-            "Permanently delete one exact KMS key after an audited ownership preflight.",
+            "Permanently delete one exact KMS key after an audited project check.",
             true,
         ),
-        mutation_tool::<KmsEncryptInput, KmsCiphertext>(
+        mutation_tool::<KmsEncryptInput, InfisicalReply>(
             KMS_ENCRYPT_TOOL,
-            "Encrypt one bounded base64 plaintext with an active symmetric key; the operation is never replayed.",
+            "Encrypt one base64 plaintext with an active symmetric key; the operation is never replayed.",
             false,
         ),
-        mutation_tool::<KmsDecryptInput, KmsDecryptedDataOutput>(
+        mutation_tool::<KmsDecryptInput, RevealedReply>(
             KMS_DECRYPT_TOOL,
-            "Decrypt one bounded base64 ciphertext with an active symmetric key and reveal plaintext.",
+            "Decrypt one base64 ciphertext with an active symmetric key and reveal plaintext.",
             false,
         ),
-        observable_read_tool::<KmsKeyTargetInput, KmsPublicKey>(
+        observable_read_tool::<KmsKeyTargetInput, InfisicalReply>(
             KMS_PUBLIC_KEY_GET_TOOL,
-            "Get the bounded public key of one active asymmetric KMS key after an audited ownership preflight.",
+            "Get the public key of one active asymmetric KMS key after an audited project check.",
         ),
-        observable_read_tool::<KmsPrivateKeyRevealInput, KmsPrivateKeyOutput>(
+        observable_read_tool::<KmsPrivateKeyRevealInput, RevealedReply>(
             KMS_PRIVATE_KEY_REVEAL_TOOL,
-            "Reveal one active KMS private key after an audited ownership preflight.",
+            "Reveal one active KMS private key after an audited project check.",
         ),
-        mutation_tool::<KmsBulkImportInput, KmsBulkImportResult>(
+        mutation_tool::<KmsBulkImportInput, InfisicalReply>(
             KMS_KEYS_BULK_IMPORT_TOOL,
-            "Import one to one hundred uniquely named typed private keys after project validation.",
+            "Import one to one hundred uniquely named typed private keys.",
             false,
         ),
-        mutation_tool::<KmsBulkPrivateKeyRevealInput, KmsBulkPrivateKeysOutput>(
+        mutation_tool::<KmsBulkPrivateKeyRevealInput, RevealedReply>(
             KMS_PRIVATE_KEYS_BULK_REVEAL_TOOL,
-            "Reveal one to one hundred exact active KMS private keys after independent ownership preflights.",
+            "Reveal one to one hundred exact active KMS private keys after an audited project check; Infisical refuses keys of different projects.",
             false,
         ),
-        observable_read_tool::<KmsKeyTargetInput, KmsSigningAlgorithms>(
+        observable_read_tool::<KmsKeyTargetInput, InfisicalReply>(
             KMS_SIGNING_ALGORITHMS_LIST_TOOL,
-            "List the exact supported signing algorithms for one active asymmetric KMS key through a non-replayed audited GET.",
+            "List the supported signing algorithms for one active asymmetric KMS key through a non-replayed audited GET.",
         ),
-        mutation_tool::<KmsSignInput, KmsSignature>(
+        mutation_tool::<KmsSignInput, InfisicalReply>(
             KMS_SIGN_TOOL,
-            "Sign one bounded base64 message or digest with an active asymmetric KMS key; the operation is never replayed.",
+            "Sign one base64 message or digest with an active asymmetric KMS key; the operation is never replayed.",
             false,
         ),
-        mutation_tool::<KmsVerifyInput, KmsVerification>(
+        mutation_tool::<KmsVerifyInput, InfisicalReply>(
             KMS_VERIFY_TOOL,
-            "Verify one bounded base64 signature with an active asymmetric KMS key; the operation is never replayed.",
+            "Verify one base64 signature with an active asymmetric KMS key; the operation is never replayed.",
             false,
         ),
     ]
@@ -10115,48 +9273,48 @@ fn kms_tools() -> [OperationDefinition; 15] {
 
 fn dynamic_secret_tools() -> [OperationDefinition; 10] {
     [
-        observable_read_tool::<DynamicSecretsListInput, Page<DynamicSecret>>(
+        observable_read_tool::<DynamicSecretsListInput, Page<InfisicalReply>>(
             DYNAMIC_SECRETS_LIST_TOOL,
             "List one locally bounded page of value-free dynamic-secret configurations; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        observable_read_tool::<DynamicSecretTargetInput, DynamicSecret>(
+        observable_read_tool::<DynamicSecretGetInput, RevealedReply>(
             DYNAMIC_SECRETS_GET_TOOL,
-            "Get one value-free dynamic-secret configuration by exact scoped name; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+            "Get one dynamic-secret configuration, including its provider inputs, by exact scoped name; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        mutation_tool::<DynamicSecretCreateInput, DynamicSecret>(
+        mutation_tool::<DynamicSecretCreateInput, RevealedReply>(
             DYNAMIC_SECRETS_CREATE_TOOL,
             "Create one provider-tagged dynamic-secret configuration after complete local validation; the SQL provider connection is probed and the mutation is sent once.",
             false,
         ),
-        mutation_tool::<DynamicSecretUpdateInput, DynamicSecret>(
+        mutation_tool::<DynamicSecretUpdateInput, RevealedReply>(
             DYNAMIC_SECRETS_UPDATE_TOOL,
             "Rename one exact dynamic-secret configuration, replace its complete lifetime policy, or change its provider inputs; Infisical also probes the stored provider connection, and the mutation is sent once.",
             false,
         ),
-        mutation_tool::<DynamicSecretDeleteInput, DynamicSecret>(
+        mutation_tool::<DynamicSecretDeleteInput, RevealedReply>(
             DYNAMIC_SECRETS_DELETE_TOOL,
             "Delete one exact dynamic-secret configuration once; ordinary deletion cleans up leases, while force removes Infisical tracking without provider cleanup.",
             true,
         ),
-        observable_read_tool::<DynamicSecretLeasesListInput, Page<DynamicSecretLease>>(
+        observable_read_tool::<DynamicSecretLeasesListInput, Page<InfisicalReply>>(
             DYNAMIC_SECRET_LEASES_LIST_TOOL,
             "List one locally bounded page of value-free leases for an exact dynamic-secret configuration; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        observable_read_tool::<DynamicSecretLeaseTargetInput, DynamicSecretLeaseDetails>(
+        observable_read_tool::<DynamicSecretLeaseTargetInput, InfisicalReply>(
             DYNAMIC_SECRET_LEASES_GET_TOOL,
-            "Get value-free metadata for one exact lease and its owning configuration; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+            "Get metadata for one exact lease and its owning configuration; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
-        mutation_tool::<DynamicSecretLeaseCreateInput, DynamicSecretLeaseCreateOutput>(
+        mutation_tool::<DynamicSecretLeaseCreateInput, RevealedReply>(
             DYNAMIC_SECRET_LEASES_CREATE_TOOL,
             "Preflight one exact SQL configuration, create its provider principal and lease once, and return the typed password only in this response; an invalid owned result is revoked without touching an unrelated lease.",
             true,
         ),
-        mutation_tool::<DynamicSecretLeaseRenewInput, DynamicSecretLease>(
+        mutation_tool::<DynamicSecretLeaseRenewInput, InfisicalReply>(
             DYNAMIC_SECRET_LEASES_RENEW_TOOL,
             "Renew one exact dynamic-secret lease once for an explicit lifetime between 60 and 315576000 seconds.",
             false,
         ),
-        mutation_tool::<DynamicSecretLeaseRevokeInput, DynamicSecretLease>(
+        mutation_tool::<DynamicSecretLeaseRevokeInput, InfisicalReply>(
             DYNAMIC_SECRET_LEASES_REVOKE_TOOL,
             "Revoke one exact dynamic-secret lease once; force is an independent provider-cleanup override.",
             true,
@@ -10166,54 +9324,54 @@ fn dynamic_secret_tools() -> [OperationDefinition; 10] {
 
 fn role_tools() -> [OperationDefinition; 10] {
     [
-        mutation_tool::<ProjectRoleWrite<RoleCreateInput>, Role>(
+        mutation_tool::<ProjectRoleWrite<RoleCreateInput>, InfisicalReply>(
             PROJECT_ROLES_CREATE_TOOL,
             "Create one custom project role with a complete permission set.",
             true,
         ),
-        mutation_tool::<ProjectRoleWrite<RoleUpdateInput>, Role>(
+        mutation_tool::<ProjectRoleWrite<RoleUpdateInput>, InfisicalReply>(
             PROJECT_ROLES_UPDATE_TOOL,
             "Update one custom project role by ID. Use replacePermissions to replace all rules for every assignee.",
             true,
         ),
-        mutation_tool::<ProjectRoleWrite<RoleDeleteInput>, Role>(
+        mutation_tool::<ProjectRoleWrite<RoleDeleteInput>, InfisicalReply>(
             PROJECT_ROLES_DELETE_TOOL,
             "Delete one custom project role by ID.",
             true,
         ),
-        mutation_tool::<RoleCreateInput, Role>(
+        mutation_tool::<RoleCreateInput, InfisicalReply>(
             ORGANIZATION_ROLES_CREATE_TOOL,
             "Create one custom organization role with a complete permission set.",
             true,
         ),
-        mutation_tool::<RoleUpdateInput, Role>(
+        mutation_tool::<RoleUpdateInput, InfisicalReply>(
             ORGANIZATION_ROLES_UPDATE_TOOL,
             "Update one custom organization role by ID. Use replacePermissions to replace all rules for every assignee.",
             true,
         ),
-        mutation_tool::<RoleDeleteInput, Role>(
+        mutation_tool::<RoleDeleteInput, InfisicalReply>(
             ORGANIZATION_ROLES_DELETE_TOOL,
             "Delete one custom organization role by ID.",
             true,
         ),
-        read_tool::<ProjectPageInput, Page<RoleSummary>>(
+        read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             PROJECT_ROLES_LIST_TOOL,
-            "List a bounded page of built-in and custom roles for one exact project without synthetic role IDs or timestamps.",
+            "List a bounded page of built-in and custom roles for one exact project. Infisical makes up the IDs of built-in roles; only custom role IDs can be used in later calls.",
             true,
         ),
-        read_tool::<ProjectRoleTargetInput, Role>(
+        read_tool::<ProjectRoleTargetInput, InfisicalReply>(
             PROJECT_ROLES_GET_TOOL,
-            "Get one project role by stable slug, including its normalized permission rules.",
+            "Get one project role by stable slug, including its permission rules.",
             true,
         ),
-        read_tool::<OrganizationRolesListInput, Page<RoleSummary>>(
+        read_tool::<OrganizationRolesListInput, Page<InfisicalReply>>(
             ORGANIZATION_ROLES_LIST_TOOL,
             "List a bounded page of built-in and custom roles for the authenticated identity's organization.",
             true,
         ),
-        read_tool::<OrganizationRoleTargetInput, Role>(
+        read_tool::<OrganizationRoleTargetInput, InfisicalReply>(
             ORGANIZATION_ROLES_GET_TOOL,
-            "Get one organization role by stable slug, including its normalized permission rules.",
+            "Get one organization role by stable slug, including its permission rules.",
             true,
         ),
     ]
@@ -10221,62 +9379,62 @@ fn role_tools() -> [OperationDefinition; 10] {
 
 fn group_administration_tools() -> [OperationDefinition; 12] {
     [
-        mutation_tool::<GroupCreateInput, GroupReference>(
+        mutation_tool::<GroupCreateInput, InfisicalReply>(
             GROUPS_CREATE_TOOL,
             "Create an organization group with a generated or explicit slug and an optional organization role.",
             false,
         ),
-        mutation_tool::<GroupUpdateInput, GroupReference>(
+        mutation_tool::<GroupUpdateInput, InfisicalReply>(
             GROUPS_UPDATE_TOOL,
             "Change the supplied group fields. A role change affects every group member.",
             false,
         ),
-        mutation_tool::<GroupDeleteInput, GroupReference>(
+        mutation_tool::<GroupDeleteInput, InfisicalReply>(
             GROUPS_DELETE_TOOL,
             "Delete the exact group and revoke its assignments.",
             true,
         ),
-        mutation_tool::<GroupUserInput, GroupUser>(
+        mutation_tool::<GroupUserInput, InfisicalReply>(
             GROUP_USERS_ADD_TOOL,
             "Add a user to a group by exact username.",
             false,
         ),
-        mutation_tool::<GroupUserRemovalInput, GroupUser>(
+        mutation_tool::<GroupUserRemovalInput, InfisicalReply>(
             GROUP_USERS_REMOVE_TOOL,
             "Remove a user from a group by exact username.",
             true,
         ),
-        mutation_tool::<GroupIdentityInput, GroupIdentityReceipt>(
+        mutation_tool::<GroupIdentityInput, InfisicalReply>(
             GROUP_IDENTITIES_ADD_TOOL,
             "Add a machine identity to a group by exact ID.",
             false,
         ),
-        mutation_tool::<GroupIdentityRemovalInput, GroupIdentityReceipt>(
+        mutation_tool::<GroupIdentityRemovalInput, InfisicalReply>(
             GROUP_IDENTITIES_REMOVE_TOOL,
             "Remove a machine identity from a group by exact ID.",
             true,
         ),
-        mutation_tool::<ProjectGroupCreateInput, ProjectGroupMembership>(
+        mutation_tool::<ProjectGroupCreateInput, InfisicalReply>(
             PROJECT_GROUP_MEMBERSHIPS_CREATE_TOOL,
             "Assign a group to a project with permanent built-in or custom roles.",
             false,
         ),
-        mutation_tool::<ProjectGroupUpdateInput, ProjectMembershipRoleSet>(
+        mutation_tool::<ProjectGroupUpdateInput, InfisicalReply>(
             PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL,
             "Replace all group roles in a project, including temporary roles, with permanent roles.",
             true,
         ),
-        mutation_tool::<ProjectGroupDeleteInput, ProjectGroupRemoval>(
+        mutation_tool::<ProjectGroupDeleteInput, InfisicalReply>(
             PROJECT_GROUP_MEMBERSHIPS_DELETE_TOOL,
             "Remove one group from a project without deleting the group.",
             true,
         ),
-        read_tool::<GroupsListInput, Page<OrganizationGroupMembership>>(
+        read_tool::<GroupsListInput, Page<InfisicalReply>>(
             ORGANIZATION_GROUP_MEMBERSHIPS_LIST_TOOL,
             "List a bounded page of group memberships in the authenticated organization.",
             true,
         ),
-        read_tool::<GroupTargetInput, OrganizationGroupMembership>(
+        read_tool::<GroupTargetInput, InfisicalReply>(
             ORGANIZATION_GROUP_MEMBERSHIPS_GET_TOOL,
             "Get one membership by group ID in the authenticated organization.",
             true,
@@ -10286,32 +9444,32 @@ fn group_administration_tools() -> [OperationDefinition; 12] {
 
 fn group_tools() -> [OperationDefinition; 6] {
     [
-        read_tool::<GroupsListInput, Page<Group>>(
+        read_tool::<GroupsListInput, Page<InfisicalReply>>(
             GROUPS_LIST_TOOL,
             "List a locally bounded page of groups and organization-role assignments for the authenticated identity's organization.",
             true,
         ),
-        read_tool::<GroupTargetInput, Group>(
+        read_tool::<GroupTargetInput, InfisicalReply>(
             GROUPS_GET_TOOL,
             "Get one organization group by exact identifier, including its organization-role assignment.",
             true,
         ),
-        read_tool::<GroupMembersListInput, Page<GroupMember>>(
+        read_tool::<GroupMembersListInput, Page<InfisicalReply>>(
             GROUP_MEMBERS_LIST_TOOL,
             "List a bounded page of human users and machine identities assigned to one exact group.",
             true,
         ),
-        read_tool::<GroupProjectsListInput, Page<GroupProject>>(
+        read_tool::<GroupProjectsListInput, Page<InfisicalReply>>(
             GROUP_PROJECTS_LIST_TOOL,
             "List a bounded page of organization projects and their assignment state for one exact group.",
             true,
         ),
-        read_tool::<ProjectPageInput, Page<ProjectGroupMembership>>(
+        read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             PROJECT_GROUP_MEMBERSHIPS_LIST_TOOL,
             "List a locally bounded page of group memberships and role assignments for one exact project.",
             true,
         ),
-        read_tool::<ProjectGroupMembershipTargetInput, ProjectGroupMembership>(
+        read_tool::<ProjectGroupMembershipTargetInput, InfisicalReply>(
             PROJECT_GROUP_MEMBERSHIPS_GET_TOOL,
             "Get one project group membership by exact project and group identifiers.",
             true,
@@ -10321,50 +9479,32 @@ fn group_tools() -> [OperationDefinition; 6] {
 
 fn identity_project_additional_privilege_tools() -> [OperationDefinition; 6] {
     [
-        read_tool::<
-            IdentityProjectAdditionalPrivilegesListInput,
-            Page<IdentityProjectAdditionalPrivilegeSummary>,
-        >(
+        read_tool::<IdentityProjectAdditionalPrivilegesListInput, Page<InfisicalReply>>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_LIST_TOOL,
             "List a locally bounded page of additional privilege grants for one exact machine identity in one exact project.",
             true,
         ),
-        read_tool::<
-            IdentityProjectAdditionalPrivilegeTargetInput,
-            IdentityProjectAdditionalPrivilege,
-        >(
+        read_tool::<IdentityProjectAdditionalPrivilegeTargetInput, InfisicalReply>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_GET_TOOL,
             "Get one identity project additional privilege by exact ID after confirming it belongs to the requested project and identity.",
             true,
         ),
-        read_tool::<
-            IdentityProjectAdditionalPrivilegeBySlugInput,
-            IdentityProjectAdditionalPrivilege,
-        >(
+        read_tool::<IdentityProjectAdditionalPrivilegeBySlugInput, InfisicalReply>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_GET_BY_SLUG_TOOL,
             "Get one identity project additional privilege by stable slug after confirming it belongs to the requested project and identity.",
             true,
         ),
-        mutation_tool::<
-            IdentityProjectAdditionalPrivilegeCreateInput,
-            IdentityProjectAdditionalPrivilege,
-        >(
+        mutation_tool::<IdentityProjectAdditionalPrivilegeCreateInput, InfisicalReply>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_CREATE_TOOL,
             "Create one permanent or scheduled temporary project permission grant for one exact machine identity.",
             true,
         ),
-        mutation_tool::<
-            IdentityProjectAdditionalPrivilegeUpdateInput,
-            IdentityProjectAdditionalPrivilege,
-        >(
+        mutation_tool::<IdentityProjectAdditionalPrivilegeUpdateInput, InfisicalReply>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_UPDATE_TOOL,
             "Replace one additional privilege's slug and lifetime, optionally replacing every permission.",
             true,
         ),
-        mutation_tool::<
-            IdentityProjectAdditionalPrivilegeDeleteInput,
-            IdentityProjectAdditionalPrivilege,
-        >(
+        mutation_tool::<IdentityProjectAdditionalPrivilegeDeleteInput, InfisicalReply>(
             IDENTITY_PROJECT_ADDITIONAL_PRIVILEGES_DELETE_TOOL,
             "Delete one exact identity project additional privilege after scope preflight.",
             true,
@@ -10374,14 +9514,14 @@ fn identity_project_additional_privilege_tools() -> [OperationDefinition; 6] {
 
 fn discovery_tools() -> [OperationDefinition; 2] {
     [
-        read_tool::<ProjectsListInput, Page<crate::projections::ProjectSummary>>(
+        read_tool::<ProjectsListInput, Page<InfisicalReply>>(
             PROJECTS_LIST_TOOL,
             "List a bounded page of projects visible to the dedicated Infisical Machine Identity.",
             true,
         ),
-        read_tool::<ProjectGetInput, ProjectGetOutput>(
+        read_tool::<ProjectGetInput, InfisicalReply>(
             PROJECTS_GET_TOOL,
-            "Get concise metadata for one project by exact Infisical project ID.",
+            "Get one project by exact Infisical project ID.",
             true,
         ),
     ]
@@ -10389,47 +9529,47 @@ fn discovery_tools() -> [OperationDefinition; 2] {
 
 fn project_environment_tools() -> [OperationDefinition; 9] {
     [
-        mutation_tool::<ProjectCreateInput, Project>(
+        mutation_tool::<ProjectCreateInput, InfisicalReply>(
             PROJECTS_CREATE_TOOL,
             "Create one typed Infisical project with explicit default-environment and deletion-protection settings.",
             false,
         ),
-        mutation_tool::<ProjectUpdateInput, Project>(
+        mutation_tool::<ProjectUpdateInput, InfisicalReply>(
             PROJECTS_UPDATE_TOOL,
             "Apply one exact name, description, slug, protection, capitalization, metadata-encryption, sharing, or retention change to a project.",
             false,
         ),
-        mutation_tool::<ProjectDeleteInput, Project>(
+        mutation_tool::<ProjectDeleteInput, InfisicalReply>(
             PROJECTS_DELETE_TOOL,
             "Soft-delete one exact project; Infisical schedules later cleanup.",
             true,
         ),
-        read_tool::<ProjectPageInput, EnvironmentsListOutput>(
+        read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             ENVIRONMENTS_LIST_TOOL,
             "List a bounded page of environments embedded in one exact Infisical project.",
             true,
         ),
-        read_tool::<EnvironmentTargetInput, Environment>(
+        read_tool::<EnvironmentTargetInput, InfisicalReply>(
             ENVIRONMENTS_GET_TOOL,
             "Get one environment by exact project and environment identifiers.",
             true,
         ),
-        mutation_tool::<EnvironmentCreateInput, Environment>(
+        mutation_tool::<EnvironmentCreateInput, InfisicalReply>(
             ENVIRONMENTS_CREATE_TOOL,
             "Create one environment with an exact name, slug, and optional bounded position.",
             false,
         ),
-        mutation_tool::<EnvironmentUpdateInput, Environment>(
+        mutation_tool::<EnvironmentUpdateInput, InfisicalReply>(
             ENVIRONMENTS_UPDATE_TOOL,
             "Apply one exact name, slug, or position change to an environment.",
             false,
         ),
-        mutation_tool::<EnvironmentDeleteInput, Environment>(
+        mutation_tool::<EnvironmentDeleteInput, InfisicalReply>(
             ENVIRONMENTS_DELETE_TOOL,
             "Soft-delete one exact environment; hard deletion is not exposed.",
             true,
         ),
-        mutation_tool::<EnvironmentTargetInput, Environment>(
+        mutation_tool::<EnvironmentTargetInput, InfisicalReply>(
             ENVIRONMENTS_RESTORE_TOOL,
             "Restore one previously soft-deleted environment by exact identifiers.",
             false,
@@ -10439,57 +9579,57 @@ fn project_environment_tools() -> [OperationDefinition; 9] {
 
 fn folder_tag_tools() -> [OperationDefinition; 11] {
     [
-        read_tool::<SecretScopePageInput, Page<Folder>>(
+        read_tool::<SecretScopePageInput, Page<InfisicalReply>>(
             FOLDERS_LIST_TOOL,
             "List a bounded page of folders under an exact project, environment, and secret-tree path.",
             true,
         ),
-        read_tool::<FolderGetInput, Folder>(
+        read_tool::<FolderGetInput, InfisicalReply>(
             FOLDERS_GET_TOOL,
             "Get one folder by exact opaque Infisical folder ID.",
             true,
         ),
-        mutation_tool::<FolderCreateInput, Folder>(
+        mutation_tool::<FolderCreateInput, InfisicalReply>(
             FOLDERS_CREATE_TOOL,
             "Create one folder under an exact parent path; Infisical may create missing parent segments.",
             false,
         ),
-        mutation_tool::<FolderUpdateInput, Folder>(
+        mutation_tool::<FolderUpdateInput, InfisicalReply>(
             FOLDERS_UPDATE_TOOL,
             "Replace one folder's complete name and nullable description at its exact parent path.",
             false,
         ),
-        mutation_tool::<FolderBatchUpdateInput, FolderBatch>(
+        mutation_tool::<FolderBatchUpdateInput, InfisicalReply>(
             FOLDERS_BATCH_UPDATE_TOOL,
             "Replace the complete mutable state of one or more uniquely identified folders in one project.",
             false,
         ),
-        mutation_tool::<FolderDeleteInput, Folder>(
+        mutation_tool::<FolderDeleteInput, InfisicalReply>(
             FOLDERS_DELETE_TOOL,
             "Delete one exact folder; forceDelete must be explicitly selected to remove contained resources.",
             true,
         ),
-        read_tool::<ProjectPageInput, Page<Tag>>(
+        read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             TAGS_LIST_TOOL,
             "List a bounded page of secret tags defined for one exact Infisical project.",
             true,
         ),
-        read_tool::<TagGetInput, Tag>(
+        read_tool::<TagGetInput, InfisicalReply>(
             TAGS_GET_TOOL,
             "Get one project tag by an exact opaque ID or stable slug.",
             true,
         ),
-        mutation_tool::<TagCreateInput, Tag>(
+        mutation_tool::<TagCreateInput, InfisicalReply>(
             TAGS_CREATE_TOOL,
             "Create one project tag with an exact slug and bounded color string.",
             false,
         ),
-        mutation_tool::<TagUpdateInput, Tag>(
+        mutation_tool::<TagUpdateInput, InfisicalReply>(
             TAGS_UPDATE_TOOL,
             "Replace one project tag's complete slug and color state.",
             false,
         ),
-        mutation_tool::<TagDeleteInput, Tag>(
+        mutation_tool::<TagDeleteInput, InfisicalReply>(
             TAGS_DELETE_TOOL,
             "Permanently delete one exact project tag.",
             true,
@@ -10499,27 +9639,27 @@ fn folder_tag_tools() -> [OperationDefinition; 11] {
 
 fn identity_tools() -> [OperationDefinition; 5] {
     [
-        read_tool::<IdentityPageInput, MachineIdentityPage>(
+        read_tool::<IdentityPageInput, Page<InfisicalReply>>(
             IDENTITIES_LIST_TOOL,
-            "List a bounded page of non-secret machine-identity metadata for one exact organization. Infisical leaves identities created inside a project out of this list; unlistedCount reports how many it left out, and projectIdentityMemberships.list finds them.",
+            "List a bounded page of non-secret machine-identity metadata for one exact organization. Infisical leaves identities created inside a project out of this list; totalCount counts them too, and projectIdentityMemberships.list finds them.",
             true,
         ),
-        read_tool::<IdentityTargetInput, MachineIdentity>(
+        read_tool::<IdentityTargetInput, InfisicalReply>(
             IDENTITIES_GET_TOOL,
             "Get non-secret metadata and organization membership for one exact machine identity.",
             true,
         ),
-        mutation_tool::<IdentityCreateInput, MachineIdentity>(
+        mutation_tool::<IdentityCreateInput, InfisicalReply>(
             IDENTITIES_CREATE_TOOL,
             "Create one machine identity with a built-in or custom organization role and delete protection enabled by default.",
             false,
         ),
-        mutation_tool::<IdentityUpdateInput, MachineIdentity>(
+        mutation_tool::<IdentityUpdateInput, InfisicalReply>(
             IDENTITIES_UPDATE_TOOL,
             "Apply one exact name, organization role slug, or delete-protection change to a machine identity.",
             false,
         ),
-        mutation_tool::<IdentityDeleteInput, MachineIdentity>(
+        mutation_tool::<IdentityDeleteInput, InfisicalReply>(
             IDENTITIES_DELETE_TOOL,
             "Permanently delete one exact machine identity and its credentials.",
             true,
@@ -10529,52 +9669,52 @@ fn identity_tools() -> [OperationDefinition; 5] {
 
 fn project_membership_tools() -> [OperationDefinition; 10] {
     [
-        read_tool::<ProjectMembershipPageInput, Page<ProjectUserMembership>>(
+        read_tool::<ProjectMembershipPageInput, Page<InfisicalReply>>(
             PROJECT_USER_MEMBERSHIPS_LIST_TOOL,
-            "List a bounded page of sanitized human-user memberships and role assignments for one project.",
+            "List a page of human-user memberships and role assignments for one project.",
             true,
         ),
-        read_tool::<ProjectUserMembershipTargetInput, ProjectUserMembership>(
+        read_tool::<ProjectUserMembershipTargetInput, InfisicalReply>(
             PROJECT_USER_MEMBERSHIPS_GET_TOOL,
-            "Get one sanitized human-user project membership by exact membership ID.",
+            "Get one human-user project membership by exact membership ID.",
             true,
         ),
-        mutation_tool::<ProjectUserMembershipInviteInput, ProjectMembershipMutationReceiptBatch>(
+        mutation_tool::<ProjectUserMembershipInviteInput, InfisicalReply>(
             PROJECT_USER_MEMBERSHIPS_INVITE_TOOL,
             "Invite one or more lowercase user handles with a complete permanent role assignment.",
             false,
         ),
-        mutation_tool::<ProjectUserMembershipUpdateInput, ProjectMembershipRoleSet>(
+        mutation_tool::<ProjectUserMembershipUpdateInput, InfisicalReply>(
             PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL,
             "Replace every role on one human-user membership with permanent assignments; omitted temporary roles are removed.",
             true,
         ),
-        mutation_tool::<ProjectUserMembershipDeleteInput, ProjectMembershipMutationReceipt>(
+        mutation_tool::<ProjectUserMembershipDeleteInput, InfisicalReply>(
             PROJECT_USER_MEMBERSHIPS_DELETE_TOOL,
             "Remove one exact human-user project membership.",
             true,
         ),
-        read_tool::<ProjectMembershipPageInput, Page<ProjectIdentityMembership>>(
+        read_tool::<ProjectMembershipPageInput, Page<InfisicalReply>>(
             PROJECT_IDENTITY_MEMBERSHIPS_LIST_TOOL,
             "List a bounded page of machine-identity memberships and role assignments for one project.",
             true,
         ),
-        read_tool::<ProjectIdentityMembershipTargetInput, ProjectIdentityMembership>(
+        read_tool::<ProjectIdentityMembershipTargetInput, InfisicalReply>(
             PROJECT_IDENTITY_MEMBERSHIPS_GET_TOOL,
             "Get one machine-identity project membership by exact project and identity IDs.",
             true,
         ),
-        mutation_tool::<ProjectIdentityMembershipRoleInput, ProjectMembershipMutationReceipt>(
+        mutation_tool::<ProjectIdentityMembershipRoleInput, InfisicalReply>(
             PROJECT_IDENTITY_MEMBERSHIPS_CREATE_TOOL,
             "Add one machine identity to a project with a complete permanent role assignment.",
             false,
         ),
-        mutation_tool::<ProjectIdentityMembershipUpdateInput, ProjectMembershipMutationReceipt>(
+        mutation_tool::<ProjectIdentityMembershipUpdateInput, InfisicalReply>(
             PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL,
             "Replace every role on one machine-identity membership with permanent assignments; omitted temporary roles are removed.",
             true,
         ),
-        mutation_tool::<ProjectIdentityMembershipDeleteInput, ProjectMembershipMutationReceipt>(
+        mutation_tool::<ProjectIdentityMembershipDeleteInput, InfisicalReply>(
             PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL,
             "Remove one exact machine-identity project membership.",
             true,
@@ -10584,47 +9724,47 @@ fn project_membership_tools() -> [OperationDefinition; 10] {
 
 fn universal_auth_tools() -> [OperationDefinition; 9] {
     [
-        read_tool::<IdentityTargetInput, UniversalAuthConfig>(
+        read_tool::<IdentityTargetInput, InfisicalReply>(
             UNIVERSAL_AUTH_GET_TOOL,
             "Get non-secret Universal Auth configuration, including public client ID and current trusted-IP metadata, for one machine identity.",
             true,
         ),
-        mutation_tool::<UniversalAuthAttachInput, UniversalAuthConfig>(
+        mutation_tool::<UniversalAuthAttachInput, InfisicalReply>(
             UNIVERSAL_AUTH_ATTACH_TOOL,
             "Attach Universal Auth with token settings, lockout policy and optional client-secret and access-token IP ranges.",
             false,
         ),
-        mutation_tool::<UniversalAuthUpdateInput, UniversalAuthConfig>(
+        mutation_tool::<UniversalAuthUpdateInput, InfisicalReply>(
             UNIVERSAL_AUTH_UPDATE_TOOL,
             "Change Universal Auth token lifetimes, use limit, lockout policy or trusted IP ranges.",
             false,
         ),
-        mutation_tool::<UniversalAuthRemoveInput, UniversalAuthConfig>(
+        mutation_tool::<UniversalAuthRemoveInput, InfisicalReply>(
             UNIVERSAL_AUTH_REMOVE_TOOL,
             "Remove Universal Auth and revoke its credentials and derived tokens.",
             true,
         ),
-        read_tool::<UniversalAuthClientSecretsListInput, Page<UniversalAuthClientSecret>>(
+        read_tool::<UniversalAuthClientSecretsListInput, Page<InfisicalReply>>(
             UNIVERSAL_AUTH_CLIENT_SECRETS_LIST_TOOL,
             "List a bounded page of value-free Universal Auth client-secret metadata for one machine identity.",
             true,
         ),
-        read_tool::<UniversalAuthClientSecretTargetInput, UniversalAuthClientSecret>(
+        read_tool::<UniversalAuthClientSecretTargetInput, InfisicalReply>(
             UNIVERSAL_AUTH_CLIENT_SECRETS_GET_TOOL,
-            "Get value-free metadata for one exact Universal Auth client secret.",
+            "Get metadata for one exact Universal Auth client secret.",
             true,
         ),
-        mutation_tool::<UniversalAuthClientSecretCreateInput, UniversalAuthClientSecretCreateOutput>(
+        mutation_tool::<UniversalAuthClientSecretCreateInput, RevealedReply>(
             UNIVERSAL_AUTH_CLIENT_SECRETS_CREATE_TOOL,
             "Create one Universal Auth client secret and reveal the generated credential exactly once with non-secret metadata.",
             false,
         ),
-        mutation_tool::<UniversalAuthClientSecretRevokeInput, UniversalAuthClientSecret>(
+        mutation_tool::<UniversalAuthClientSecretRevokeInput, InfisicalReply>(
             UNIVERSAL_AUTH_CLIENT_SECRETS_REVOKE_TOOL,
             "Revoke one exact Universal Auth client secret and its derived tokens.",
             true,
         ),
-        mutation_tool::<UniversalAuthLockoutsClearInput, UniversalAuthLockoutClear>(
+        mutation_tool::<UniversalAuthLockoutsClearInput, InfisicalReply>(
             UNIVERSAL_AUTH_LOCKOUTS_CLEAR_TOOL,
             "Clear all current Universal Auth lockouts for one machine identity.",
             true,
@@ -10634,47 +9774,47 @@ fn universal_auth_tools() -> [OperationDefinition; 9] {
 
 fn token_auth_tools() -> [OperationDefinition; 9] {
     [
-        read_tool::<IdentityTargetInput, TokenAuthConfig>(
+        read_tool::<IdentityTargetInput, InfisicalReply>(
             TOKEN_AUTH_GET_TOOL,
             "Get non-secret Token Auth configuration and current trusted-IP metadata for one machine identity.",
             true,
         ),
-        mutation_tool::<TokenAuthAttachInput, TokenAuthConfig>(
+        mutation_tool::<TokenAuthAttachInput, InfisicalReply>(
             TOKEN_AUTH_ATTACH_TOOL,
             "Attach Token Auth with explicit token settings and optional trusted IP ranges.",
             false,
         ),
-        mutation_tool::<TokenAuthUpdateInput, TokenAuthConfig>(
+        mutation_tool::<TokenAuthUpdateInput, InfisicalReply>(
             TOKEN_AUTH_UPDATE_TOOL,
             "Change Token Auth token lifetimes, use limit or trusted IP ranges.",
             false,
         ),
-        mutation_tool::<TokenAuthRemoveInput, TokenAuthConfig>(
+        mutation_tool::<TokenAuthRemoveInput, InfisicalReply>(
             TOKEN_AUTH_REMOVE_TOOL,
             "Remove Token Auth and revoke all of its credentials.",
             true,
         ),
-        read_tool::<TokenAuthTokensListInput, Page<TokenAuthToken>>(
+        read_tool::<TokenAuthTokensListInput, Page<InfisicalReply>>(
             TOKEN_AUTH_TOKENS_LIST_TOOL,
             "List one bounded upstream page of value-free Token Auth token metadata for one machine identity.",
             true,
         ),
-        read_tool::<TokenAuthTokenTargetInput, TokenAuthToken>(
+        read_tool::<TokenAuthTokenTargetInput, InfisicalReply>(
             TOKEN_AUTH_TOKENS_GET_TOOL,
-            "Get value-free metadata for one exact Token Auth token by opaque ID.",
+            "Get metadata for one exact Token Auth token by opaque ID.",
             true,
         ),
-        mutation_tool::<TokenAuthTokenCreateInput, TokenAuthTokenCreateOutput>(
+        mutation_tool::<TokenAuthTokenCreateInput, RevealedReply>(
             TOKEN_AUTH_TOKENS_CREATE_TOOL,
             "Generate one Token Auth bearer credential and reveal it exactly once with non-secret metadata.",
             false,
         ),
-        mutation_tool::<TokenAuthTokenUpdateInput, TokenAuthToken>(
+        mutation_tool::<TokenAuthTokenUpdateInput, InfisicalReply>(
             TOKEN_AUTH_TOKENS_UPDATE_TOOL,
             "Replace the complete non-secret operator label of one exact Token Auth token.",
             false,
         ),
-        mutation_tool::<TokenAuthTokenRevokeInput, TokenAuthTokenRevocation>(
+        mutation_tool::<TokenAuthTokenRevokeInput, InfisicalReply>(
             TOKEN_AUTH_TOKENS_REVOKE_TOOL,
             "Revoke one exact Token Auth bearer credential.",
             true,
@@ -10684,22 +9824,22 @@ fn token_auth_tools() -> [OperationDefinition; 9] {
 
 fn kubernetes_auth_tools() -> [OperationDefinition; 4] {
     [
-        read_tool::<IdentityTargetInput, KubernetesAuthConfig>(
+        read_tool::<KubernetesAuthGetInput, RevealedReply>(
             KUBERNETES_AUTH_GET_TOOL,
-            "Get Kubernetes Auth configuration, gateway routing and reviewer credential presence for one machine identity.",
+            "Get Kubernetes Auth configuration, gateway routing and the stored reviewer token for one machine identity.",
             true,
         ),
-        mutation_tool::<KubernetesAuthAttachInput, KubernetesAuthConfig>(
+        mutation_tool::<KubernetesAuthAttachInput, RevealedReply>(
             KUBERNETES_AUTH_ATTACH_TOOL,
             "Attach Kubernetes Auth with API or gateway token review, explicit workload and audience restrictions and optional trusted IP ranges.",
             false,
         ),
-        mutation_tool::<KubernetesAuthUpdateInput, KubernetesAuthConfig>(
+        mutation_tool::<KubernetesAuthUpdateInput, RevealedReply>(
             KUBERNETES_AUTH_UPDATE_TOOL,
             "Change Kubernetes Auth token settings, trusted IP ranges, workload policy or token review routing.",
             false,
         ),
-        mutation_tool::<KubernetesAuthRemoveInput, KubernetesAuthConfig>(
+        mutation_tool::<KubernetesAuthRemoveInput, RevealedReply>(
             KUBERNETES_AUTH_REMOVE_TOOL,
             "Remove Kubernetes Auth and revoke its derived tokens.",
             true,
@@ -12190,59 +11330,14 @@ fn dispatch_local(
                 TypeName::ExecutionError => {
                     schema_value::<crate::execution_error::ExecutionError>()
                 }
-                TypeName::Project => schema_value::<Project>(),
-                TypeName::AuditLog => schema_value::<AuditLog>(),
-                TypeName::AppConnection => schema_value::<AppConnection>(),
                 TypeName::GitHubAppConnectionInput => {
                     schema_value::<GitHubAppConnectionProviderInput>()
                 }
-                TypeName::SecretSync => schema_value::<SecretSync>(),
                 TypeName::GitHubSecretSyncConfig => schema_value::<GitHubSecretSyncConfigInput>(),
-                TypeName::SecretRotation => schema_value::<SecretRotation>(),
                 TypeName::SqlSecretRotationConfig => schema_value::<SqlSecretRotationConfigInput>(),
-                TypeName::Environment => schema_value::<Environment>(),
-                TypeName::Folder => schema_value::<Folder>(),
-                TypeName::Tag => schema_value::<Tag>(),
-                TypeName::MachineIdentity => schema_value::<MachineIdentity>(),
-                TypeName::ProjectMemberUser => schema_value::<ProjectMemberUser>(),
-                TypeName::ProjectMemberIdentity => schema_value::<ProjectMemberIdentity>(),
-                TypeName::ProjectMembershipRole => schema_value::<ProjectMembershipRole>(),
-                TypeName::ProjectUserMembership => schema_value::<ProjectUserMembership>(),
-                TypeName::ProjectIdentityMembership => schema_value::<ProjectIdentityMembership>(),
-                TypeName::ProjectMembershipMutationReceipt => {
-                    schema_value::<ProjectMembershipMutationReceipt>()
-                }
-                TypeName::Role => schema_value::<Role>(),
-                TypeName::RoleSummary => schema_value::<RoleSummary>(),
-                TypeName::Group => schema_value::<Group>(),
-                TypeName::GroupMember => schema_value::<GroupMember>(),
-                TypeName::GroupProject => schema_value::<GroupProject>(),
-                TypeName::ProjectGroupMembership => schema_value::<ProjectGroupMembership>(),
-                TypeName::IdentityProjectAdditionalPrivilege => {
-                    schema_value::<IdentityProjectAdditionalPrivilege>()
-                }
-                TypeName::IdentityProjectAdditionalPrivilegeSummary => {
-                    schema_value::<IdentityProjectAdditionalPrivilegeSummary>()
-                }
-                TypeName::UniversalAuthConfig => schema_value::<UniversalAuthConfig>(),
-                TypeName::UniversalAuthClientSecret => schema_value::<UniversalAuthClientSecret>(),
-                TypeName::TokenAuthConfig => schema_value::<TokenAuthConfig>(),
-                TypeName::TokenAuthToken => schema_value::<TokenAuthToken>(),
-                TypeName::KubernetesAuthConfig => schema_value::<KubernetesAuthConfig>(),
-                TypeName::KmsKey => schema_value::<KmsKey>(),
-                TypeName::DynamicSecret => schema_value::<DynamicSecret>(),
                 TypeName::DynamicSecretProviderInput => {
                     schema_value::<DynamicSecretProviderInput>()
                 }
-                TypeName::DynamicSecretLease => schema_value::<DynamicSecretLease>(),
-                TypeName::DynamicSecretLeaseDetails => schema_value::<DynamicSecretLeaseDetails>(),
-                TypeName::SshHost => schema_value::<SshHost>(),
-                TypeName::SshHostGroup => schema_value::<SshHostGroup>(),
-                TypeName::SshHostGroupMembers => schema_value::<SshHostGroupMembers>(),
-                TypeName::SshHostGroupMembershipReceipt => {
-                    schema_value::<SshHostGroupMembershipReceipt>()
-                }
-                TypeName::SshHostLinkedCaPublicKey => schema_value::<SshHostLinkedCaPublicKey>(),
                 TypeName::SshLoginMapping => schema_value::<SshLoginMapping>(),
                 TypeName::PageRequest => schema_value::<PageRequest>(),
             };
@@ -12503,16 +11598,7 @@ async fn dispatch_ssh_workflow(
                 "sshCertificateAuthorities.list arguments do not match the declared schema",
             )?;
             let project_id = input.into_project_id()?;
-            tool_result(
-                client
-                    .list_ssh_certificate_authorities(&project_id)
-                    .await
-                    .map(
-                        |certificate_authorities| SshCertificateAuthoritiesListOutput {
-                            certificate_authorities,
-                        },
-                    ),
-            )
+            tool_result(client.list_ssh_certificate_authorities(&project_id).await)
         }
         SSH_CERTIFICATE_AUTHORITIES_GET_TOOL => {
             let input = parse_arguments::<SshCertificateAuthorityTargetInput>(
@@ -12532,15 +11618,10 @@ async fn dispatch_ssh_workflow(
                 "sshCertificateAuthorities.publicKey.get arguments do not match the declared schema",
             )?;
             let (project_id, ca_id) = input.into_parts()?;
-            let ssh_ca_id = ca_id.as_str().to_owned();
             tool_result(
                 client
                     .get_ssh_certificate_authority_public_key(&project_id, &ca_id)
-                    .await
-                    .map(|public_key| SshCertificateAuthorityPublicKeyOutput {
-                        ssh_ca_id,
-                        public_key,
-                    }),
+                    .await,
             )
         }
         SSH_CERTIFICATE_AUTHORITIES_CREATE_TOOL => {
@@ -12587,14 +11668,7 @@ async fn dispatch_ssh_workflow(
                 "sshCertificateTemplates.list arguments do not match the declared schema",
             )?;
             let project_id = input.into_project_id()?;
-            tool_result(
-                client
-                    .list_ssh_certificate_templates(&project_id)
-                    .await
-                    .map(|certificate_templates| SshCertificateTemplatesListOutput {
-                        certificate_templates,
-                    }),
-            )
+            tool_result(client.list_ssh_certificate_templates(&project_id).await)
         }
         SSH_CERTIFICATE_AUTHORITY_TEMPLATES_LIST_TOOL => {
             let input = parse_arguments::<SshCertificateAuthorityTargetInput>(
@@ -12605,10 +11679,7 @@ async fn dispatch_ssh_workflow(
             tool_result(
                 client
                     .list_ssh_certificate_authority_templates(&project_id, &ca_id)
-                    .await
-                    .map(|certificate_templates| SshCertificateTemplatesListOutput {
-                        certificate_templates,
-                    }),
+                    .await,
             )
         }
         SSH_CERTIFICATE_TEMPLATES_GET_TOOL => {
@@ -12698,7 +11769,14 @@ async fn dispatch_ssh_workflow(
                 client
                     .issue_ssh_certificate(&project_id, &ca_id, &template_id, &request)
                     .await,
-                |issued| IssuedSshCertificateOutput::deliver(issued, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        SSH_CERTIFICATES_ISSUE_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         SSH_HOSTS_LIST_TOOL => {
@@ -12707,12 +11785,7 @@ async fn dispatch_ssh_workflow(
                 "sshHosts.list arguments do not match the declared schema",
             )?;
             let project_id = input.into_project_id()?;
-            tool_result(
-                client
-                    .list_ssh_hosts(&project_id)
-                    .await
-                    .map(|hosts| SshHostsListOutput { hosts }),
-            )
+            tool_result(client.list_ssh_hosts(&project_id).await)
         }
         SSH_HOSTS_GET_TOOL => {
             let input = parse_arguments::<SshHostTargetInput>(
@@ -12794,12 +11867,7 @@ async fn dispatch_ssh_workflow(
                 "sshHostGroups.list arguments do not match the declared schema",
             )?;
             let project_id = input.into_project_id()?;
-            tool_result(
-                client
-                    .list_ssh_host_groups(&project_id)
-                    .await
-                    .map(|groups| SshHostGroupsListOutput { groups }),
-            )
+            tool_result(client.list_ssh_host_groups(&project_id).await)
         }
         SSH_HOST_GROUPS_GET_TOOL => {
             let input = parse_arguments::<SshHostGroupTargetInput>(
@@ -13101,7 +12169,7 @@ async fn dispatch_code_signer_governance_read(
             let memberships = client
                 .list_code_signer_members(&project_id, &signer_id, input.member_kind)
                 .await;
-            tool_result(memberships.map(|memberships| CodeSignerMembershipsOutput { memberships }))
+            tool_result(memberships)
         }
         CODE_SIGNER_EFFECTIVE_MEMBERS_LIST_TOOL => {
             let input = parse_arguments::<CodeSignerEffectiveMembersListInput>(
@@ -13112,7 +12180,7 @@ async fn dispatch_code_signer_governance_read(
             let members = client
                 .list_code_signer_effective_members(&project_id, &signer_id, input.member_kind)
                 .await;
-            tool_result(members.map(|members| CodeSignerEffectiveMembersOutput { members }))
+            tool_result(members)
         }
         CODE_SIGNER_PERMISSIONS_GET_TOOL => {
             let input = parse_arguments::<CodeSignerTargetInput>(
@@ -13326,7 +12394,14 @@ async fn dispatch_certificate_lifecycle_workflow(
                 client
                     .renew_certificate(&project_id, &certificate_id, input.remove_roots_from_chain)
                     .await,
-                |renewed| CertificateRenewOutput::deliver(renewed, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATES_RENEW_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         CERTIFICATES_REVOKE_TOOL => {
@@ -13398,7 +12473,14 @@ async fn dispatch_certificate_issue(
     };
     delivered_result(
         client.issue_certificate(&project_id, &issuance).await,
-        |outcome| CertificateIssueOutput::deliver(outcome, disposition),
+        |reply| {
+            RevealedReply::deliver_fields(
+                CERTIFICATES_ISSUE_TOOL,
+                reply,
+                disposition,
+                &["/certificate/privateKey"],
+            )
+        },
     )
 }
 
@@ -13463,7 +12545,14 @@ async fn dispatch_certificate_workflow(
                 client
                     .reveal_certificate_request_material(&project_id, &request_id)
                     .await,
-                |material| CertificateRequestMaterialOutput::deliver(material, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         CERTIFICATE_REQUESTS_CANCEL_TOOL => {
@@ -13506,11 +12595,20 @@ async fn dispatch_certificate_material_workflow(
                 params,
                 "certificates.import arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let (project_id, certificate_import) = input.into_parts(files)?;
-            tool_result(
+            delivered_result(
                 client
                     .import_certificate(&project_id, certificate_import)
                     .await,
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATES_IMPORT_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         CERTIFICATES_CERTIFICATE_GET_TOOL => {
@@ -13536,7 +12634,14 @@ async fn dispatch_certificate_material_workflow(
                 client
                     .reveal_certificate_bundle(&project_id, &certificate_id)
                     .await,
-                |bundle| CertificateBundleOutput::deliver(bundle, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATES_BUNDLE_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL => {
@@ -13550,7 +12655,14 @@ async fn dispatch_certificate_material_workflow(
                 client
                     .reveal_certificate_private_key(&project_id, &certificate_id)
                     .await,
-                |private_key| CertificatePrivateKeyOutput::deliver(private_key, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         _ => Err(McpError::method_not_found::<
@@ -13739,14 +12851,13 @@ async fn dispatch_certificate_profile_read_workflow(
                 client
                     .reveal_certificate_profile_latest_bundle(&project_id, &profile_id)
                     .await,
-                |bundle| {
-                    Ok(CertificateProfileLatestBundleOutput {
-                        bundle: bundle
-                            .map(|bundle| {
-                                CertificateProfileBundleOutput::deliver(bundle, disposition)
-                            })
-                            .transpose()?,
-                    })
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
                 },
             )
         }
@@ -13761,7 +12872,14 @@ async fn dispatch_certificate_profile_read_workflow(
                 client
                     .reveal_certificate_profile_eab_secret(&project_id, &profile_id)
                     .await,
-                |secret| CertificateProfileEabSecretOutput::deliver(secret, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["eabSecret"],
+                    )
+                },
             )
         }
         _ => Err(McpError::method_not_found::<
@@ -13859,11 +12977,7 @@ async fn dispatch_external_certificate_authority_workflow(
                 client
                     .list_external_certificate_authorities(input.provider, &project_id)
                     .await
-                    .map(
-                        |certificate_authorities| ExternalCertificateAuthoritiesListOutput {
-                            certificate_authorities,
-                        },
-                    ),
+                    .map(|reply| serde_json::json!({ "certificateAuthorities": reply })),
             )
         }
         EXTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL => {
@@ -13953,10 +13067,7 @@ async fn dispatch_certificate_authority_workflow(
             tool_result(
                 client
                     .list_certificate_authorities(&input.into_project_id()?)
-                    .await
-                    .map(|certificate_authorities| CertificateAuthoritiesListOutput {
-                        certificate_authorities,
-                    }),
+                    .await,
             )
         }
         INTERNAL_CERTIFICATE_AUTHORITIES_LIST_TOOL => {
@@ -13968,11 +13079,7 @@ async fn dispatch_certificate_authority_workflow(
                 client
                     .list_internal_certificate_authorities(&input.into_project_id()?)
                     .await
-                    .map(
-                        |certificate_authorities| InternalCertificateAuthoritiesListOutput {
-                            certificate_authorities,
-                        },
-                    ),
+                    .map(|reply| serde_json::json!({ "certificateAuthorities": reply })),
             )
         }
         INTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL => {
@@ -14081,7 +13188,7 @@ async fn dispatch_internal_ca_certificate_read(
                 client
                     .list_internal_ca_certificates(&project_id, &ca_id)
                     .await
-                    .map(|certificates| InternalCaCertificatesListOutput { certificates }),
+                    .map(|reply| serde_json::json!({ "certificates": reply })),
             )
         }
         INTERNAL_CA_CERTIFICATE_GET_TOOL => {
@@ -14118,7 +13225,7 @@ async fn dispatch_internal_ca_certificate_read(
                 client
                     .list_internal_ca_crls(&project_id, &ca_id)
                     .await
-                    .map(|crls| InternalCaCrlsListOutput { crls }),
+                    .map(|reply| serde_json::json!({ "crls": reply })),
             )
         }
         _ => Err(McpError::method_not_found::<
@@ -14247,7 +13354,7 @@ async fn dispatch_identity_auth_workflow(
             | KUBERNETES_AUTH_UPDATE_TOOL
             | KUBERNETES_AUTH_REMOVE_TOOL
     ) {
-        dispatch_kubernetes_auth_workflow(client, params).await
+        dispatch_kubernetes_auth_workflow(client, files, params).await
     } else if matches!(
         params.name.as_ref(),
         TOKEN_AUTH_GET_TOOL
@@ -14411,7 +13518,14 @@ async fn dispatch_sql_secret_rotation_sensitive_workflow(
             let target = input.target.into_target()?;
             delivered_result(
                 client.get_sql_generated_credentials(&target).await,
-                |credentials| SqlGeneratedCredentialsOutput::deliver(credentials, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
+                        reply,
+                        disposition,
+                        &["generatedCredentials"],
+                    )
+                },
             )
         }
         SQL_SECRET_ROTATION_MOVE_TOOL => {
@@ -14648,6 +13762,17 @@ fn is_dynamic_secret_tool(name: &str) -> bool {
     )
 }
 
+/// Deliver one dynamic-secret configuration with its provider inputs.
+fn dynamic_secret_result(
+    operation: &str,
+    disposition: SecretDisposition<'_>,
+    result: Result<Value, infisical_api::ResourceError>,
+) -> Result<CallToolResult, McpError> {
+    delivered_result(result, |reply| {
+        RevealedReply::deliver_fields(operation, reply, disposition, &["/dynamicSecret/inputs"])
+    })
+}
+
 async fn dispatch_dynamic_secret_workflow(
     client: &InfisicalClient,
     files: Option<&SecretFilePlane>,
@@ -14663,12 +13788,18 @@ async fn dispatch_dynamic_secret_workflow(
             tool_result(client.list_dynamic_secrets(&scope, page).await)
         }
         DYNAMIC_SECRETS_GET_TOOL => {
-            let input = parse_arguments::<DynamicSecretTargetInput>(
+            let input = parse_arguments::<DynamicSecretGetInput>(
                 params,
                 "dynamicSecrets.get arguments do not match the declared schema",
             )?;
-            let (scope, name) = input.into_parts()?;
-            tool_result(client.get_dynamic_secret(&scope, &name).await)
+            let disposition = resolve_delivery(files, input.delivery)?;
+            let scope = input.scope.into_scope()?;
+            let name = DynamicSecretName::new(input.dynamic_secret_name).map_err(invalid_input)?;
+            dynamic_secret_result(
+                DYNAMIC_SECRETS_GET_TOOL,
+                disposition,
+                client.get_dynamic_secret(&scope, &name).await,
+            )
         }
         DYNAMIC_SECRETS_CREATE_TOOL | DYNAMIC_SECRET_LEASES_CREATE_TOOL => {
             dispatch_sql_dynamic_secret_workflow(client, files, params).await
@@ -14678,16 +13809,26 @@ async fn dispatch_dynamic_secret_workflow(
                 params,
                 "dynamicSecrets.update arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let (scope, name, change) = input.into_parts()?;
-            tool_result(client.update_dynamic_secret(&scope, &name, change).await)
+            dynamic_secret_result(
+                DYNAMIC_SECRETS_UPDATE_TOOL,
+                disposition,
+                client.update_dynamic_secret(&scope, &name, change).await,
+            )
         }
         DYNAMIC_SECRETS_DELETE_TOOL => {
             let input = parse_arguments::<DynamicSecretDeleteInput>(
                 params,
                 "dynamicSecrets.delete arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let (scope, name, force) = input.into_parts()?;
-            tool_result(client.delete_dynamic_secret(&scope, &name, force).await)
+            dynamic_secret_result(
+                DYNAMIC_SECRETS_DELETE_TOOL,
+                disposition,
+                client.delete_dynamic_secret(&scope, &name, force).await,
+            )
         }
         DYNAMIC_SECRET_LEASES_LIST_TOOL => {
             let input = parse_arguments::<DynamicSecretLeasesListInput>(
@@ -14746,8 +13887,13 @@ async fn dispatch_sql_dynamic_secret_workflow(
                 params,
                 "dynamicSecrets.create arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let (scope, creation) = input.into_parts()?;
-            tool_result(client.create_sql_dynamic_secret(&scope, creation).await)
+            dynamic_secret_result(
+                DYNAMIC_SECRETS_CREATE_TOOL,
+                disposition,
+                client.create_sql_dynamic_secret(&scope, creation).await,
+            )
         }
         DYNAMIC_SECRET_LEASES_CREATE_TOOL => {
             let input = parse_arguments::<DynamicSecretLeaseCreateInput>(
@@ -14760,7 +13906,14 @@ async fn dispatch_sql_dynamic_secret_workflow(
                 client
                     .create_sql_dynamic_secret_lease(&scope, &name, ttl)
                     .await,
-                |created| DynamicSecretLeaseCreateOutput::deliver(created, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        DYNAMIC_SECRET_LEASES_CREATE_TOOL,
+                        reply,
+                        disposition,
+                        &["data"],
+                    )
+                },
             )
         }
         _ => Err(McpError::method_not_found::<
@@ -15416,37 +14569,66 @@ async fn dispatch_identity_project_additional_privilege_mutation(
     }
 }
 
+/// Deliver one Kubernetes Auth configuration with its token-reviewer JWT.
+fn kubernetes_auth_result(
+    operation: &str,
+    disposition: SecretDisposition<'_>,
+    result: Result<Value, infisical_api::ResourceError>,
+) -> Result<CallToolResult, McpError> {
+    delivered_result(result, |reply| {
+        RevealedReply::deliver_fields(
+            operation,
+            reply,
+            disposition,
+            &["/identityKubernetesAuth/tokenReviewerJwt"],
+        )
+    })
+}
+
 async fn dispatch_kubernetes_auth_workflow(
     client: &InfisicalClient,
+    files: Option<&SecretFilePlane>,
     params: &mut CallToolRequestParams,
 ) -> Result<CallToolResult, McpError> {
     match params.name.as_ref() {
         KUBERNETES_AUTH_GET_TOOL => {
-            let input = parse_arguments::<IdentityTargetInput>(
+            let input = parse_arguments::<KubernetesAuthGetInput>(
                 params,
                 "identityKubernetesAuth.get arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let identity_id = IdentityId::new(input.identity_id).map_err(invalid_input)?;
-            tool_result(client.get_kubernetes_auth(&identity_id).await)
+            kubernetes_auth_result(
+                KUBERNETES_AUTH_GET_TOOL,
+                disposition,
+                client.get_kubernetes_auth(&identity_id).await,
+            )
         }
         KUBERNETES_AUTH_ATTACH_TOOL => {
             let input = parse_arguments::<KubernetesAuthAttachInput>(
                 params,
                 "identityKubernetesAuth.attach arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let (identity_id, settings) = input.into_parts()?;
-            tool_result(client.attach_kubernetes_auth(&identity_id, settings).await)
+            kubernetes_auth_result(
+                KUBERNETES_AUTH_ATTACH_TOOL,
+                disposition,
+                client.attach_kubernetes_auth(&identity_id, settings).await,
+            )
         }
         KUBERNETES_AUTH_UPDATE_TOOL => {
             let input = parse_arguments::<KubernetesAuthUpdateInput>(
                 params,
                 "identityKubernetesAuth.update arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let identity_id = IdentityId::new(input.identity_id).map_err(invalid_input)?;
-            tool_result(
-                client
-                    .update_kubernetes_auth(&identity_id, input.change.into_change()?)
-                    .await,
+            let change = input.change.into_change()?;
+            kubernetes_auth_result(
+                KUBERNETES_AUTH_UPDATE_TOOL,
+                disposition,
+                client.update_kubernetes_auth(&identity_id, change).await,
             )
         }
         KUBERNETES_AUTH_REMOVE_TOOL => {
@@ -15454,8 +14636,13 @@ async fn dispatch_kubernetes_auth_workflow(
                 params,
                 "identityKubernetesAuth.remove arguments do not match the declared schema",
             )?;
+            let disposition = resolve_delivery(files, input.delivery)?;
             let identity_id = IdentityId::new(input.identity_id).map_err(invalid_input)?;
-            tool_result(client.remove_kubernetes_auth(&identity_id).await)
+            kubernetes_auth_result(
+                KUBERNETES_AUTH_REMOVE_TOOL,
+                disposition,
+                client.remove_kubernetes_auth(&identity_id).await,
+            )
         }
         _ => Err(McpError::method_not_found::<
             rmcp::model::CallToolRequestMethod,
@@ -15530,7 +14717,14 @@ async fn dispatch_token_auth_workflow(
             let (identity_id, creation) = input.into_parts()?;
             delivered_result(
                 client.create_token_auth_token(&identity_id, creation).await,
-                |created| TokenAuthTokenCreateOutput::deliver(created, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        TOKEN_AUTH_TOKENS_CREATE_TOOL,
+                        reply,
+                        disposition,
+                        &["accessToken"],
+                    )
+                },
             )
         }
         TOKEN_AUTH_TOKENS_UPDATE_TOOL => {
@@ -15650,7 +14844,14 @@ async fn dispatch_universal_auth_client_secret_workflow(
                 client
                     .create_universal_auth_client_secret(&identity_id, creation)
                     .await,
-                |created| UniversalAuthClientSecretCreateOutput::deliver(created, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        UNIVERSAL_AUTH_CLIENT_SECRETS_CREATE_TOOL,
+                        reply,
+                        disposition,
+                        &["clientSecret"],
+                    )
+                },
             )
         }
         UNIVERSAL_AUTH_CLIENT_SECRETS_REVOKE_TOOL => {
@@ -15779,12 +14980,7 @@ async fn dispatch_project_user_membership_workflow(
                 "projectUserMemberships.invite arguments do not match the declared schema",
             )?;
             let (project_id, invitation) = input.into_parts()?;
-            tool_result(
-                client
-                    .invite_project_users(&project_id, invitation)
-                    .await
-                    .map(ProjectMembershipMutationReceiptBatch::from),
-            )
+            tool_result(client.invite_project_users(&project_id, invitation).await)
         }
         PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL => {
             let input = parse_arguments::<ProjectUserMembershipUpdateInput>(
@@ -15795,8 +14991,7 @@ async fn dispatch_project_user_membership_workflow(
             tool_result(
                 client
                     .update_project_user_membership(&project_id, &membership_id, roles)
-                    .await
-                    .map(ProjectMembershipRoleSet::from),
+                    .await,
             )
         }
         PROJECT_USER_MEMBERSHIPS_DELETE_TOOL => {
@@ -15940,12 +15135,7 @@ async fn dispatch_folder_workflow(
                 "folders.batch.update arguments do not match the declared schema",
             )?;
             let (project_id, updates) = input.into_parts()?;
-            tool_result(
-                client
-                    .update_folders_batch(&project_id, updates)
-                    .await
-                    .map(FolderBatch::from),
-            )
+            tool_result(client.update_folders_batch(&project_id, updates).await)
         }
         FOLDERS_DELETE_TOOL => {
             let input = parse_arguments::<FolderDeleteInput>(
@@ -16030,14 +15220,10 @@ async fn dispatch_project_workflow(
                 params,
                 "projects.list arguments do not match the declared schema",
             )?;
-            let details = input.include_details;
             let page = input.into_request()?;
             collection_result(
-                client
-                    .list_projects(page)
-                    .await
-                    .map(|page| crate::projections::projects(page, details)),
-                "Use projects.get with a known projectId. A smaller limit or projection does not reduce the upstream project inventory.",
+                client.list_projects(page).await,
+                "Use projects.get with a known projectId. A smaller limit does not reduce the upstream project inventory.",
             )
         }
         PROJECTS_GET_TOOL => {
@@ -16046,12 +15232,7 @@ async fn dispatch_project_workflow(
                 "projects.get arguments do not match the declared schema",
             )?;
             let project_id = ProjectId::new(input.project_id).map_err(invalid_input)?;
-            tool_result(
-                client
-                    .get_project(&project_id)
-                    .await
-                    .map(|project| ProjectGetOutput { project }),
-            )
+            tool_result(client.get_project(&project_id).await)
         }
         PROJECTS_CREATE_TOOL => {
             let input = parse_arguments::<ProjectCreateInput>(
@@ -16093,16 +15274,7 @@ async fn dispatch_environment_workflow(
                 "environments.list arguments do not match the declared schema",
             )?;
             let (project_id, page) = input.into_parts()?;
-            let project_id_output = project_id.as_str().to_owned();
-            tool_result(
-                client
-                    .list_environments(&project_id, page)
-                    .await
-                    .map(|environments| EnvironmentsListOutput {
-                        project_id: project_id_output,
-                        environments,
-                    }),
-            )
+            tool_result(client.list_environments(&project_id, page).await)
         }
         ENVIRONMENTS_GET_TOOL => {
             let input = parse_arguments::<EnvironmentTargetInput>(
@@ -17265,7 +16437,7 @@ mod schema_portability_tests {
         assert!(validates(
             &type_description,
             &serde_json::json!({
-                "typeName": "project",
+                "typeName": "dynamicSecretProviderInput",
                 "schema": {"type": "object"}
             })
         ));
@@ -17312,10 +16484,7 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
 
-    use infisical_api::{
-        CertificateRequestMaterial, ClientSettings, SecretValue, SqlGeneratedCredential,
-        SqlGeneratedCredentials, SqlSecretRotationProvider,
-    };
+    use infisical_api::{ClientSettings, SecretValue};
     use serde::de::DeserializeOwned;
     use serde_json::{Value, json};
     use wiremock::{
@@ -17324,18 +16493,18 @@ mod tests {
     };
 
     use crate::files::SecretFilePlane;
-    use crate::tools::{SecretDisposition, SqlGeneratedCredentialsOutput};
+    use crate::tools::{SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL, SecretDisposition};
 
     use super::{
-        AppConnectionsListInput, AuditLogsListInput, CERTIFICATES_BUNDLE_REVEAL_TOOL,
-        CERTIFICATES_CERTIFICATE_GET_TOOL, CERTIFICATES_IMPORT_TOOL,
-        CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL, CODE_SIGNER_APPROVAL_POLICY_GET_TOOL,
-        CODE_SIGNER_APPROVAL_REQUESTS_LIST_TOOL, CODE_SIGNER_EFFECTIVE_MEMBERS_LIST_TOOL,
-        CODE_SIGNER_MEMBERS_LIST_TOOL, CODE_SIGNER_OPERATIONS_LIST_TOOL,
-        CODE_SIGNER_PERMISSIONS_GET_TOOL, CertificateAuthorityProjectInput, CertificateIssueInput,
-        CertificatePoliciesListInput, CertificatePolicyCreateInput, CertificatePolicyUpdateInput,
-        CertificateProfileCreateInput, CertificateProfileUpdateInput, CertificateProfilesListInput,
-        CertificateRequestCancelInput, CertificateRequestMaterialOutput,
+        AppConnectionsListInput, AuditLogsListInput, CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
+        CERTIFICATES_BUNDLE_REVEAL_TOOL, CERTIFICATES_CERTIFICATE_GET_TOOL,
+        CERTIFICATES_IMPORT_TOOL, CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL,
+        CODE_SIGNER_APPROVAL_POLICY_GET_TOOL, CODE_SIGNER_APPROVAL_REQUESTS_LIST_TOOL,
+        CODE_SIGNER_EFFECTIVE_MEMBERS_LIST_TOOL, CODE_SIGNER_MEMBERS_LIST_TOOL,
+        CODE_SIGNER_OPERATIONS_LIST_TOOL, CODE_SIGNER_PERMISSIONS_GET_TOOL,
+        CertificateAuthorityProjectInput, CertificateIssueInput, CertificatePoliciesListInput,
+        CertificatePolicyCreateInput, CertificatePolicyUpdateInput, CertificateProfileCreateInput,
+        CertificateProfileUpdateInput, CertificateProfilesListInput, CertificateRequestCancelInput,
         CertificateRequestRevealInput, CertificateRequestsListInput, CertificateRevokeInput,
         CertificatesListInput, CodeSignerApprovalPolicyReplaceInput, CodeSignerCreateInput,
         CodeSignerMemberRemovalInput, CodeSignerMemberRoleMutationInput, CodeSignerSignInput,
@@ -17347,13 +16516,13 @@ mod tests {
         GitHubSecretSyncCreateInput, GroupMembersListInput, GroupProjectsListInput,
         GroupsListInput, INFISICAL_DESTROY_TOOL, INFISICAL_READ_AUDITED_TOOL, INFISICAL_READ_TOOL,
         INFISICAL_WRITE_TOOL, IdentityPageInput, IdentityProjectAdditionalPrivilegesListInput,
-        InfisicalClient, InternalCertificateAuthorityCreateInput, IssuedSshCertificateOutput,
-        KmsBulkImportInput, KmsBulkPrivateKeyRevealInput, KmsEncryptInput, KmsKeysListInput,
-        ProjectMembershipPageInput, ProjectPageInput, ProjectsListInput, SecretBatchDeleteInput,
-        SecretBatchValueMutationInput, SecretDeleteInput, SecretImportCreateInput,
-        SecretImportDeleteInput, SecretImportGetInput, SecretImportUpdateInput,
-        SecretImportsListInput, SecretScopePageInput, SecretTargetOnlyInput,
-        SecretValueMutationInput, SqlDynamicSecretProviderInputsInput,
+        InfisicalClient, InternalCertificateAuthorityCreateInput, KmsBulkImportInput,
+        KmsBulkPrivateKeyRevealInput, KmsEncryptInput, KmsKeysListInput,
+        ProjectMembershipPageInput, ProjectPageInput, ProjectsListInput, RevealedReply,
+        SecretBatchDeleteInput, SecretBatchValueMutationInput, SecretDeleteInput,
+        SecretImportCreateInput, SecretImportDeleteInput, SecretImportGetInput,
+        SecretImportUpdateInput, SecretImportsListInput, SecretScopePageInput,
+        SecretTargetOnlyInput, SecretValueMutationInput, SqlDynamicSecretProviderInputsInput,
         SqlSecretRotationCreateInput, SqlSecretRotationTargetInput,
         SshCertificateAuthorityCreateInput, SshCertificateIssueInput, SshCertificateSignInput,
         SshCertificateTemplateCreateInput, SshHostCreateInput, TYPES_DESCRIBE_TOOL, TagDeleteInput,
@@ -17761,7 +16930,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn certificate_handlers_dispatch_sanitized_project_inventory() {
+    async fn certificate_handlers_return_the_records() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let project_id = "22222222-2222-4222-8222-222222222222";
@@ -17799,18 +16968,12 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        Mock::given(method("POST"))
+        Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [certificate],
-                "totalCount": 1
+                "certificate": certificate
             })))
             .expect(1)
             .mount(&server)
@@ -17835,8 +16998,6 @@ mod tests {
         .unwrap();
         assert_eq!(listed["items"][0]["id"], certificate_id);
         assert_eq!(listed["items"][0]["hasPrivateKey"], true);
-        assert!(listed["items"][0].get("certificate").is_none());
-        assert!(listed["items"][0].get("privateKey").is_none());
 
         let exact = dispatch_tool(
             &client,
@@ -17853,8 +17014,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(exact["projectId"], project_id);
-        assert_eq!(exact["id"], certificate_id);
+        assert_eq!(exact["certificate"]["id"], certificate_id);
 
         assert_unknown_field_rejected::<CertificatesListInput>(
             "certificates.list",
@@ -17896,33 +17056,6 @@ mod tests {
             "createdAt": "2026-07-21T12:00:00.000Z",
             "updatedAt": "2026-07-21T12:00:01.000Z"
         });
-        let import_inventory_calls = Arc::new(AtomicUsize::new(0));
-        let imported_inventory = inventory.clone();
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": "A1B2"
-            })))
-            .respond_with(move |_: &wiremock::Request| {
-                if import_inventory_calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "certificates": [],
-                        "totalCount": 0
-                    }))
-                } else {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "certificates": [imported_inventory.clone()],
-                        "totalCount": 1
-                    }))
-                }
-            })
-            .expect(2)
-            .mount(&server)
-            .await;
         Mock::given(method("POST"))
             .and(path("/api/v1/cert-manager/certificates/import-certificate"))
             .and(body_json(json!({
@@ -17941,18 +17074,12 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        Mock::given(method("POST"))
+        Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [inventory],
-                "totalCount": 1
+                "certificate": inventory
             })))
             .expect(3)
             .mount(&server)
@@ -17966,7 +17093,7 @@ mod tests {
                 "certificateChain": issuer,
                 "serialNumber": "A1B2"
             })))
-            .expect(2)
+            .expect(1)
             .mount(&server)
             .await;
         Mock::given(method("GET"))
@@ -18012,8 +17139,10 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(imported["id"], certificate_id);
+        assert_eq!(imported["serialNumber"], "A1B2");
         assert!(imported.get("privateKey").is_none());
+        let envelope = download_envelope(&plane, imported["secretFile"]["uri"].as_str().unwrap());
+        assert_eq!(envelope["data"]["privateKey"], private_key);
 
         let public = dispatch_tool(
             &client,
@@ -18063,7 +17192,6 @@ mod tests {
         let plane = test_plane();
         let project_id = "22222222-2222-4222-8222-222222222222";
         let certificate_id = "33333333-3333-4333-8333-333333333333";
-        let expired_certificate_id = "77777777-7777-4777-8777-777777777777";
         let profile_id = "44444444-4444-4444-8444-444444444444";
         let renewed_id = "55555555-5555-4555-8555-555555555555";
         let request_id = "66666666-6666-4666-8666-666666666666";
@@ -18092,58 +17220,14 @@ mod tests {
             "createdAt": "2026-07-21T12:00:00.000Z",
             "updatedAt": "2026-07-21T12:00:01.000Z"
         });
-        let mut expired_source = source.clone();
-        expired_source["id"] = json!(expired_certificate_id);
-        expired_source["status"] = json!("expired");
-        let mut renewed_source = source.clone();
-        renewed_source["id"] = json!(renewed_id);
-        renewed_source["serialNumber"] = json!("A1B2");
-        Mock::given(method("POST"))
+        Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [source.clone()],
-                "totalCount": 1
+                "certificate": source.clone()
             })))
             .expect(4)
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": expired_certificate_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [expired_source],
-                "totalCount": 1
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": renewed_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [renewed_source],
-                "totalCount": 1
-            })))
-            .expect(1)
             .mount(&server)
             .await;
         Mock::given(method("POST"))
@@ -18198,23 +17282,6 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-
-        let invalid_state = dispatch_tool(
-            &client,
-            None,
-            request(
-                "certificates.renew",
-                &json!({
-                    "target": {
-                        "projectId": project_id,
-                        "certificateId": expired_certificate_id
-                    }
-                }),
-            ),
-        )
-        .await
-        .unwrap();
-        assert_eq!(invalid_state.is_error, Some(true));
 
         let renewed = dispatch_tool(
             &client,
@@ -18283,7 +17350,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(deleted["id"], certificate_id);
+        assert_eq!(deleted["certificate"]["id"], certificate_id);
 
         assert_unknown_field_rejected::<CertificateRevokeInput>(
             "certificates.revoke",
@@ -18397,10 +17464,9 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(output["outcome"], "issued");
-        assert_eq!(output["requestId"], request_id);
-        assert_eq!(output["certificate"], certificate);
-        assert!(output.get("privateKey").is_none());
+        assert_eq!(output["certificateRequestId"], request_id);
+        assert_eq!(output["certificate"]["certificate"], certificate);
+        assert!(output["certificate"].get("privateKey").is_none());
         let envelope = download_envelope(&plane, output["secretFile"]["uri"].as_str().unwrap());
         assert_eq!(envelope["data"]["privateKey"], private_key);
 
@@ -18416,7 +17482,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn certificate_request_status_handlers_dispatch_sanitized_project_inventory() {
+    async fn certificate_request_handlers_return_the_records() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let project_id = "22222222-2222-4222-8222-222222222222";
@@ -18432,8 +17498,8 @@ mod tests {
             "caId": null,
             "certificateId": null,
             "approvalRequestId": "55555555-5555-4555-8555-555555555555",
-            "errorMessage": "must not cross the boundary",
-            "pendingMessage": "must not cross the boundary",
+            "errorMessage": "why it failed",
+            "pendingMessage": "what it waits for",
             "createdAt": "2026-07-21T12:00:00.000Z",
             "updatedAt": "2026-07-21T12:00:01.000Z",
             "certificate": null
@@ -18491,10 +17557,8 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        let serialized = serde_json::to_string(&listed).unwrap();
         assert_eq!(listed["items"][0]["id"], request_id);
-        assert!(!serialized.contains("must not cross the boundary"));
-        assert!(listed["items"][0].get("privateKey").is_none());
+        assert_eq!(listed["items"][0]["errorMessage"], "why it failed");
 
         let exact = dispatch_tool(
             &client,
@@ -18508,7 +17572,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(exact["projectId"], project_id);
+        assert_eq!(exact["pendingMessage"], "what it waits for");
         assert_eq!(exact["id"], request_id);
 
         assert_unknown_field_rejected::<CertificateRequestsListInput>(
@@ -18603,16 +17667,11 @@ mod tests {
     fn certificate_request_result_without_a_private_key_releases_its_reference_slot() {
         let plane = test_plane();
         let disposition = resolve_delivery(Some(&plane), None).unwrap();
-        let output = CertificateRequestMaterialOutput::deliver(
-            CertificateRequestMaterial {
-                project_id: "22222222-2222-4222-8222-222222222222".to_owned(),
-                request_id: "33333333-3333-4333-8333-333333333333".to_owned(),
-                certificate_id: "44444444-4444-4444-8444-444444444444".to_owned(),
-                serial_number: "A1B2".to_owned(),
-                certificate: "certificate-without-key".to_owned(),
-                private_key: None,
-            },
+        let output = RevealedReply::deliver_fields(
+            CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
+            json!({ "status": "pending" }),
             disposition,
+            &["privateKey"],
         )
         .unwrap();
         let serialized = serde_json::to_value(output).unwrap();
@@ -18772,22 +17831,6 @@ mod tests {
             .expect(3)
             .mount(&server)
             .await;
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Certificates",
-                    "slug": "certificates",
-                    "type": "cert-manager",
-                    "orgId": "org_123",
-                    "description": null,
-                    "environments": []
-                }
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
         Mock::given(method("POST"))
             .and(path("/api/v1/cert-manager/certificate-policies"))
             .and(body_json(json!({
@@ -18850,7 +17893,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(exact["projectId"], project_id);
+        assert_eq!(exact["certificatePolicy"]["projectId"], project_id);
         let created = dispatch_tool(
             &client,
             None,
@@ -18866,7 +17909,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(created["name"], "server-certificates");
+        assert_eq!(created["certificatePolicy"]["name"], "server-certificates");
         let deleted = dispatch_tool(
             &client,
             None,
@@ -18881,7 +17924,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(deleted["id"], policy_id);
+        assert_eq!(deleted["certificatePolicy"]["id"], policy_id);
         let updated = dispatch_tool(
             &client,
             None,
@@ -18897,7 +17940,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(updated["name"], "renamed-policy");
+        assert_eq!(updated["certificatePolicy"]["name"], "renamed-policy");
     }
 
     fn certificate_policy_fixture(project_id: &str, policy_id: &str) -> Value {
@@ -19089,8 +18132,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        let listed = serde_json::to_string(&listed).unwrap();
-        assert!(!listed.contains("passphrase"));
+        assert_eq!(listed["items"][0]["id"], profile_id);
         for (name, arguments) in [
             (
                 "certificateProfiles.get",
@@ -19124,7 +18166,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(bundle["bundle"]["privateKey"], private_key);
+        assert_eq!(bundle["privateKey"], private_key);
         let eab = dispatch_tool(
             &client,
             None,
@@ -19234,7 +18276,7 @@ mod tests {
                 "activeCaCertId": "33333333-3333-4333-8333-333333333333",
                 "crlDistributionPointUrls": [],
                 "disableManagedCrlDistributionPointUrl": false,
-                "encryptedPrivateKey": "must-never-cross"
+                "newField": [null]
             }
         });
         Mock::given(method("GET"))
@@ -19279,8 +18321,7 @@ mod tests {
         .structured_content
         .unwrap();
         assert_eq!(exact["id"], ca_id);
-        assert!(!listed.to_string().contains("must-never-cross"));
-        assert!(!exact.to_string().contains("must-never-cross"));
+        assert_eq!(exact["configuration"]["newField"], json!([null]));
     }
 
     const CA_OPERATION_PROJECT_ID: &str = "22222222-2222-4222-8222-222222222222";
@@ -19705,7 +18746,7 @@ mod tests {
             "maxTTL": "86400s",
             "folderId": folder_id,
             "status": null,
-            "statusDetails": "handler-sensitive-canary",
+            "statusDetails": null,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
             "projectGatewayId": null,
@@ -19713,7 +18754,7 @@ mod tests {
             "gatewayV2Id": null,
             "gatewayPoolId": null,
             "usernameTemplate": "svc-{{randomUsername}}",
-            "metadata": { "secretValue": "handler-sensitive-canary" },
+            "metadata": [],
             "inputs": { "password": "handler-sensitive-canary" }
         })
     }
@@ -19725,11 +18766,11 @@ mod tests {
             "externalEntityId": "svc-lease-user",
             "expireAt": "2026-07-20T14:00:00.000Z",
             "status": null,
-            "statusDetails": "handler-sensitive-canary",
+            "statusDetails": null,
             "dynamicSecretId": config_id,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
-            "config": { "password": "handler-sensitive-canary" }
+            "config": null
         })
     }
 
@@ -19796,36 +18837,10 @@ mod tests {
                     "updatedAt": "2026-07-20T12:00:00.000Z",
                     "isPlatformManagedCredentials": false,
                     "isAutoRotationEnabled": false,
-                    "credentialsHash": "handler-sensitive-canary"
+                    "credentialsHash": "provider detail"
                 }]
             })))
             .expect(1)
-            .mount(server)
-            .await;
-    }
-
-    async fn mount_app_automation_project_fixture(
-        server: &MockServer,
-        project_id: &str,
-        environment_id: &str,
-    ) {
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Platform",
-                    "slug": "platform",
-                    "type": "secret-manager",
-                    "orgId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    "environments": [{
-                        "id": environment_id,
-                        "name": "Production",
-                        "slug": "prod"
-                    }]
-                }
-            })))
-            .expect(2)
             .mount(server)
             .await;
     }
@@ -19862,7 +18877,7 @@ mod tests {
                     "lastRemovedAt": null,
                     "createdAt": "2026-07-20T12:00:00.000Z",
                     "updatedAt": "2026-07-20T12:01:00.000Z",
-                    "destinationConfig": { "token": "handler-sensitive-canary" }
+                    "destinationConfig": { "token": "provider detail" }
                 }]
             })))
             .expect(1)
@@ -19903,7 +18918,7 @@ mod tests {
                     "isLastRotationManual": true,
                     "createdAt": "2026-07-20T12:00:00.000Z",
                     "updatedAt": "2026-07-20T12:01:00.000Z",
-                    "parameters": { "password": "handler-sensitive-canary" }
+                    "parameters": { "password": "provider detail" }
                 }]
             })))
             .expect(1)
@@ -19928,7 +18943,7 @@ mod tests {
             "isAutoRotationEnabled": false,
             "gatewayId": null,
             "gatewayPoolId": null,
-            "credentialsHash": "handler-sensitive-canary"
+            "credentialsHash": "provider detail"
         })
     }
 
@@ -19969,46 +18984,18 @@ mod tests {
                 "keySchema": "{{environment}}/{{secretKey}}",
                 "disableSecretDeletion": false
             },
-            "lastSyncMessage": "handler-sensitive-canary"
+            "lastSyncMessage": "provider detail"
         })
     }
 
-    async fn mount_github_project_fixture(
-        server: &MockServer,
-        project_id: &str,
-        environment_id: &str,
-        expected: u64,
-    ) {
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Platform",
-                    "slug": "platform",
-                    "type": "secret-manager",
-                    "orgId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    "environments": [{
-                        "id": environment_id,
-                        "name": "Production",
-                        "slug": "prod"
-                    }]
-                }
-            })))
-            .expect(expected)
-            .mount(server)
-            .await;
-    }
-
     #[tokio::test]
-    async fn app_automation_inventory_handlers_dispatch_value_free_observable_reads() {
+    async fn app_automation_inventory_handlers_return_provider_details() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let project_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
         let connection_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
         let folder_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
         let environment_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-        mount_app_automation_project_fixture(&server, project_id, environment_id).await;
         mount_app_connection_inventory_fixture(&server, project_id, connection_id).await;
         mount_secret_sync_inventory_fixture(
             &server,
@@ -20045,7 +19032,7 @@ mod tests {
             .structured_content
             .unwrap();
             assert_eq!(result["items"][0]["id"], expected_id);
-            assert!(!result.to_string().contains("handler-sensitive-canary"));
+            assert!(result.to_string().contains("provider detail"), "{name}");
         }
     }
 
@@ -20068,7 +19055,6 @@ mod tests {
             folder_id,
             environment_id,
         );
-        mount_github_project_fixture(&server, project_id, environment_id, 6).await;
         Mock::given(method("GET"))
             .and(path(format!(
                 "/api/v1/app-connections/github/{connection_id}"
@@ -20226,7 +19212,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(app_get["connection"]["id"], connection_id);
+        assert_eq!(app_get["appConnection"]["id"], connection_id);
         let app_create = dispatch_tool(
             &client,
             None,
@@ -20251,7 +19237,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(app_create["method"], "pat");
+        assert_eq!(app_create["appConnection"]["method"], "pat");
         let app_update = dispatch_tool(
             &client,
             None,
@@ -20272,7 +19258,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(app_update["connection"]["gatewayId"], gateway_id);
+        assert_eq!(app_update["appConnection"]["gatewayId"], gateway_id);
         let app_rotate = dispatch_tool(
             &client,
             None,
@@ -20285,7 +19271,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(app_rotate["connection"]["id"], connection_id);
+        assert_eq!(app_rotate["appConnection"]["id"], connection_id);
         dispatch_tool(
             &client,
             None,
@@ -20303,7 +19289,7 @@ mod tests {
             .unwrap()
             .structured_content
             .unwrap();
-        assert_eq!(sync_get["sync"]["id"], sync_id);
+        assert_eq!(sync_get["secretSync"]["id"], sync_id);
         let sync_create = dispatch_tool(
             &client,
             None,
@@ -20330,7 +19316,10 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(sync_create["destination"]["scope"], "repository");
+        assert_eq!(
+            sync_create["secretSync"]["destinationConfig"]["scope"],
+            "repository"
+        );
         let sync_update = dispatch_tool(
             &client,
             None,
@@ -20347,7 +19336,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(sync_update["sync"]["isAutoSyncEnabled"], false);
+        assert_eq!(sync_update["secretSync"]["isAutoSyncEnabled"], false);
         for (name, action) in [
             ("secretSyncs.github.run", "run"),
             ("secretSyncs.github.removeSecrets", "remove"),
@@ -20361,7 +19350,7 @@ mod tests {
             .unwrap()
             .structured_content
             .unwrap();
-            assert_eq!(result["sync"]["id"], sync_id, "{action}");
+            assert_eq!(result["secretSync"]["id"], sync_id, "{action}");
         }
         dispatch_tool(
             &client,
@@ -20419,7 +19408,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(configuration["id"], config_id);
+        assert_eq!(configuration["dynamicSecret"]["id"], config_id);
 
         let leases = dispatch_tool(
             &client,
@@ -20452,8 +19441,8 @@ mod tests {
         .structured_content
         .unwrap();
         assert_eq!(details["lease"]["id"], lease_id);
-        assert_eq!(details["dynamicSecret"]["id"], config_id);
-        assert!(!details.to_string().contains("handler-sensitive-canary"));
+        assert_eq!(details["lease"]["dynamicSecret"]["id"], config_id);
+        assert!(configuration["dynamicSecret"]["inputs"].is_object());
     }
 
     async fn mount_dynamic_secret_admin_handler_fixtures(
@@ -20588,7 +19577,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dynamic_secret_list_and_renew_handlers_keep_results_value_free() {
+    async fn dynamic_secret_list_and_renew_handlers_return_infisicals_reply() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
@@ -20640,11 +19629,6 @@ mod tests {
         .structured_content
         .unwrap();
         assert_eq!(listed["items"][0]["name"], "database-user");
-        let listed_wire = serde_json::to_string(&listed).unwrap();
-        assert!(!listed_wire.contains("handler-sensitive-canary"));
-        assert!(!listed_wire.contains("inputs"));
-        assert!(!listed_wire.contains("metadata"));
-
         let renewed = dispatch_tool(
             &client,
             None,
@@ -20661,16 +19645,11 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(renewed["id"], lease_id);
-        assert!(
-            !serde_json::to_string(&renewed)
-                .unwrap()
-                .contains("handler-sensitive-canary")
-        );
+        assert_eq!(renewed["lease"]["id"], lease_id);
     }
 
     #[tokio::test]
-    async fn dynamic_secret_admin_handlers_dispatch_exact_value_free_mutations() {
+    async fn dynamic_secret_admin_handlers_dispatch_exact_mutations() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
@@ -20704,9 +19683,9 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(updated["defaultTTL"], "7200s");
-        assert!(updated["maxTTL"].is_null());
-        assert!(!updated.to_string().contains("handler-sensitive-canary"));
+        assert_eq!(updated["dynamicSecret"]["defaultTTL"], "7200s");
+        assert!(updated["dynamicSecret"]["maxTTL"].is_null());
+        assert!(updated["dynamicSecret"]["inputs"].is_object());
 
         let deleted = dispatch_tool(
             &client,
@@ -20717,12 +19696,12 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(deleted["name"], "database-user");
-        assert!(!deleted.to_string().contains("handler-sensitive-canary"));
+        assert_eq!(deleted["dynamicSecret"]["name"], "database-user");
+        assert!(deleted["dynamicSecret"]["inputs"].is_object());
     }
 
     #[tokio::test]
-    async fn sql_dynamic_secret_handlers_keep_inputs_secret_and_reveal_lease_password_once() {
+    async fn sql_dynamic_secret_handlers_return_inputs_and_lease_password() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
@@ -20775,14 +19754,11 @@ mod tests {
         .structured_content
         .unwrap();
 
-        assert_eq!(created["id"], config_id);
-        assert_eq!(lease["provider"], "sqlDatabase");
+        assert_eq!(created["dynamicSecret"]["id"], config_id);
         assert_eq!(lease["lease"]["id"], lease_id);
-        assert_eq!(lease["username"], "svc-lease-user");
-        assert_eq!(lease["password"], "lease-password-canary");
-        let value_free = created.to_string();
-        assert!(!value_free.contains("create-root-canary"));
-        assert!(!value_free.contains("handler-sensitive-canary"));
+        assert_eq!(lease["data"]["DB_USERNAME"], "svc-lease-user");
+        assert_eq!(lease["data"]["DB_PASSWORD"], "lease-password-canary");
+        assert!(created["dynamicSecret"]["inputs"].is_object());
     }
 
     #[tokio::test]
@@ -21136,7 +20112,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(environment_page["environments"]["items"][0]["slug"], "prod");
+        assert_eq!(environment_page["items"][0]["slug"], "prod");
 
         let tags = dispatch_tool(
             client,
@@ -21827,7 +20803,7 @@ mod tests {
         .structured_content
         .unwrap();
         for project in [created_project, updated_project, deleted_project] {
-            assert_eq!(project["id"], "project-1");
+            assert_eq!(project["project"]["id"], "project-1");
         }
     }
 
@@ -21897,11 +20873,11 @@ mod tests {
                 .structured_content
                 .unwrap();
 
-        assert_eq!(fetched_environment["slug"], "prod");
-        assert_eq!(created_environment["slug"], "prod");
-        assert_eq!(updated_environment["slug"], "production");
-        assert_eq!(deleted_environment["id"], "env-1");
-        assert_eq!(restored_environment["id"], "env-1");
+        assert_eq!(fetched_environment["environment"]["slug"], "prod");
+        assert_eq!(created_environment["environment"]["slug"], "prod");
+        assert_eq!(updated_environment["environment"]["slug"], "production");
+        assert_eq!(deleted_environment["environment"]["id"], "env-1");
+        assert_eq!(restored_environment["environment"]["id"], "env-1");
     }
 
     fn folder_admin_fixture(name: &str) -> Value {
@@ -22207,10 +21183,10 @@ mod tests {
         .structured_content
         .unwrap();
 
-        assert_eq!(listed["items"][0]["organizationRole"], "no-access");
-        assert_eq!(fetched["organizationMembershipId"], "membership-1");
-        assert_eq!(created["name"], "agent-one");
-        assert_eq!(deleted["id"], "identity-1");
+        assert_eq!(listed["items"][0]["role"], "no-access");
+        assert_eq!(fetched["identity"]["id"], "membership-1");
+        assert_eq!(created["identity"]["name"], "agent-one");
+        assert_eq!(deleted["identity"]["id"], "identity-1");
     }
 
     #[tokio::test]
@@ -22471,10 +21447,10 @@ mod tests {
 
         assert_eq!(users["items"][0]["user"]["username"], "operator");
         assert_eq!(users["items"][0]["roles"][0]["temporaryRange"], "1h");
-        assert_eq!(user["id"], "membership-1");
-        assert_eq!(invited["memberships"][0]["principalId"], "user-1");
+        assert_eq!(user["membership"]["id"], "membership-1");
+        assert_eq!(invited["memberships"][0]["userId"], "user-1");
         assert_eq!(user_roles["roles"][0]["role"], "viewer");
-        assert_eq!(deleted_user["membershipId"], "membership-1");
+        assert_eq!(deleted_user["membership"]["id"], "membership-1");
     }
 
     async fn assert_project_identity_membership_handlers(client: &InfisicalClient) {
@@ -22532,8 +21508,11 @@ mod tests {
         .unwrap();
 
         assert_eq!(identities["items"][0]["identity"]["name"], "automation");
-        assert_eq!(identity["identityId"], "identity-1");
-        assert_eq!(deleted_identity["principalId"], "identity-1");
+        assert_eq!(identity["identityMembership"]["identityId"], "identity-1");
+        assert_eq!(
+            deleted_identity["identityMembership"]["identityId"],
+            "identity-1"
+        );
     }
 
     #[tokio::test]
@@ -22638,7 +21617,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn role_handlers_dispatch_supported_reads_without_synthetic_state() {
+    async fn role_handlers_dispatch_supported_reads() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         mount_role_handler_fixtures(&server).await;
@@ -22680,20 +21659,10 @@ mod tests {
         .structured_content
         .unwrap();
 
-        assert_eq!(project_roles["items"][0]["builtIn"], true);
-        assert_eq!(project_role["permissions"][0]["action"][0], "read");
-        assert_eq!(organization_roles["items"][0]["scope"], "organization");
-        assert_eq!(organization_role["slug"], "auditor");
-        for output in [
-            project_roles["items"][0].clone(),
-            project_role,
-            organization_roles["items"][0].clone(),
-            organization_role,
-        ] {
-            assert!(output.get("id").is_none());
-            assert!(output.get("createdAt").is_none());
-            assert!(output.get("updatedAt").is_none());
-        }
+        assert_eq!(project_roles["items"][0]["projectId"], "project-1");
+        assert_eq!(project_role["role"]["permissions"][0]["action"][0], "read");
+        assert_eq!(organization_roles["items"][0]["orgId"], "org-1");
+        assert_eq!(organization_role["role"]["slug"], "auditor");
     }
 
     #[test]
@@ -22773,8 +21742,8 @@ mod tests {
                     .unwrap()
                     .structured_content
                     .unwrap();
-                assert_eq!(output["roleId"], "role-1", "{operation}");
-                assert_eq!(output["scopeId"], owner);
+                assert_eq!(output["role"]["id"], "role-1", "{operation}");
+                assert_eq!(output["role"][scope], owner);
             }
         }
         for received in server.received_requests().await.unwrap() {
@@ -23021,7 +21990,7 @@ mod tests {
         assert_eq!(members["items"][0]["type"], "machineIdentity");
         assert_eq!(projects["items"][0]["type"], "secret-manager");
         assert_eq!(memberships["items"][0]["roles"][0]["role"], "viewer");
-        assert_eq!(membership["group"]["slug"], "operators");
+        assert_eq!(membership["groupMembership"]["group"]["slug"], "operators");
     }
 
     async fn mount_group_changes(server: &MockServer, create: &Value) {
@@ -23403,12 +22372,12 @@ mod tests {
         .await;
 
         assert_eq!(listed["items"][0]["slug"], "auditor");
-        assert_eq!(fetched["permissions"][0]["subject"], "secrets");
-        assert_eq!(by_slug["id"], "privilege-1");
-        assert_eq!(created["slug"], "temporary-auditor");
-        assert_eq!(updated["slug"], "operator");
-        assert_eq!(updated["permissions"], json!([]));
-        assert_eq!(deleted["id"], "privilege-1");
+        assert_eq!(fetched["privilege"]["permissions"][0]["subject"], "secrets");
+        assert_eq!(by_slug["privilege"]["id"], "privilege-1");
+        assert_eq!(created["privilege"]["slug"], "temporary-auditor");
+        assert_eq!(updated["privilege"]["slug"], "operator");
+        assert_eq!(updated["privilege"]["permissions"], json!([]));
+        assert_eq!(deleted["privilege"]["id"], "privilege-1");
     }
 
     fn universal_auth_fixture() -> Value {
@@ -23639,7 +22608,10 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(config["clientId"], "public-client-id");
+        assert_eq!(
+            config["identityUniversalAuth"]["clientId"],
+            "public-client-id"
+        );
         assert_eq!(cleared["deleted"], 2);
     }
 
@@ -23705,10 +22677,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(listed["items"][0]["id"], "client-secret-2");
-        assert_eq!(fetched["clientSecretPrefix"], "ua.abc");
+        assert_eq!(fetched["clientSecretData"]["clientSecretPrefix"], "ua.abc");
         assert_eq!(created["clientSecret"], "generated-client-secret-canary");
-        assert_eq!(created["metadata"]["id"], "client-secret-3");
-        assert_eq!(revoked["isClientSecretRevoked"], true);
+        assert_eq!(created["clientSecretData"]["id"], "client-secret-3");
+        assert_eq!(revoked["clientSecretData"]["isClientSecretRevoked"], true);
     }
 
     #[tokio::test]
@@ -23914,7 +22886,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(fetched_config["accessTokenTTL"], 3600);
+        assert_eq!(fetched_config["identityTokenAuth"]["accessTokenTTL"], 3600);
     }
 
     async fn assert_token_auth_token_handlers(client: &InfisicalClient) {
@@ -23992,10 +22964,10 @@ mod tests {
         .structured_content
         .unwrap();
         assert_eq!(listed["items"][1]["id"], "token-2");
-        assert_eq!(fetched["name"], "second");
+        assert_eq!(fetched["token"]["name"], "second");
         assert_eq!(created["accessToken"], "generated-token-canary");
-        assert_eq!(created["metadata"]["id"], "token-3");
-        assert_eq!(updated["name"], "renamed");
+        assert_eq!(created["tokenData"]["id"], "token-3");
+        assert_eq!(updated["token"]["name"], "renamed");
         assert_eq!(revoked["message"], "Successfully revoked access token");
     }
 
@@ -24142,7 +23114,8 @@ mod tests {
                 .await
                 .unwrap()
                 .structured_content
-                .unwrap();
+                .unwrap()["identityKubernetesAuth"]
+                .take();
             assert_eq!(output["tokenReviewMode"], "gateway");
             assert_eq!(output["gatewayId"], result["gatewayId"]);
             assert_eq!(output["gatewayPoolId"], result["gatewayPoolId"]);
@@ -24273,7 +23246,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn kubernetes_auth_handlers_dispatch_all_supported_workflows_without_secret_output() {
+    async fn kubernetes_auth_handlers_dispatch_all_supported_workflows() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         mount_kubernetes_auth_workflow(&server).await;
@@ -24358,10 +23331,7 @@ mod tests {
         .await
         .unwrap();
 
-        let serialized = serde_json::to_string(&fetched).unwrap();
-        assert_eq!(fetched["tokenReviewerJwtConfigured"], true);
-        assert!(!serialized.contains("reviewer-jwt-canary"));
-        assert!(fetched.get("tokenReviewerJwt").is_none());
+        assert_eq!(fetched["identityKubernetesAuth"], kubernetes_auth_fixture());
     }
 
     #[tokio::test]
@@ -24530,11 +23500,11 @@ mod tests {
         .structured_content
         .unwrap();
 
-        assert_eq!(fetched["id"], "folder-1");
-        assert_eq!(created["name"], "api");
-        assert_eq!(updated["name"], "backend");
+        assert_eq!(fetched["folder"]["id"], "folder-1");
+        assert_eq!(created["folder"]["name"], "api");
+        assert_eq!(updated["folder"]["name"], "backend");
         assert_eq!(batch["folders"][0]["name"], "workers");
-        assert_eq!(deleted["id"], "folder-1");
+        assert_eq!(deleted["folder"]["id"], "folder-1");
     }
 
     async fn assert_tag_admin_handlers(client: &InfisicalClient) {
@@ -24554,7 +23524,7 @@ mod tests {
             .unwrap()
             .structured_content
             .unwrap();
-            assert_eq!(fetched["id"], "tag-1");
+            assert_eq!(fetched["tag"]["id"], "tag-1");
         }
         let created = dispatch_tool(
             client,
@@ -24590,9 +23560,9 @@ mod tests {
         .structured_content
         .unwrap();
 
-        assert_eq!(created["slug"], "critical");
-        assert_eq!(updated["slug"], "urgent");
-        assert_eq!(deleted["id"], "tag-1");
+        assert_eq!(created["tag"]["slug"], "critical");
+        assert_eq!(updated["tag"]["slug"], "urgent");
+        assert_eq!(deleted["tag"]["id"], "tag-1");
     }
 
     #[tokio::test]
@@ -24823,7 +23793,7 @@ mod tests {
                 "serialNumber": LEAF_SERIAL,
                 "signerName": "release-signer"
             })))
-            .expect(2)
+            .expect(1)
             .mount(&server)
             .await;
         Mock::given(method("GET"))
@@ -24876,7 +23846,7 @@ mod tests {
                 .unwrap();
             assert_eq!(result.is_error, Some(false), "{name}");
             if name == "codeSigners.publicKey.get" {
-                assert_eq!(result.structured_content.unwrap()["algorithm"], "RSA_2048");
+                assert_eq!(result.structured_content.unwrap()["algorithm"], "RSA_4096");
             }
         }
         let sign_result = dispatch_tool(
@@ -25130,8 +24100,10 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(result.is_error, Some(false), "{name}");
-            let serialized = serde_json::to_string(&result.structured_content).unwrap();
-            assert!(!serialized.contains(&"a".repeat(64)), "{name}");
+            if name == CODE_SIGNER_OPERATIONS_LIST_TOOL {
+                let operations = result.structured_content.unwrap();
+                assert_eq!(operations["items"][0]["dataHash"], "a".repeat(64));
+            }
         }
     }
 
@@ -25153,7 +24125,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path(format!("/api/v1/cert-manager/signers/{signer_id}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(signer))
-            .expect(9)
+            .expect(7)
             .mount(&server)
             .await;
 
@@ -25177,16 +24149,6 @@ mod tests {
                 }
             })
         };
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{signer_id}/identities"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "memberships": [identity_membership("operator")]
-            })))
-            .expect(2)
-            .mount(&server)
-            .await;
         Mock::given(method("POST"))
             .and(path(format!(
                 "/api/v1/cert-manager/signers/{signer_id}/identities"
@@ -25222,45 +24184,6 @@ mod tests {
             .mount(&server)
             .await;
 
-        let user_membership = json!({
-            "membershipId": "99999999-9999-4999-8999-999999999999",
-            "signerId": signer_id,
-            "actorUserId": member_id,
-            "actorIdentityId": null,
-            "actorGroupId": null,
-            "role": "admin",
-            "customRoleId": null,
-            "createdAt": created_at,
-            "updatedAt": created_at,
-            "details": {
-                "name": "Release approver",
-                "email": "approver@example.test",
-                "username": "approver@example.test",
-                "authMethod": null,
-                "slug": null
-            }
-        });
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{signer_id}/users"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "memberships": [user_membership]
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{signer_id}/groups"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "memberships": []
-            })))
-            .expect(0)
-            .mount(&server)
-            .await;
-
         let policy = json!({
             "id": policy_id,
             "signerId": signer_id,
@@ -25276,14 +24199,6 @@ mod tests {
                 "maxWindowDuration": "1h"
             }
         });
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{signer_id}/approval-policy"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(policy.clone()))
-            .expect(3)
-            .mount(&server)
-            .await;
         Mock::given(method("PUT"))
             .and(path(format!(
                 "/api/v1/cert-manager/signers/{signer_id}/approval-policy"
@@ -25353,23 +24268,6 @@ mod tests {
                 "requestedWindowEnd": null
             })))
             .respond_with(ResponseTemplate::new(200).set_body_json(approval_request("pending")))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{signer_id}/effective-identities"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "members": [{
-                    "actorUserId": null,
-                    "actorIdentityId": member_id,
-                    "role": "operator",
-                    "viaGroupIds": [],
-                    "isDirect": true,
-                    "details": null
-                }]
-            })))
             .expect(1)
             .mount(&server)
             .await;
@@ -25757,19 +24655,6 @@ mod tests {
                 }
             }),
         );
-
-        let private_key = "private-key-canary";
-        let output = IssuedSshCertificateOutput {
-            serial_number: "42".into(),
-            signed_key: "ssh-ed25519-cert-v01@openssh.com certificate".into(),
-            private_key: Some(SecretValue::new(private_key)),
-            secret_file: None,
-            public_key: ssh_public_key().into(),
-            key_algorithm: infisical_api::SshKeyAlgorithm::Ed25519,
-        };
-        let serialized = serde_json::to_value(output).unwrap();
-        assert_eq!(serialized["privateKey"], private_key);
-        assert_eq!(serialized["serialNumber"], "42");
     }
 
     #[tokio::test]
@@ -26244,7 +25129,7 @@ mod tests {
             client_upload_origin: None,
             ttl: std::time::Duration::from_mins(1),
             max_staged: 4,
-            max_staged_bytes: crate::files::MAX_ENVELOPE_BYTES - 1,
+            max_staged_bytes: 0,
         });
         let result = dispatch(
             &client,
@@ -26272,7 +25157,7 @@ mod tests {
             client_upload_origin: None,
             ttl: std::time::Duration::from_mins(1),
             max_staged: 4,
-            max_staged_bytes: 4 * crate::files::MAX_ENVELOPE_BYTES,
+            max_staged_bytes: 1024 * 1024,
         })
     }
 
@@ -26496,7 +25381,7 @@ mod tests {
     fn lost_whole_result_download_keeps_a_value_free_reconciliation_receipt() {
         let plane = test_plane();
         let result = super::tool_result(Ok(json!({
-            "metadata": {"id": "token-1"}, "accessToken": "lost-delivery-canary"
+            "tokenData": {"id": "token-1"}, "accessToken": "lost-delivery-canary"
         })))
         .unwrap();
         assert!(
@@ -26812,35 +25697,39 @@ mod tests {
         let plane = test_plane();
         let disposition = SecretDisposition::Reference(plane.reserve().expect("reserve a slot"));
 
-        let output = SqlGeneratedCredentialsOutput::deliver(
-            SqlGeneratedCredentials {
-                rotation_id: "rotation-1".into(),
-                provider: SqlSecretRotationProvider::Postgres,
-                active_index: 0,
-                credentials: vec![SqlGeneratedCredential {
-                    username: "app_user".into(),
-                    password: SecretValue::new("sql-envelope-canary"),
-                }],
-            },
+        let output = RevealedReply::deliver_fields(
+            SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
+            json!({
+                "rotationId": "rotation-1",
+                "activeIndex": 0,
+                "generatedCredentials": [
+                    { "username": "app_user", "password": "sql-envelope-canary" }
+                ]
+            }),
             disposition,
+            &["generatedCredentials"],
         )
         .unwrap();
 
         let serialized = serde_json::to_value(&output).unwrap();
         assert!(
             !serialized.to_string().contains("sql-envelope-canary"),
-            "the inline part must be value-free"
+            "the inline part must not hold the password"
         );
-        assert!(serialized.get("credentials").is_none());
+        assert!(serialized.get("generatedCredentials").is_none());
+        assert_eq!(serialized["rotationId"], "rotation-1");
 
         let envelope = download_envelope(&plane, serialized["secretFile"]["uri"].as_str().unwrap());
         assert_eq!(
             envelope["operation"],
             "secretRotations.sql.generatedCredentials.get"
         );
-        assert_eq!(envelope["data"]["credentials"][0]["username"], "app_user");
         assert_eq!(
-            envelope["data"]["credentials"][0]["password"],
+            envelope["data"]["generatedCredentials"][0]["username"],
+            "app_user"
+        );
+        assert_eq!(
+            envelope["data"]["generatedCredentials"][0]["password"],
             "sql-envelope-canary"
         );
     }
@@ -27178,13 +26067,13 @@ mod tests {
             .expect("types_describe is published with a description");
 
         // The examples the description offers, as the caller would send them.
-        for offered in ["project", "dynamicSecret"] {
+        for offered in ["dynamicSecretProviderInput", "githubSecretSyncConfig"] {
             serde_json::from_value::<TypeName>(serde_json::Value::String(offered.to_owned()))
                 .unwrap_or_else(|e| panic!("`{offered}` is offered but not accepted: {e}"));
         }
 
         // And the prose has to be describing those, not something else.
-        for phrase in ["a project", "a secret's metadata", "a dynamic secret"] {
+        for phrase in ["dynamic secret's provider input", "GitHub secret sync's"] {
             assert!(
                 description.contains(phrase),
                 "the description no longer offers `{phrase}`; update the accepted \

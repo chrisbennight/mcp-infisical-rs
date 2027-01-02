@@ -530,7 +530,7 @@ mod tests {
                 client_upload_origin: None,
                 ttl: Duration::from_mins(1),
                 max_staged: 4,
-                max_staged_bytes: 4 * infisical_mcp::files::MAX_ENVELOPE_BYTES,
+                max_staged_bytes: 1024 * 1024,
             }),
         )
         .await
@@ -1042,12 +1042,11 @@ mod tests {
                     (generation..generation + 2).map(|index| json!({
                         "id": format!("project-{index}"), "name": "Project", "slug": format!("project-{index}"),
                         "type": "secret-manager", "orgId": "org-1",
-                        "description": "projection-detail-canary".repeat(20),
                         "environments": [{"id": "env-1", "name": "Production", "slug": "prod"}]
                     })).collect::<Vec<_>>()
                 }))
             })
-            .expect(3)
+            .expect(2)
             .mount(&upstream).await;
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
@@ -1063,8 +1062,8 @@ mod tests {
         assert_eq!(page["items"][0]["id"], "project-0");
         assert_eq!(page["next"]["offset"], 1);
         assert_eq!(page["total"], 2);
-        assert!(!first.to_string().contains("projection-detail-canary"));
-        assert!(page["items"][0].get("environments").is_none());
+        assert_eq!(page["items"][0]["orgId"], "org-1");
+        assert_eq!(page["items"][0]["environments"][0]["slug"], "prod");
         let second = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -1079,11 +1078,7 @@ mod tests {
             "project-2"
         );
         assert!(second["result"]["structuredContent"]["next"].is_null());
-        let details = call_authenticated_tool(router.clone(), &identity, 4, "infisical_read",
-            json!({"operation": "projects.list", "arguments": {"limit": 1, "includeDetails": true}})).await;
-        assert!(details.to_string().contains("projection-detail-canary"));
-        assert!(details.to_string().len() > first.to_string().len());
-        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
         let description = call_authenticated_tool(
             router,
             &identity,
@@ -1672,60 +1667,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_kms_bulk_preflight_reports_access_events_without_exporting_keys() {
-        let (router, signing_key, upstream) = test_router().await;
-        let project_id = "11111111-1111-4111-8111-111111111111";
-        let key_ids = [
-            "22222222-2222-4222-8222-222222222222",
-            "33333333-3333-4333-8333-333333333333",
-        ];
-        Mock::given(method("POST"))
-            .and(path("/api/v1/auth/universal-auth/login"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "accessToken": "kms-wire-test-token", "expiresIn": 300,
-                "accessTokenMaxTTL": 600, "tokenType": "Bearer"
-            })))
-            .expect(1)
-            .mount(&upstream)
-            .await;
-        for (index, id) in key_ids.iter().enumerate() {
-            Mock::given(method("GET"))
-                .and(path(format!("/api/v1/kms/keys/{id}")))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"key": {
-                    "id": id, "name": "application-key", "description": "test key", "isDisabled": index == 1,
-                    "orgId": "44444444-4444-4444-8444-444444444444", "projectId": project_id,
-                    "keyUsage": "encrypt-decrypt", "encryptionAlgorithm": "aes-256-gcm", "version": 1,
-                    "createdAt": "2026-07-20T01:02:03.000Z", "updatedAt": "2026-07-20T01:02:03.000Z"
-                }}))).mount(&upstream).await;
-        }
-        Mock::given(method("POST"))
-            .and(path("/api/v1/kms/keys/bulk-export-private-keys"))
-            .respond_with(ResponseTemplate::new(500).set_body_string("private-key-wire-canary"))
-            .expect(0)
-            .mount(&upstream)
-            .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&signing_key, AUDIENCE, now, now + 60);
-        let response = call_authenticated_tool(
-            router,
-            &identity,
-            29,
-            "kms.keys.privateKeys.bulkReveal",
-            json!({"projectId": project_id, "keyIds": key_ids, "delivery": "inlineValue"}),
-        )
-        .await;
-        assert_eq!(response["result"]["isError"], true);
-        let encoded = response.to_string();
-        assert!(encoded.contains("access events"));
-        assert!(encoded.contains("bulk private-key request was not sent"));
-        let error = &response["result"]["structuredContent"]["error"];
-        assert_eq!(error["effect"], "notStarted");
-        assert_eq!(error["preflightObservationsPossible"], true);
-        assert!(!encoded.contains("private-key-wire-canary"));
-        assert!(!encoded.contains("kms-wire-test-token"));
-    }
-
-    #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn authenticated_certificate_policy_lifecycle_preserves_the_streamable_http_contract() {
         let (router, key, upstream_server) = test_router().await;
@@ -1854,7 +1795,7 @@ mod tests {
         .await;
         assert_eq!(updated["result"]["isError"], false);
         assert_eq!(
-            updated["result"]["structuredContent"]["name"],
+            updated["result"]["structuredContent"]["certificatePolicy"]["name"],
             "renamed-policy"
         );
         let deleted = call_authenticated_tool(
@@ -1868,7 +1809,10 @@ mod tests {
         )
         .await;
         assert_eq!(deleted["result"]["isError"], false);
-        assert_eq!(deleted["result"]["structuredContent"]["id"], policy_id);
+        assert_eq!(
+            deleted["result"]["structuredContent"]["certificatePolicy"]["id"],
+            policy_id
+        );
     }
 
     #[tokio::test]
@@ -1987,33 +1931,6 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let import_inventory_calls = Arc::new(AtomicUsize::new(0));
-        let imported_inventory = inventory.clone();
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": "A1B2"
-            })))
-            .respond_with(move |_: &wiremock::Request| {
-                if import_inventory_calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "certificates": [],
-                        "totalCount": 0
-                    }))
-                } else {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "certificates": [imported_inventory.clone()],
-                        "totalCount": 1
-                    }))
-                }
-            })
-            .expect(2)
-            .mount(&upstream_server)
-            .await;
         Mock::given(method("POST"))
             .and(path("/api/v1/cert-manager/certificates/import-certificate"))
             .and(wire_header(
@@ -2036,30 +1953,12 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [inventory],
-                "totalCount": 1
-            })))
-            .expect(1)
-            .mount(&upstream_server)
-            .await;
         Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/cert-manager/certificates/{certificate_id}/certificate"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificate": certificate,
-                "certificateChain": issuer,
-                "serialNumber": "A1B2"
+                "certificate": inventory
             })))
             .expect(1)
             .mount(&upstream_server)
@@ -2115,8 +2014,8 @@ mod tests {
         .await;
         assert_eq!(imported["result"]["isError"], false, "{imported}");
         assert_eq!(
-            imported["result"]["structuredContent"]["id"],
-            certificate_id
+            imported["result"]["structuredContent"]["serialNumber"],
+            "A1B2"
         );
         assert!(!imported.to_string().contains(private_key));
 
@@ -2183,7 +2082,6 @@ mod tests {
         let (router, key, upstream_server) = test_router_with_files().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let certificate_id = "22222222-2222-4222-8222-222222222222";
-        let expired_certificate_id = "66666666-6666-4666-8666-666666666666";
         let profile_id = "33333333-3333-4333-8333-333333333333";
         let renewed_id = "44444444-4444-4444-8444-444444444444";
         let request_id = "55555555-5555-4555-8555-555555555555";
@@ -2212,12 +2110,6 @@ mod tests {
             "createdAt": "2026-07-21T12:00:00.000Z",
             "updatedAt": "2026-07-21T12:00:01.000Z"
         });
-        let mut expired_source = source.clone();
-        expired_source["id"] = json!(expired_certificate_id);
-        expired_source["status"] = json!("expired");
-        let mut renewed_source = source.clone();
-        renewed_source["id"] = json!(renewed_id);
-        renewed_source["serialNumber"] = json!("A1B2");
         Mock::given(method("POST"))
             .and(path("/api/v1/auth/universal-auth/login"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -2229,52 +2121,14 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        Mock::given(method("POST"))
+        Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": expired_certificate_id
-            })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [expired_source],
-                "totalCount": 1
-            })))
-            .expect(1)
-            .mount(&upstream_server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [source.clone()],
-                "totalCount": 1
+                "certificate": source.clone()
             })))
             .expect(4)
-            .mount(&upstream_server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": renewed_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [renewed_source],
-                "totalCount": 1
-            })))
-            .expect(1)
             .mount(&upstream_server)
             .await;
         Mock::given(method("POST"))
@@ -2333,21 +2187,6 @@ mod tests {
 
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        let invalid_state = call_authenticated_tool(
-            router.clone(),
-            &identity,
-            54,
-            "certificates.renew",
-            json!({
-                "target": {
-                    "projectId": project_id,
-                    "certificateId": expired_certificate_id
-                }
-            }),
-        )
-        .await;
-        assert_eq!(invalid_state["result"]["isError"], true);
-
         let renewed = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -2395,7 +2234,10 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(configured["result"]["structuredContent"]["enabled"], false);
+        assert_eq!(
+            configured["result"]["structuredContent"]["message"],
+            "Auto-renewal disabled successfully"
+        );
         let deleted = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -2406,7 +2248,10 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(deleted["result"]["structuredContent"]["id"], certificate_id);
+        assert_eq!(
+            deleted["result"]["structuredContent"]["certificate"]["id"],
+            certificate_id
+        );
 
         let authorized = router
             .clone()
@@ -2453,7 +2298,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_certificate_request_status_is_sanitized_and_project_bound() {
+    async fn authenticated_certificate_request_status_is_whole_and_project_bound() {
         let (router, key, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let other_project_id = "22222222-2222-4222-8222-222222222222";
@@ -2537,9 +2382,8 @@ mod tests {
             request_id
         );
         let serialized = listed.to_string();
-        assert!(!serialized.contains("wire-error-canary"));
-        assert!(!serialized.contains("wire-pending-canary"));
-        assert!(!serialized.contains("privateKey"));
+        assert!(serialized.contains("wire-error-canary"));
+        assert!(serialized.contains("wire-pending-canary"));
 
         let wrong_scope = call_authenticated_tool(
             router,
@@ -2625,7 +2469,7 @@ mod tests {
         assert_eq!(response["result"]["isError"], false);
         assert_eq!(response["result"]["structuredContent"]["cancelled"], true);
         assert_eq!(response["result"]["structuredContent"]["status"], "failed");
-        assert!(!response.to_string().contains("wire-cancel-canary"));
+        assert!(response.to_string().contains("wire-cancel-canary"));
     }
 
     #[tokio::test]
@@ -2877,7 +2721,10 @@ mod tests {
             json!({ "projectId": project_id, "policyId": policy_id }),
         )
         .await;
-        assert_eq!(policy["result"]["structuredContent"]["id"], policy_id);
+        assert_eq!(
+            policy["result"]["structuredContent"]["certificatePolicy"]["id"],
+            policy_id
+        );
         let profile = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -2886,7 +2733,10 @@ mod tests {
             json!({ "projectId": project_id, "profileId": profile_id }),
         )
         .await;
-        assert_eq!(profile["result"]["structuredContent"]["id"], profile_id);
+        assert_eq!(
+            profile["result"]["structuredContent"]["certificateProfile"]["id"],
+            profile_id
+        );
         let issuance_result = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -2905,10 +2755,10 @@ mod tests {
         assert_eq!(issuance_result["result"]["isError"], false);
         assert!(!issuance_result.to_string().contains(private_key));
         let structured = &issuance_result["result"]["structuredContent"];
-        assert_eq!(structured["outcome"], "issued");
-        assert_eq!(structured["requestId"], request_id);
-        assert_eq!(structured["certificate"], certificate);
-        assert!(structured.get("privateKey").is_none());
+        assert_eq!(structured["status"], "issued");
+        assert_eq!(structured["certificateRequestId"], request_id);
+        assert_eq!(structured["certificate"]["certificate"], certificate);
+        assert!(structured["certificate"].get("privateKey").is_none());
         let uri = structured["secretFile"]["uri"].as_str().unwrap();
 
         let authorized = router
@@ -3079,9 +2929,9 @@ mod tests {
         .await;
 
         assert_eq!(response["result"]["isError"], false);
-        assert_eq!(response["result"]["structuredContent"]["id"], ca_id);
+        assert_eq!(response["result"]["structuredContent"]["ca"]["id"], ca_id);
         assert_eq!(
-            response["result"]["structuredContent"]["publicKey"],
+            response["result"]["structuredContent"]["ca"]["publicKey"],
             public_key
         );
         let compatibility: Value = serde_json::from_str(
@@ -3484,7 +3334,6 @@ mod tests {
         assert_eq!(
             body["result"]["structuredContent"],
             json!({
-                "keyId": kms_key_id,
                 "plaintext": "cGxhaW50ZXh0LWNhbmFyeQ=="
             })
         );
@@ -3498,7 +3347,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_certificate_authority_inventory_drops_provider_configuration() {
+    async fn authenticated_certificate_authority_inventory_returns_the_provider_configuration() {
         let (router, key, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let ca_id = "22222222-2222-4222-8222-222222222222";
@@ -3525,7 +3374,7 @@ mod tests {
                     "type": "digicert",
                     "status": "active",
                     "enableDirectIssuance": true,
-                    "configuration": { "apiKey": "provider-secret-canary" }
+                    "configuration": { "organizationId": 42 }
                 }]
             })))
             .expect(1)
@@ -3552,11 +3401,10 @@ mod tests {
                 "name": "external-ca",
                 "type": "digicert",
                 "status": "active",
-                "enableDirectIssuance": true
+                "enableDirectIssuance": true,
+                "configuration": { "organizationId": 42 }
             })
         );
-        assert!(!body.to_string().contains("provider-secret-canary"));
-        assert!(!body.to_string().contains("configuration"));
     }
 
     #[tokio::test]
@@ -3714,7 +3562,7 @@ mod tests {
         assert_eq!(create.status(), StatusCode::OK);
         let create = json_body(create).await;
         assert_eq!(
-            create["result"]["structuredContent"]["slug"],
+            create["result"]["structuredContent"]["project"]["slug"],
             "payments-prod"
         );
 
@@ -3741,7 +3589,10 @@ mod tests {
             .expect("environments.delete response");
         assert_eq!(delete.status(), StatusCode::OK);
         let delete = json_body(delete).await;
-        assert_eq!(delete["result"]["structuredContent"]["id"], "env-1");
+        assert_eq!(
+            delete["result"]["structuredContent"]["environment"]["id"],
+            "env-1"
+        );
 
         let requests = upstream_server.received_requests().await.unwrap();
         let environment_delete = requests
@@ -3912,7 +3763,15 @@ mod tests {
                 .expect("folder/tag tool response");
             assert_eq!(response.status(), StatusCode::OK);
             let body = json_body(response).await;
-            assert_eq!(body["result"]["structuredContent"]["id"], expected_id);
+            let record = if name.starts_with("tags.") {
+                "tag"
+            } else {
+                "folder"
+            };
+            assert_eq!(
+                body["result"]["structuredContent"][record]["id"],
+                expected_id
+            );
             assert_eq!(body["result"]["isError"], false);
         }
     }
@@ -4308,9 +4167,7 @@ mod tests {
             let body = json_body(response).await;
             assert_eq!(body["result"]["isError"], false, "{name}");
             let output = body["result"]["structuredContent"].to_string();
-            assert!(!output.contains("synthetic-id"), "{name}");
-            assert!(!output.contains("dummy-id"), "{name}");
-            assert!(!output.contains("createdAt"), "{name}");
+            assert!(output.contains("createdAt"), "{name}");
         }
     }
 
@@ -4356,7 +4213,7 @@ mod tests {
             let body = json_body(response).await;
             assert_eq!(body["result"]["isError"], false, "{op}");
             assert_eq!(
-                body["result"]["structuredContent"]["permissions"],
+                body["result"]["structuredContent"]["role"]["permissions"],
                 permissions
             );
         }
@@ -4585,8 +4442,8 @@ mod tests {
                     assert!(output["items"][0]["joinedGroupAt"].is_string());
                 }
                 "projectGroupMemberships.get" => {
-                    assert_eq!(output["projectId"], "project-1");
-                    assert_eq!(output["groupId"], "group-1");
+                    assert_eq!(output["groupMembership"]["projectId"], "project-1");
+                    assert_eq!(output["groupMembership"]["groupId"], "group-1");
                 }
                 _ => {}
             }
@@ -4858,15 +4715,16 @@ mod tests {
             let output = &body["result"]["structuredContent"];
             assert!(!output.to_string().contains("secretValue"), "{name}");
             if name == "identityProjectAdditionalPrivileges.update" {
-                assert_eq!(output["permissions"], json!([]));
+                assert_eq!(output["privilege"]["permissions"], json!([]));
             }
-            assert_eq!(
+            assert!(
                 if name == "identityProjectAdditionalPrivileges.list" {
-                    &output["items"][0]["projectId"]
+                    &output["items"][0]["slug"]
                 } else {
-                    &output["projectId"]
-                },
-                "project-1"
+                    &output["privilege"]["slug"]
+                }
+                .is_string(),
+                "{name}"
             );
         }
     }
@@ -4904,7 +4762,7 @@ mod tests {
                     },
                     "event": {
                         "type": "create-secret",
-                        "metadata": {"secretKey": "DATABASE_URL", "secretValue": "must-not-escape"}
+                        "metadata": {"secretKey": "DATABASE_URL", "secretValue": "recorded"}
                     },
                     "ipAddress": "192.0.2.10",
                     "userAgent": "Infisical CLI",
@@ -4952,14 +4810,9 @@ mod tests {
         let body = json_body(response).await;
         assert_eq!(body["result"]["isError"], false);
         let output = &body["result"]["structuredContent"];
-        let compatibility = &body["result"]["content"];
-        assert_eq!(output["items"][0]["eventType"], "create-secret");
-        assert_eq!(output["items"][0]["actorType"], "identity");
-        assert!(!output.to_string().contains("metadata"));
-        assert!(!output.to_string().contains("must-not-escape"));
-        assert!(compatibility.is_array());
-        assert!(!compatibility.to_string().contains("metadata"));
-        assert!(!compatibility.to_string().contains("must-not-escape"));
+        assert_eq!(output["items"][0]["event"]["type"], "create-secret");
+        assert_eq!(output["items"][0]["actor"]["type"], "identity");
+        assert!(output["items"][0]["event"]["metadata"].is_object());
     }
 
     async fn mount_app_automation_wire_login(upstream_server: &MockServer) {
@@ -4998,37 +4851,10 @@ mod tests {
                     "updatedAt": "2026-07-20T12:00:00.000Z",
                     "isPlatformManagedCredentials": false,
                     "isAutoRotationEnabled": false,
-                    "credentialsHash": "automation-wire-canary"
+                    "credentialsHash": "automation wire detail"
                 }]
             })))
             .expect(1)
-            .mount(upstream_server)
-            .await;
-    }
-
-    async fn mount_app_automation_project_wire_fixture(
-        upstream_server: &MockServer,
-        project_id: &str,
-        environment_id: &str,
-    ) {
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .and(wire_header("authorization", "Bearer automation-wire-token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Platform",
-                    "slug": "platform",
-                    "type": "secret-manager",
-                    "orgId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    "environments": [{
-                        "id": environment_id,
-                        "name": "Production",
-                        "slug": "prod"
-                    }]
-                }
-            })))
-            .expect(2)
             .mount(upstream_server)
             .await;
     }
@@ -5066,8 +4892,8 @@ mod tests {
                     "lastRemovedAt": null,
                     "createdAt": "2026-07-20T12:00:00.000Z",
                     "updatedAt": "2026-07-20T12:01:00.000Z",
-                    "destinationConfig": { "secret": "automation-wire-canary" },
-                    "lastSyncMessage": "automation-wire-canary"
+                    "destinationConfig": { "secret": "automation wire detail" },
+                    "lastSyncMessage": "automation wire detail"
                 }]
             })))
             .expect(1)
@@ -5109,8 +4935,8 @@ mod tests {
                     "isLastRotationManual": true,
                     "createdAt": "2026-07-20T12:00:00.000Z",
                     "updatedAt": "2026-07-20T12:01:00.000Z",
-                    "parameters": { "password": "automation-wire-canary" },
-                    "lastRotationMessage": "automation-wire-canary"
+                    "parameters": { "password": "automation wire detail" },
+                    "lastRotationMessage": "automation wire detail"
                 }]
             })))
             .expect(1)
@@ -5119,15 +4945,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_app_automation_inventory_preserves_value_free_wire_contracts() {
+    async fn authenticated_app_automation_inventory_returns_provider_details() {
         let (router, key, upstream_server) = test_router().await;
         let project_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
         let connection_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
         let folder_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
         let environment_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
         mount_app_automation_wire_login(&upstream_server).await;
-        mount_app_automation_project_wire_fixture(&upstream_server, project_id, environment_id)
-            .await;
         mount_app_connection_wire_fixture(&upstream_server, project_id, connection_id).await;
         mount_secret_sync_wire_fixture(
             &upstream_server,
@@ -5167,18 +4991,7 @@ mod tests {
                 &body["result"]["content"],
             ] {
                 let wire = representation.to_string();
-                assert!(!wire.contains("automation-wire-canary"), "{name}");
-                for forbidden in [
-                    "credentialsHash",
-                    "destinationConfig",
-                    "syncOptions",
-                    "parameters",
-                    "secretsMapping",
-                    "lastSyncMessage",
-                    "lastRotationMessage",
-                ] {
-                    assert!(!wire.contains(forbidden), "{name} exposed {forbidden}");
-                }
+                assert!(wire.contains("automation wire detail"), "{name}");
             }
         }
     }
@@ -5230,7 +5043,7 @@ mod tests {
                     "isAutoRotationEnabled": false,
                     "gatewayId": null,
                     "gatewayPoolId": null,
-                    "credentialsHash": "github-wire-response-canary"
+                    "credentialsHash": "github wire detail"
                 }
             })))
             .expect(1)
@@ -5257,27 +5070,7 @@ mod tests {
                     "isAutoRotationEnabled": false,
                     "gatewayId": null,
                     "gatewayPoolId": null,
-                    "credentialsHash": "github-wire-response-canary"
-                }
-            })))
-            .expect(1)
-            .mount(&upstream_server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .and(wire_header("authorization", "Bearer automation-wire-token"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Platform",
-                    "slug": "platform",
-                    "type": "secret-manager",
-                    "orgId": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    "environments": [{
-                        "id": environment_id,
-                        "name": "Production",
-                        "slug": "prod"
-                    }]
+                    "credentialsHash": "github wire detail"
                 }
             })))
             .expect(1)
@@ -5340,7 +5133,7 @@ mod tests {
                         "keySchema": "{{environment}}/{{secretKey}}",
                         "disableSecretDeletion": false
                     },
-                    "lastSyncMessage": "github-wire-response-canary"
+                    "lastSyncMessage": "github wire detail"
                 }
             })))
             .expect(1)
@@ -5412,14 +5205,8 @@ mod tests {
                 &body["result"]["content"],
             ] {
                 let wire = representation.to_string();
-                for forbidden in [
-                    "github-wire-input-canary",
-                    "github-wire-response-canary",
-                    "credentialsHash",
-                    "lastSyncMessage",
-                ] {
-                    assert!(!wire.contains(forbidden), "{name} exposed {forbidden}");
-                }
+                assert!(!wire.contains("github-wire-input-canary"), "{name}");
+                assert!(wire.contains("github wire detail"), "{name}");
             }
         }
     }
@@ -5434,7 +5221,7 @@ mod tests {
             "maxTTL": "86400s",
             "folderId": folder_id,
             "status": null,
-            "statusDetails": "dynamic-wire-canary",
+            "statusDetails": null,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
             "projectGatewayId": null,
@@ -5443,7 +5230,7 @@ mod tests {
             "gatewayPoolId": null,
             "usernameTemplate": "svc-{{randomUsername}}",
             "inputs": { "password": "dynamic-wire-canary" },
-            "metadata": { "secretValue": "dynamic-wire-canary" }
+            "metadata": []
         })
     }
 
@@ -5454,23 +5241,20 @@ mod tests {
             "externalEntityId": "svc-lease-user",
             "expireAt": "2026-07-20T14:00:00.000Z",
             "status": null,
-            "statusDetails": "dynamic-wire-canary",
+            "statusDetails": null,
             "dynamicSecretId": config_id,
             "createdAt": "2026-07-20T12:00:00.000Z",
             "updatedAt": "2026-07-20T12:05:00.000Z",
-            "config": { "password": "dynamic-wire-canary" }
+            "config": null
         })
     }
 
-    fn assert_value_free_dynamic_secret_result(body: &Value) {
+    fn assert_dynamic_secret_result_has_inputs(body: &Value) {
         for representation in [
             &body["result"]["structuredContent"],
             &body["result"]["content"],
         ] {
-            let wire = representation.to_string();
-            assert!(!wire.contains("dynamic-wire-canary"));
-            assert!(!wire.contains("inputs"));
-            assert!(!wire.contains("metadata"));
+            assert!(representation.to_string().contains("dynamic-wire-canary"));
         }
     }
 
@@ -5571,7 +5355,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_dynamic_secret_lifecycle_is_value_free_and_exactly_once() {
+    async fn authenticated_dynamic_secret_lifecycle_is_exactly_once() {
         let (router, key, upstream_server) = test_router().await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
         let folder_id = "573a2b87-7f44-4fb4-81ca-851679a7419f";
@@ -5610,16 +5394,6 @@ mod tests {
             list_body["result"]["structuredContent"]["items"][0]["name"],
             "database-user"
         );
-        for representation in [
-            &list_body["result"]["structuredContent"],
-            &list_body["result"]["content"],
-        ] {
-            let wire = representation.to_string();
-            assert!(!wire.contains("dynamic-wire-canary"));
-            assert!(!wire.contains("inputs"));
-            assert!(!wire.contains("metadata"));
-        }
-
         let renew_response = router
             .oneshot(mcp_request(
                 &json!({
@@ -5643,7 +5417,10 @@ mod tests {
         assert_eq!(renew_response.status(), StatusCode::OK);
         let renew_body = json_body(renew_response).await;
         assert_eq!(renew_body["result"]["isError"], false);
-        assert_eq!(renew_body["result"]["structuredContent"]["id"], lease_id);
+        assert_eq!(
+            renew_body["result"]["structuredContent"]["lease"]["id"],
+            lease_id
+        );
         for representation in [
             &renew_body["result"]["structuredContent"],
             &renew_body["result"]["content"],
@@ -5653,7 +5430,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_dynamic_secret_admin_mutations_are_value_free_and_exactly_once() {
+    async fn authenticated_dynamic_secret_admin_mutations_are_exactly_once() {
         let (router, key, upstream_server) = test_router().await;
         let config_id = "0b30c3c2-6a13-485f-9775-9768d8d2708a";
         let folder_id = "573a2b87-7f44-4fb4-81ca-851679a7419f";
@@ -5697,10 +5474,10 @@ mod tests {
         let update_body = json_body(update_response).await;
         assert_eq!(update_body["result"]["isError"], false);
         assert_eq!(
-            update_body["result"]["structuredContent"]["defaultTTL"],
+            update_body["result"]["structuredContent"]["dynamicSecret"]["defaultTTL"],
             "7200s"
         );
-        assert_value_free_dynamic_secret_result(&update_body);
+        assert_dynamic_secret_result_has_inputs(&update_body);
 
         let delete_response = router
             .oneshot(mcp_request(
@@ -5722,10 +5499,10 @@ mod tests {
         let delete_body = json_body(delete_response).await;
         assert_eq!(delete_body["result"]["isError"], false);
         assert_eq!(
-            delete_body["result"]["structuredContent"]["name"],
+            delete_body["result"]["structuredContent"]["dynamicSecret"]["name"],
             "database-user"
         );
-        assert_value_free_dynamic_secret_result(&delete_body);
+        assert_dynamic_secret_result_has_inputs(&delete_body);
     }
 
     fn sql_dynamic_secret_wire_inputs(password: &str) -> Value {
@@ -5889,7 +5666,7 @@ mod tests {
         .await;
 
         assert_eq!(created["result"]["isError"], false);
-        assert_value_free_dynamic_secret_result(&created);
+        assert_dynamic_secret_result_has_inputs(&created);
         assert!(!created["result"].to_string().contains("create-root-canary"));
         assert_eq!(lease["result"]["isError"], false);
         assert_eq!(
@@ -5897,7 +5674,7 @@ mod tests {
             lease_id
         );
         assert_eq!(
-            lease["result"]["structuredContent"]["password"],
+            lease["result"]["structuredContent"]["data"]["DB_PASSWORD"],
             "lease-password-canary"
         );
         for representation in [
@@ -5906,7 +5683,6 @@ mod tests {
         ] {
             let wire = representation.to_string();
             assert!(wire.contains("lease-password-canary"));
-            assert!(!wire.contains("dynamic-wire-canary"));
         }
     }
 
@@ -6657,13 +6433,11 @@ mod tests {
             assert_eq!(response.status(), StatusCode::OK);
             let body = json_body(response).await;
             assert_eq!(body["result"]["isError"], false, "{name}: {body}");
-            let structured = &body["result"]["structuredContent"];
-            assert_eq!(structured["tokenReviewerJwtConfigured"], true);
-            let serialized = structured.to_string();
-            assert!(!serialized.contains("stored-reviewer-wire-canary"));
-            assert!(!serialized.contains("reviewer-wire-input"));
-            assert!(!serialized.contains("reviewer-wire-replacement"));
-            assert!(structured.get("tokenReviewerJwt").is_none());
+            let structured = &body["result"]["structuredContent"]["identityKubernetesAuth"];
+            assert_eq!(
+                structured["tokenReviewerJwt"],
+                "stored-reviewer-wire-canary"
+            );
         }
     }
 
@@ -6921,43 +6695,6 @@ mod tests {
         assert_single_secret_wire_contract(&router, &identity).await;
         assert_batch_secret_wire_contract(&router, &identity).await;
         assert_secret_import_wire_contract(&router, &identity).await;
-    }
-
-    #[tokio::test]
-    async fn mismatched_project_metadata_is_rejected_over_the_mcp_transport() {
-        let (router, key, upstream_server) = test_router().await;
-        mount_app_automation_wire_login(&upstream_server).await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/projects/project-1"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": "project-2", "name": "unexpected-project-canary",
-                    "slug": "other", "type": "secret-manager", "orgId": "org-1",
-                    "environments": [{"id": "env-1", "name": "Unexpected", "slug": "prod"}]
-                }
-            })))
-            .expect(2)
-            .mount(&upstream_server)
-            .await;
-        let now = unix_timestamp();
-        let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        for operation in ["projects.get", "environments.list"] {
-            let result = call_authenticated_tool(
-                router.clone(),
-                &identity,
-                2,
-                operation,
-                json!({"projectId": "project-1"}),
-            )
-            .await;
-            assert_eq!(result["result"]["isError"], true, "{operation}: {result}");
-            let error = &result["result"]["structuredContent"]["error"];
-            assert_eq!(error["category"], "responseValidation");
-            assert_eq!(error["effect"], "unknown");
-            assert_eq!(error["recovery"], "reconcile");
-            assert!(!result.to_string().contains("unexpected-project-canary"));
-            assert!(!result.to_string().contains("env-1"));
-        }
     }
 
     #[tokio::test]

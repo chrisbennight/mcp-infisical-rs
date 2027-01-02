@@ -6,20 +6,21 @@ use std::{
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use thiserror::Error;
 use url::Url;
 
 use crate::{
     InfisicalClient, MutationOperation, ObservableReadOperation, ProjectId, ResourceError,
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_text, is_uuid, utc_timestamp_millis},
+    reply::require,
+    resources::{is_uuid, utc_timestamp_millis},
 };
 
 // Infisical's own limits (`certificate-authority-validators.ts`).
 const MAX_CA_NAME_BYTES: usize = 64;
 const MAX_CRL_DISTRIBUTION_POINT_URLS: usize = 4;
 const MAX_CRL_DISTRIBUTION_POINT_URL_BYTES: usize = 2_048;
-const CERTIFICATE_MANAGER_PROJECT_TYPE: &str = "cert-manager";
 
 /// Input validation failures for the pinned certificate-authority contract.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
@@ -112,10 +113,6 @@ impl CertificateAuthorityProjectId {
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
-
-    fn as_project_id(&self) -> &ProjectId {
-        &self.0
-    }
 }
 
 /// A validated lowercase certificate-authority slug.
@@ -150,27 +147,6 @@ impl CertificateAuthorityName {
     pub fn as_str(&self) -> &str {
         &self.0
     }
-}
-
-/// Closed provider family returned by the pinned general CA inventory route.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-pub enum CertificateAuthorityType {
-    #[serde(rename = "internal")]
-    Internal,
-    #[serde(rename = "acme")]
-    Acme,
-    #[serde(rename = "azure-ad-cs")]
-    AzureAdCs,
-    #[serde(rename = "aws-pca")]
-    AwsPca,
-    #[serde(rename = "digicert")]
-    DigiCert,
-    #[serde(rename = "aws-acm-public-ca")]
-    AwsAcmPublicCa,
-    #[serde(rename = "venafi-tpp")]
-    VenafiTpp,
-    #[serde(rename = "godaddy")]
-    GoDaddy,
 }
 
 /// Lifecycle state of a certificate authority.
@@ -261,25 +237,6 @@ impl CertificateKeyAlgorithm {
     }
 }
 
-/// Value-free metadata shared by every pinned CA provider family.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CertificateAuthoritySummary {
-    /// Canonical CA UUID.
-    pub id: String,
-    /// Owning Certificate Manager project ID.
-    pub project_id: String,
-    /// Canonical project-local CA name.
-    pub name: String,
-    /// Closed provider family.
-    #[serde(rename = "type")]
-    pub ca_type: CertificateAuthorityType,
-    /// Current lifecycle state.
-    pub status: CertificateAuthorityStatus,
-    /// Whether certificate issuance may bypass certificate profiles.
-    pub enable_direct_issuance: bool,
-}
-
 /// Validated subject fields used to construct an internal CA distinguished name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -348,55 +305,6 @@ impl CertificateAuthoritySubject {
         }
         Ok(subject)
     }
-}
-
-/// Complete typed configuration returned for one internal CA.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct InternalCertificateAuthorityConfiguration {
-    /// Root or intermediate hierarchy role.
-    #[serde(rename = "type")]
-    pub ca_type: InternalCertificateAuthorityType,
-    /// Validated subject components.
-    pub subject: CertificateAuthoritySubject,
-    /// Upstream-rendered distinguished name when present.
-    pub distinguished_name: Option<String>,
-    /// Certificate validity start when a certificate is installed.
-    pub not_before: Option<String>,
-    /// Certificate validity end when a certificate is installed.
-    pub not_after: Option<String>,
-    /// Basic-constraints path-length limit when configured.
-    pub max_path_length: Option<i16>,
-    /// Private-key algorithm retained by Infisical.
-    pub key_algorithm: CertificateKeyAlgorithm,
-    /// Parent CA UUID for an installed intermediate certificate.
-    pub parent_ca_id: Option<String>,
-    /// Hexadecimal active-certificate serial number.
-    pub serial_number: Option<String>,
-    /// Active CA certificate UUID when installed.
-    pub active_ca_certificate_id: Option<String>,
-    /// Additional CRL distribution-point URLs.
-    pub crl_distribution_point_urls: Vec<String>,
-    /// Whether Infisical omits its managed CRL distribution point.
-    pub disable_managed_crl_distribution_point_url: bool,
-}
-
-/// One exact internal certificate authority.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct InternalCertificateAuthority {
-    /// Canonical CA UUID.
-    pub id: String,
-    /// Owning Certificate Manager project ID.
-    pub project_id: String,
-    /// Canonical project-local CA name.
-    pub name: String,
-    /// Current lifecycle state.
-    pub status: CertificateAuthorityStatus,
-    /// Whether certificate issuance may bypass certificate profiles.
-    pub enable_direct_issuance: bool,
-    /// Typed internal-provider configuration.
-    pub configuration: InternalCertificateAuthorityConfiguration,
 }
 
 /// Complete input for creating one internal CA and its encrypted private key.
@@ -542,10 +450,6 @@ fn validate_validity(
     Ok(())
 }
 
-fn normalized_timestamp_millis(value: Option<&str>) -> Option<i64> {
-    value.and_then(utc_timestamp_millis)
-}
-
 fn validate_max_path_length(
     max_path_length: Option<i16>,
 ) -> Result<(), CertificateAuthorityInputError> {
@@ -593,75 +497,6 @@ struct ProjectCaQuery {
 struct ExactCaQuery {
     #[serde(skip_serializing)]
     ca_id: CertificateAuthorityId,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GeneralCertificateAuthorityResponse {
-    certificate_authorities: Vec<CertificateAuthoritySummaryWire>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CertificateAuthoritySummaryWire {
-    id: String,
-    project_id: String,
-    name: String,
-    #[serde(rename = "type")]
-    ca_type: CertificateAuthorityType,
-    status: CertificateAuthorityStatus,
-    enable_direct_issuance: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct InternalCertificateAuthorityWire {
-    id: String,
-    project_id: String,
-    name: String,
-    #[serde(rename = "type")]
-    ca_type: CertificateAuthorityType,
-    status: CertificateAuthorityStatus,
-    enable_direct_issuance: bool,
-    configuration: InternalCertificateAuthorityConfigurationWire,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct InternalCertificateAuthorityConfigurationWire {
-    #[serde(rename = "type")]
-    ca_type: InternalCertificateAuthorityType,
-    #[serde(default)]
-    common_name: String,
-    #[serde(default)]
-    organization: String,
-    #[serde(default, rename = "ou")]
-    organizational_unit: String,
-    #[serde(default)]
-    country: String,
-    #[serde(default)]
-    province: String,
-    #[serde(default)]
-    locality: String,
-    #[serde(default, rename = "dn")]
-    distinguished_name: Option<String>,
-    #[serde(default)]
-    not_before: Option<String>,
-    #[serde(default)]
-    not_after: Option<String>,
-    #[serde(default)]
-    max_path_length: Option<i16>,
-    key_algorithm: CertificateKeyAlgorithm,
-    #[serde(default)]
-    parent_ca_id: Option<String>,
-    #[serde(default)]
-    serial_number: Option<String>,
-    #[serde(default)]
-    active_ca_cert_id: Option<String>,
-    #[serde(default)]
-    crl_distribution_point_urls: Vec<String>,
-    #[serde(default)]
-    disable_managed_crl_distribution_point_url: bool,
 }
 
 #[derive(Serialize)]
@@ -728,7 +563,7 @@ struct ListCertificateAuthorities;
 impl sealed::Sealed for ListCertificateAuthorities {}
 impl ObservableReadOperation for ListCertificateAuthorities {
     type Query = ProjectCaQuery;
-    type Output = GeneralCertificateAuthorityResponse;
+    type Output = Value;
 
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V1, "cert-manager/ca")
@@ -739,7 +574,7 @@ struct ListInternalCertificateAuthorities;
 impl sealed::Sealed for ListInternalCertificateAuthorities {}
 impl ObservableReadOperation for ListInternalCertificateAuthorities {
     type Query = ProjectCaQuery;
-    type Output = Vec<InternalCertificateAuthorityWire>;
+    type Output = Value;
 
     fn endpoint(_query: &Self::Query) -> Endpoint {
         Endpoint::from_static(ApiVersion::V1, "cert-manager/ca/internal")
@@ -750,7 +585,7 @@ struct GetInternalCertificateAuthority;
 impl sealed::Sealed for GetInternalCertificateAuthority {}
 impl ObservableReadOperation for GetInternalCertificateAuthority {
     type Query = ExactCaQuery;
-    type Output = InternalCertificateAuthorityWire;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -766,7 +601,7 @@ macro_rules! internal_ca_mutation {
         impl sealed::Sealed for $operation {}
         impl MutationOperation for $operation {
             type Input = $input;
-            type Output = InternalCertificateAuthorityWire;
+            type Output = Value;
 
             fn method() -> Method {
                 $method
@@ -804,294 +639,73 @@ internal_ca_mutation!(
     |input: &DeleteInternalCertificateAuthorityRequest| vec![input.ca_id.as_str().to_owned()]
 );
 
-fn summary_from_wire(
-    wire: CertificateAuthoritySummaryWire,
-    project_id: &CertificateAuthorityProjectId,
-) -> Result<CertificateAuthoritySummary, ResourceError> {
-    let id = CertificateAuthorityId::new(wire.id)
-        .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    let name = CertificateAuthorityName::new(wire.name)
-        .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    let response_project_id = CertificateAuthorityProjectId::new(wire.project_id)
-        .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    if &response_project_id != project_id {
-        return Err(ResourceError::InvalidCertificateAuthorityScope);
-    }
-    Ok(CertificateAuthoritySummary {
-        id: id.as_str().to_owned(),
-        project_id: response_project_id.as_str().to_owned(),
-        name: name.as_str().to_owned(),
-        ca_type: wire.ca_type,
-        status: wire.status,
-        enable_direct_issuance: wire.enable_direct_issuance,
-    })
-}
-
-fn internal_ca_from_wire(
-    wire: InternalCertificateAuthorityWire,
-    project_id: &CertificateAuthorityProjectId,
-    expected_id: Option<&CertificateAuthorityId>,
-) -> Result<InternalCertificateAuthority, ResourceError> {
-    if wire.ca_type != CertificateAuthorityType::Internal {
-        return Err(ResourceError::InvalidCertificateAuthorityResponse);
-    }
-    let id = CertificateAuthorityId::new(wire.id)
-        .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    let name = CertificateAuthorityName::new(wire.name)
-        .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    let response_project_id = CertificateAuthorityProjectId::new(wire.project_id)
-        .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    if &response_project_id != project_id || expected_id.is_some_and(|expected| expected != &id) {
-        return Err(ResourceError::InvalidCertificateAuthorityScope);
-    }
-    let subject = CertificateAuthoritySubject::new(
-        wire.configuration.common_name,
-        wire.configuration.organization,
-        wire.configuration.organizational_unit,
-        wire.configuration.country,
-        wire.configuration.province,
-        wire.configuration.locality,
-    )
-    .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    validate_validity(
-        wire.configuration.not_before.as_deref(),
-        wire.configuration.not_after.as_deref(),
-    )
-    .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    validate_max_path_length(wire.configuration.max_path_length)
-        .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    validate_distribution_points(&wire.configuration.crl_distribution_point_urls)
-        .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    if wire
-        .configuration
-        .distinguished_name
-        .as_deref()
-        .is_some_and(|value| !is_text(value))
-        || wire
-            .configuration
-            .serial_number
-            .as_deref()
-            .is_some_and(|value| {
-                !is_text(value) || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
-            })
-        || wire
-            .configuration
-            .parent_ca_id
-            .as_deref()
-            .is_some_and(|value| !is_uuid(value))
-        || wire
-            .configuration
-            .active_ca_cert_id
-            .as_deref()
-            .is_some_and(|value| !is_uuid(value))
-    {
-        return Err(ResourceError::InvalidCertificateAuthorityResponse);
-    }
-    Ok(InternalCertificateAuthority {
-        id: id.as_str().to_owned(),
-        project_id: response_project_id.as_str().to_owned(),
-        name: name.as_str().to_owned(),
-        status: wire.status,
-        enable_direct_issuance: wire.enable_direct_issuance,
-        configuration: InternalCertificateAuthorityConfiguration {
-            ca_type: wire.configuration.ca_type,
-            subject,
-            distinguished_name: wire.configuration.distinguished_name,
-            not_before: wire.configuration.not_before,
-            not_after: wire.configuration.not_after,
-            max_path_length: wire.configuration.max_path_length,
-            key_algorithm: wire.configuration.key_algorithm,
-            parent_ca_id: wire.configuration.parent_ca_id,
-            serial_number: wire.configuration.serial_number,
-            active_ca_certificate_id: wire.configuration.active_ca_cert_id,
-            crl_distribution_point_urls: wire.configuration.crl_distribution_point_urls,
-            disable_managed_crl_distribution_point_url: wire
-                .configuration
-                .disable_managed_crl_distribution_point_url,
-        },
-    })
-}
-
-fn created_internal_ca_from_wire(
-    wire: InternalCertificateAuthorityWire,
-    project_id: &CertificateAuthorityProjectId,
-    creation: &InternalCertificateAuthorityCreation,
-) -> Result<InternalCertificateAuthority, ResourceError> {
-    let authority = internal_ca_from_wire(wire, project_id, None)?;
-    let expected_status = creation.expected_status();
-    if authority.name != creation.name.as_str()
-        || authority.status != expected_status
-        || authority.enable_direct_issuance
-        || authority.configuration.ca_type != creation.ca_type
-        || authority.configuration.subject != creation.subject
-        || normalized_timestamp_millis(authority.configuration.not_after.as_deref())
-            != normalized_timestamp_millis(creation.not_after.as_deref())
-        || authority.configuration.not_before.is_some() != creation.not_after.is_some()
-        || creation.not_before.as_ref().is_some_and(|not_before| {
-            normalized_timestamp_millis(authority.configuration.not_before.as_deref())
-                != utc_timestamp_millis(not_before)
-        })
-        || authority.configuration.max_path_length != creation.max_path_length
-        || authority.configuration.key_algorithm != creation.key_algorithm
-        || authority.configuration.parent_ca_id.is_some()
-        || authority.configuration.serial_number.is_some() != creation.not_after.is_some()
-        || authority.configuration.active_ca_certificate_id.is_some()
-            != creation.not_after.is_some()
-        || authority.configuration.crl_distribution_point_urls
-            != creation.crl_distribution_point_urls
-        || authority
-            .configuration
-            .disable_managed_crl_distribution_point_url
-            != creation.disable_managed_crl_distribution_point_url
-    {
-        return Err(ResourceError::InvalidCertificateAuthorityResponse);
-    }
-    Ok(authority)
-}
-
-fn updated_internal_ca_from_wire(
-    wire: InternalCertificateAuthorityWire,
-    project_id: &CertificateAuthorityProjectId,
-    ca_id: &CertificateAuthorityId,
-    before: &InternalCertificateAuthority,
-    change: &InternalCertificateAuthorityChange,
-) -> Result<InternalCertificateAuthority, ResourceError> {
-    let authority = internal_ca_from_wire(wire, project_id, Some(ca_id))?;
-    let mut expected = before.clone();
-    if let Some(name) = change.name.as_ref() {
-        name.as_str().clone_into(&mut expected.name);
-    }
-    if let Some(status) = change.status {
-        expected.status = status;
-    }
-    if let Some(urls) = change.crl_distribution_point_urls.as_ref() {
-        expected
-            .configuration
-            .crl_distribution_point_urls
-            .clone_from(urls);
-    }
-    if let Some(disable) = change.disable_managed_crl_distribution_point_url {
-        expected
-            .configuration
-            .disable_managed_crl_distribution_point_url = disable;
-    }
-    if authority != expected {
-        return Err(ResourceError::InvalidCertificateAuthorityResponse);
-    }
-    Ok(authority)
-}
-
 impl InfisicalClient {
-    pub(crate) async fn ensure_certificate_manager_project(
-        &self,
-        project_id: &CertificateAuthorityProjectId,
-    ) -> Result<(), ResourceError> {
-        let project = self.get_project(project_id.as_project_id()).await?;
-        let Some(project) = project.as_ref() else {
-            return Err(ResourceError::InvalidCertificateAuthorityScope);
-        };
-        let response_project_id = CertificateAuthorityProjectId::new(project.id.as_str())
-            .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-        if &response_project_id != project_id {
-            return Err(ResourceError::InvalidCertificateAuthorityScope);
-        }
-        if project.project_type != CERTIFICATE_MANAGER_PROJECT_TYPE {
-            return Err(ResourceError::InvalidCertificateAuthorityProjectKind);
-        }
-        Ok(())
-    }
-
-    /// List bounded, value-free metadata for every pinned CA provider family.
+    /// List the certificate authorities of every provider family.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_certificate_authorities(
         &self,
         project_id: &CertificateAuthorityProjectId,
-    ) -> Result<Vec<CertificateAuthoritySummary>, ResourceError> {
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        Ok(self
             .execute_observable_read::<ListCertificateAuthorities>(&ProjectCaQuery {
                 project_id: project_id.as_str().to_owned(),
             })
-            .await?;
-        let authorities = response
-            .certificate_authorities
-            .into_iter()
-            .map(|authority| summary_from_wire(authority, project_id))
-            .collect::<Result<Vec<_>, _>>()?;
-        if authorities
-            .iter()
-            .map(|authority| authority.id.as_str())
-            .collect::<HashSet<_>>()
-            .len()
-            != authorities.len()
-        {
-            return Err(ResourceError::InvalidCertificateAuthorityResponse);
-        }
-        Ok(authorities)
+            .await?)
     }
 
-    /// List all bounded internal CAs in one exact Certificate Manager project.
+    /// List all internal CAs in one Certificate Manager project.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_internal_certificate_authorities(
         &self,
         project_id: &CertificateAuthorityProjectId,
-    ) -> Result<Vec<InternalCertificateAuthority>, ResourceError> {
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        Ok(self
             .execute_observable_read::<ListInternalCertificateAuthorities>(&ProjectCaQuery {
                 project_id: project_id.as_str().to_owned(),
             })
-            .await?;
-        let authorities = response
-            .into_iter()
-            .map(|authority| internal_ca_from_wire(authority, project_id, None))
-            .collect::<Result<Vec<_>, _>>()?;
-        if authorities
-            .iter()
-            .map(|authority| authority.id.as_str())
-            .collect::<HashSet<_>>()
-            .len()
-            != authorities.len()
-        {
-            return Err(ResourceError::InvalidCertificateAuthorityResponse);
-        }
-        Ok(authorities)
+            .await?)
     }
 
-    /// Get one exact internal CA and prove its project ownership.
+    /// Get one exact internal CA and check its project.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_internal_certificate_authority(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
-    ) -> Result<InternalCertificateAuthority, ResourceError> {
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        let reply = self
             .execute_observable_read::<GetInternalCertificateAuthority>(&ExactCaQuery {
                 ca_id: ca_id.clone(),
             })
             .await?;
-        internal_ca_from_wire(response, project_id, Some(ca_id))
+        require(
+            "certificateAuthorities.internal.get",
+            &reply,
+            "/projectId",
+            project_id.as_str(),
+        )?;
+        Ok(reply)
     }
 
-    /// Create one encrypted internal-CA private key after project preflight.
+    /// Create one encrypted internal-CA private key.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or response-contract error.
-    /// The mutation is sent exactly once.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn create_internal_certificate_authority(
         &self,
         project_id: &CertificateAuthorityProjectId,
         creation: InternalCertificateAuthorityCreation,
-    ) -> Result<InternalCertificateAuthority, ResourceError> {
-        self.ensure_certificate_manager_project(project_id).await?;
+    ) -> Result<Value, ResourceError> {
         let expected_status = creation.expected_status();
         let request = CreateInternalCertificateAuthorityRequest {
             name: creation.name.as_str().to_owned(),
@@ -1114,25 +728,23 @@ impl InfisicalClient {
                     .disable_managed_crl_distribution_point_url,
             },
         };
-        let response = self
+        Ok(self
             .execute_mutation::<CreateInternalCertificateAuthority>(&request)
-            .await?;
-        created_internal_ca_from_wire(response, project_id, &creation)
+            .await?)
     }
 
-    /// Update one exact internal CA after scope preflight.
+    /// Update one exact internal CA, after checking its project.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn update_internal_certificate_authority(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
         change: InternalCertificateAuthorityChange,
-    ) -> Result<InternalCertificateAuthority, ResourceError> {
-        let before = self
-            .get_internal_certificate_authority(project_id, ca_id)
+    ) -> Result<Value, ResourceError> {
+        self.get_internal_certificate_authority(project_id, ca_id)
             .await?;
         let request = UpdateInternalCertificateAuthorityRequest {
             ca_id: ca_id.clone(),
@@ -1146,37 +758,30 @@ impl InfisicalClient {
                     .disable_managed_crl_distribution_point_url,
             }),
         };
-        let response = self
+        Ok(self
             .execute_mutation::<UpdateInternalCertificateAuthority>(&request)
-            .await?;
-        updated_internal_ca_from_wire(response, project_id, ca_id, &before, &change)
+            .await?)
     }
 
-    /// Delete one exact internal CA after scope preflight.
+    /// Delete one exact internal CA, after checking its project.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or response-contract error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn delete_internal_certificate_authority(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
-    ) -> Result<InternalCertificateAuthority, ResourceError> {
-        let before = self
-            .get_internal_certificate_authority(project_id, ca_id)
+    ) -> Result<Value, ResourceError> {
+        self.get_internal_certificate_authority(project_id, ca_id)
             .await?;
-        let response = self
+        Ok(self
             .execute_mutation::<DeleteInternalCertificateAuthority>(
                 &DeleteInternalCertificateAuthorityRequest {
                     ca_id: ca_id.clone(),
                 },
             )
-            .await?;
-        let deleted = internal_ca_from_wire(response, project_id, Some(ca_id))?;
-        if deleted != before {
-            return Err(ResourceError::InvalidCertificateAuthorityResponse);
-        }
-        Ok(deleted)
+            .await?)
     }
 }
 
@@ -1196,7 +801,6 @@ mod tests {
 
     const PROJECT_ID: &str = "22222222-2222-4222-8222-222222222222";
     const CA_ID: &str = "11111111-1111-4111-8111-111111111111";
-    type ResponseMutation = (&'static str, fn(&mut serde_json::Value));
 
     fn subject() -> CertificateAuthoritySubject {
         CertificateAuthoritySubject::new("Root CA", "Example", "Security", "US", "TX", "Austin")
@@ -1233,7 +837,7 @@ mod tests {
                 "activeCaCertId": "22222222-2222-4222-8222-222222222222",
                 "crlDistributionPointUrls": urls,
                 "disableManagedCrlDistributionPointUrl": disabled,
-                "encryptedPrivateKey": "must-never-cross"
+                "newField": [null]
             }
         })
     }
@@ -1384,189 +988,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn internal_ca_response_rejects_each_scope_and_metadata_violation() {
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let expected_id = CertificateAuthorityId::new(CA_ID).unwrap();
-
-        let mut wrong_project = internal_ca_value("root-ca", "active", &[], false);
-        wrong_project["projectId"] = json!("33333333-3333-4333-8333-333333333333");
-        assert_eq!(
-            internal_ca_from_wire(
-                serde_json::from_value(wrong_project).unwrap(),
-                &project_id,
-                None,
-            )
-            .unwrap_err(),
-            ResourceError::InvalidCertificateAuthorityScope
-        );
-
-        let other_id = CertificateAuthorityId::new("33333333-3333-4333-8333-333333333333").unwrap();
-        assert_eq!(
-            internal_ca_from_wire(
-                serde_json::from_value(internal_ca_value("root-ca", "active", &[], false)).unwrap(),
-                &project_id,
-                Some(&other_id),
-            )
-            .unwrap_err(),
-            ResourceError::InvalidCertificateAuthorityScope
-        );
-
-        let metadata_cases: [ResponseMutation; 3] = [
-            ("non-hex serial", |value| {
-                value["configuration"]["serialNumber"] = json!("not-hex");
-            }),
-            ("invalid parent CA ID", |value| {
-                value["configuration"]["parentCaId"] = json!("not-a-uuid");
-            }),
-            ("invalid active certificate ID", |value| {
-                value["configuration"]["activeCaCertId"] = json!("not-a-uuid");
-            }),
-        ];
-        for (field, mutate) in metadata_cases {
-            let mut response = internal_ca_value("root-ca", "active", &[], false);
-            mutate(&mut response);
-            assert_eq!(
-                internal_ca_from_wire(
-                    serde_json::from_value(response).unwrap(),
-                    &project_id,
-                    Some(&expected_id),
-                )
-                .unwrap_err(),
-                ResourceError::InvalidCertificateAuthorityResponse,
-                "accepted invalid {field}"
-            );
-        }
-    }
-
-    #[test]
-    fn ca_identifiers_and_timestamps_compare_semantically() {
-        const CANONICAL_PROJECT_ID: &str = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-        const CANONICAL_CA_ID: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-        let project_id =
-            CertificateAuthorityProjectId::new(CANONICAL_PROJECT_ID.to_ascii_uppercase()).unwrap();
-        let ca_id = CertificateAuthorityId::new(CANONICAL_CA_ID.to_ascii_uppercase()).unwrap();
-        assert_eq!(project_id.as_str(), CANONICAL_PROJECT_ID);
-        assert_eq!(ca_id.as_str(), CANONICAL_CA_ID);
-
-        let summary: CertificateAuthoritySummaryWire = serde_json::from_value(json!({
-            "id": CANONICAL_CA_ID.to_ascii_uppercase(),
-            "projectId": CANONICAL_PROJECT_ID.to_ascii_uppercase(),
-            "name": "root-ca",
-            "type": "internal",
-            "status": "active",
-            "enableDirectIssuance": false
-        }))
-        .unwrap();
-        let summary = summary_from_wire(summary, &project_id).unwrap();
-        assert_eq!(summary.id, CANONICAL_CA_ID);
-        assert_eq!(summary.project_id, CANONICAL_PROJECT_ID);
-
-        let creation = InternalCertificateAuthorityCreation::new(
-            CertificateAuthorityName::new("root-ca").unwrap(),
-            InternalCertificateAuthorityType::Root,
-            subject(),
-            Some("2026-01-01T00:00:00Z".to_owned()),
-            Some("2036-01-01T00:00:00Z".to_owned()),
-            Some(2),
-            CertificateKeyAlgorithm::Rsa2048,
-            vec![],
-            false,
-        )
-        .unwrap();
-        let mut response = internal_ca_value("root-ca", "active", &[], false);
-        response["id"] = json!(CANONICAL_CA_ID.to_ascii_uppercase());
-        response["projectId"] = json!(CANONICAL_PROJECT_ID.to_ascii_uppercase());
-        response["configuration"]["notBefore"] = json!("2026-01-01T00:00:00.000Z");
-        response["configuration"]["notAfter"] = json!("2036-01-01T00:00:00.000Z");
-        let authority = created_internal_ca_from_wire(
-            serde_json::from_value(response).unwrap(),
-            &project_id,
-            &creation,
-        )
-        .unwrap();
-        assert_eq!(authority.id, CANONICAL_CA_ID);
-        assert_eq!(authority.project_id, CANONICAL_PROJECT_ID);
-    }
-
-    #[test]
-    fn created_ca_response_must_reflect_every_requested_and_derived_field() {
-        let creation = InternalCertificateAuthorityCreation::new(
-            CertificateAuthorityName::new("root-ca").unwrap(),
-            InternalCertificateAuthorityType::Root,
-            subject(),
-            Some("2026-01-01T00:00:00Z".to_owned()),
-            Some("2036-01-01T00:00:00Z".to_owned()),
-            Some(2),
-            CertificateKeyAlgorithm::Rsa2048,
-            vec!["https://pki.example.test/root.crl".to_owned()],
-            false,
-        )
-        .unwrap();
-        let valid = internal_ca_value(
-            "root-ca",
-            "active",
-            &["https://pki.example.test/root.crl"],
-            false,
-        );
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let parsed = serde_json::from_value(valid.clone()).unwrap();
-        assert!(created_internal_ca_from_wire(parsed, &project_id, &creation).is_ok());
-
-        let cases: [ResponseMutation; 14] = [
-            ("name", |value| value["name"] = json!("other-ca")),
-            ("status", |value| value["status"] = json!("disabled")),
-            ("direct issuance", |value| {
-                value["enableDirectIssuance"] = json!(true);
-            }),
-            ("hierarchy type", |value| {
-                value["configuration"]["type"] = json!("intermediate");
-            }),
-            ("subject", |value| {
-                value["configuration"]["commonName"] = json!("Other Root");
-            }),
-            ("not before", |value| {
-                value["configuration"]["notBefore"] = json!("2027-01-01T00:00:00Z");
-            }),
-            ("not after", |value| {
-                value["configuration"]["notAfter"] = json!("2037-01-01T00:00:00Z");
-            }),
-            ("path length", |value| {
-                value["configuration"]["maxPathLength"] = json!(1);
-            }),
-            ("key algorithm", |value| {
-                value["configuration"]["keyAlgorithm"] = json!("RSA_3072");
-            }),
-            ("parent", |value| {
-                value["configuration"]["parentCaId"] = json!(CA_ID);
-            }),
-            ("serial", |value| {
-                value["configuration"]["serialNumber"] = serde_json::Value::Null;
-            }),
-            ("active certificate", |value| {
-                value["configuration"]["activeCaCertId"] = serde_json::Value::Null;
-            }),
-            ("distribution points", |value| {
-                value["configuration"]["crlDistributionPointUrls"] = json!([]);
-            }),
-            ("managed distribution point", |value| {
-                value["configuration"]["disableManagedCrlDistributionPointUrl"] = json!(true);
-            }),
-        ];
-        for (field, mutate) in cases {
-            let mut response = valid.clone();
-            mutate(&mut response);
-            let parsed = serde_json::from_value(response).unwrap();
-            assert_eq!(
-                created_internal_ca_from_wire(parsed, &project_id, &creation).unwrap_err(),
-                ResourceError::InvalidCertificateAuthorityResponse,
-                "accepted drifted {field}"
-            );
-        }
-    }
-
     #[tokio::test]
-    async fn general_inventory_drops_provider_configuration() {
+    async fn general_inventory_returns_every_provider_field() {
         let server = MockServer::start().await;
         mount_login(&server, "ca-inventory-token").await;
         Mock::given(method("GET"))
@@ -1580,7 +1003,7 @@ mod tests {
                     "type": "digicert",
                     "status": "active",
                     "enableDirectIssuance": true,
-                    "configuration": { "apiKey": "provider-secret-canary" }
+                    "configuration": { "zone": "example" }
                 }]
             })))
             .expect(1)
@@ -1592,28 +1015,28 @@ mod tests {
             .list_certificate_authorities(&CertificateAuthorityProjectId::new(PROJECT_ID).unwrap())
             .await
             .unwrap();
-        let serialized = serde_json::to_string(&authorities).unwrap();
-        assert_eq!(authorities.len(), 1);
-        assert!(!serialized.contains("provider-secret-canary"));
-        assert!(!serialized.contains("configuration"));
+        assert_eq!(
+            authorities["certificateAuthorities"][0]["configuration"]["zone"],
+            "example"
+        );
     }
 
     #[tokio::test]
-    async fn internal_ca_reads_use_exact_audited_routes_and_drop_private_material() {
+    async fn internal_ca_reads_return_the_reply_unchanged() {
         let server = MockServer::start().await;
         mount_login(&server, "ca-read-token").await;
         let response = internal_ca_value("root-ca", "active", &[], false);
         Mock::given(method("GET"))
             .and(path("/api/v1/cert-manager/ca/internal"))
             .and(query_param("projectId", PROJECT_ID))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!([response.clone()])))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([&response])))
             .expect(1)
             .mount(&server)
             .await;
         Mock::given(method("GET"))
             .and(path(format!("/api/v1/cert-manager/ca/internal/{CA_ID}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(response))
-            .expect(1)
+            .respond_with(ResponseTemplate::new(200).set_body_json(&response))
+            .expect(2)
             .mount(&server)
             .await;
 
@@ -1623,7 +1046,7 @@ mod tests {
             .list_internal_certificate_authorities(&project_id)
             .await
             .unwrap();
-        assert_eq!(authorities.len(), 1);
+        assert_eq!(authorities, json!([&response]));
         let authority = client
             .get_internal_certificate_authority(
                 &project_id,
@@ -1631,32 +1054,22 @@ mod tests {
             )
             .await
             .unwrap();
-        let serialized = serde_json::to_string(&authority).unwrap();
-        assert_eq!(authority.id, CA_ID);
-        assert!(!serialized.contains("must-never-cross"));
-        assert!(!serialized.contains("encryptedPrivateKey"));
+        assert_eq!(authority, response);
+        let other = CertificateAuthorityProjectId::new(CA_ID).unwrap();
+        let error = client
+            .get_internal_certificate_authority(
+                &other,
+                &CertificateAuthorityId::new(CA_ID).unwrap(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ResourceError::Precondition(_)));
     }
 
     #[tokio::test]
-    async fn create_validates_project_then_sends_one_typed_mutation() {
+    async fn create_sends_one_typed_mutation() {
         let server = MockServer::start().await;
         mount_login(&server, "ca-create-token").await;
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{PROJECT_ID}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": PROJECT_ID,
-                    "name": "Certificates",
-                    "slug": "certificates",
-                    "type": "cert-manager",
-                    "orgId": "org_123",
-                    "description": null,
-                    "environments": []
-                }
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
         Mock::given(method("POST"))
             .and(path("/api/v1/cert-manager/ca/internal"))
             .and(body_json(json!({
@@ -1709,64 +1122,11 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(created.id, CA_ID);
-        assert_eq!(created.status, CertificateAuthorityStatus::Active);
+        assert_eq!(created["id"], CA_ID);
     }
 
     #[tokio::test]
-    async fn create_rejects_non_certificate_manager_project_before_mutation() {
-        let server = MockServer::start().await;
-        mount_login(&server, "ca-wrong-project-kind-token").await;
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{PROJECT_ID}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": PROJECT_ID,
-                    "name": "Secrets",
-                    "slug": "secrets",
-                    "type": "secret-manager",
-                    "orgId": "org_123",
-                    "description": null,
-                    "environments": []
-                }
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let creation = InternalCertificateAuthorityCreation::new(
-            CertificateAuthorityName::new("root-ca").unwrap(),
-            InternalCertificateAuthorityType::Root,
-            subject(),
-            None,
-            None,
-            None,
-            CertificateKeyAlgorithm::Rsa2048,
-            vec![],
-            false,
-        )
-        .unwrap();
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .create_internal_certificate_authority(
-                &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
-                creation,
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(error, ResourceError::InvalidCertificateAuthorityProjectKind);
-        assert!(
-            server
-                .received_requests()
-                .await
-                .unwrap()
-                .iter()
-                .all(|request| request.method != "POST" || request.url.path().contains("/auth/"))
-        );
-    }
-
-    #[tokio::test]
-    async fn update_preflights_scope_sends_one_exact_patch_and_rejects_other_drift() {
+    async fn update_checks_the_project_and_sends_one_exact_patch() {
         let server = MockServer::start().await;
         mount_login(&server, "ca-update-token").await;
         let before = internal_ca_value("root-ca", "active", &[], false);
@@ -1779,7 +1139,7 @@ mod tests {
         let exact_path = format!("/api/v1/cert-manager/ca/internal/{CA_ID}");
         Mock::given(method("GET"))
             .and(path(exact_path.clone()))
-            .respond_with(ResponseTemplate::new(200).set_body_json(before.clone()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(before))
             .expect(1)
             .mount(&server)
             .await;
@@ -1793,7 +1153,7 @@ mod tests {
                     "disableManagedCrlDistributionPointUrl": true
                 }
             })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(after.clone()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(after))
             .expect(1)
             .mount(&server)
             .await;
@@ -1809,30 +1169,10 @@ mod tests {
         .unwrap();
         let updated = InfisicalClient::new(settings(&server))
             .unwrap()
-            .update_internal_certificate_authority(&project_id, &ca_id, change.clone())
+            .update_internal_certificate_authority(&project_id, &ca_id, change)
             .await
             .unwrap();
-        assert_eq!(updated.name, "renamed-ca");
-
-        let before = internal_ca_from_wire(
-            serde_json::from_value(before).unwrap(),
-            &project_id,
-            Some(&ca_id),
-        )
-        .unwrap();
-        let mut drifted = after;
-        drifted["configuration"]["organization"] = json!("Unexpected");
-        assert_eq!(
-            updated_internal_ca_from_wire(
-                serde_json::from_value(drifted).unwrap(),
-                &project_id,
-                &ca_id,
-                &before,
-                &change,
-            )
-            .unwrap_err(),
-            ResourceError::InvalidCertificateAuthorityResponse
-        );
+        assert_eq!(updated["name"], "renamed-ca");
     }
 
     #[tokio::test]
@@ -1881,8 +1221,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            updated.configuration.crl_distribution_point_urls,
-            ["https://pki.example.test/root.crl"]
+            updated["configuration"]["crlDistributionPointUrls"],
+            json!(["https://pki.example.test/root.crl"])
         );
     }
 
@@ -1914,6 +1254,6 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(deleted.id, CA_ID);
+        assert_eq!(deleted["id"], CA_ID);
     }
 }

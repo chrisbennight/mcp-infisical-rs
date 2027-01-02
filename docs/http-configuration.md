@@ -85,9 +85,7 @@ limits.
 requests across every client clone, including authentication, reads, and
 writes. It defaults to 32 in both HTTP and stdio modes. Waiting for capacity
 consumes the same per-request timeout as network work. An exhausted budget
-rejects that HTTP request before sending it. Bulk KMS private-key preflights
-also have a total deadline and at most eight concurrent reads per batch; they
-share the upstream budget with other work.
+rejects that HTTP request before sending it.
 
 Failed logins pause new login attempts for five seconds; rejected credentials
 pause them for thirty seconds. Upstream `Retry-After` guidance can extend the
@@ -128,26 +126,18 @@ publishes is a coarse bucket count — constant within a bucket and across
 repeated reveals of one value, though values on opposite sides of a bucket
 boundary still publish different counts — and the digest is salted.
 
-`INFISICAL_MCP_FILE_MAX_STAGED_BYTES` bounds aggregate promised and retained
-transfer bytes (default 512 MiB, at least 256 MiB). An output reserves its full
-128 MiB envelope ceiling before upstream work, then releases the unused portion
-after serialization. Requests that need both a secret reference and a
-whole-result file reserve two envelopes. A staged value keeps its charge after
-redemption until the HTTP response body is dropped. An upload can use whatever
-part of this budget is free; failed or cancelled transfers release their
-reservation. A completed upload retains a charge for its allocated buffer,
-including spare capacity after a short upload. Expired staged entries release
-their bytes when swept. Uploaded values leave this accounting when an operation
-consumes them. This limit covers transfer buffers and reservations, not total
-process memory or upstream decoding buffers.
-
-The output reservation is 128 MiB. It accommodates a 16 MiB upstream body, even
-allowing six JSON bytes per decoded byte and another 2 MiB for fixed wrappers
-and identifiers.
-
-Runtime capabilities report both aggregate and per-envelope limits. Large
-whole-result responses exceeding the envelope ceiling fail without an inline
-fallback; reconcile any completed mutation before retrying.
+`INFISICAL_MCP_FILE_MAX_STAGED_BYTES` sets the memory for uploads and downloads
+together (default 512 MiB). A single result file has no size limit of its own.
+Its size is unknown until Infisical has answered, so a call that returns a file
+is refused only when this memory is already used up, before anything is sent to
+Infisical. A result that exists is always kept, even if it goes over the
+setting, because it may be the only copy of a new credential. A download counts
+until its HTTP response body is dropped. An upload can use whatever part is
+free; failed or cancelled uploads release their part. A completed upload counts
+with its whole buffer, including spare capacity after a short upload, until an
+operation uses the value. Expired files release their memory when swept. The
+setting covers transfer buffers, not total process memory or the buffers used to
+decode Infisical's responses.
 
 The plane also carries the reverse direction: `secrets.create` and
 `secrets.update` accept a `secretValueFile` reference in place of an inline

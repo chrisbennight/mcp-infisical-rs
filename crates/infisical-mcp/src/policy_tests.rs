@@ -212,7 +212,7 @@ async fn metadata_gateway_denies_reveal_and_wrong_scope_without_forwarding() {
 }
 
 #[test]
-fn credential_outputs_have_reviewed_envelope_bounds() {
+fn operations_that_return_credentials_are_marked() {
     let reviewed = [
         "identityUniversalAuth.clientSecrets.create",
         "identityTokenAuth.tokens.create",
@@ -231,6 +231,15 @@ fn credential_outputs_have_reviewed_envelope_bounds() {
         "kms.keys.privateKeys.bulkReveal",
         "dynamicSecretLeases.create",
         "secretImports.values.read",
+        "identityKubernetesAuth.get",
+        "identityKubernetesAuth.attach",
+        "identityKubernetesAuth.update",
+        "identityKubernetesAuth.remove",
+        "dynamicSecrets.get",
+        "dynamicSecrets.create",
+        "dynamicSecrets.update",
+        "dynamicSecrets.delete",
+        "certificates.import",
     ]
     .into_iter()
     .collect::<std::collections::BTreeSet<_>>();
@@ -241,6 +250,6 @@ fn credential_outputs_have_reviewed_envelope_bounds() {
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(
         actual, reviewed,
-        "review response size bounds before adding credential delivery"
+        "only operations that return a credential are marked"
     );
 }

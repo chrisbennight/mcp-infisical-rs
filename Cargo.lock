@@ -1307,7 +1307,6 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "fips205",
- "futures-util",
  "httpdate",
  "pem-rfc7468",
  "pkcs8",

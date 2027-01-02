@@ -463,7 +463,7 @@ fn file_settings_from_env() -> Result<Option<FileSettings>, SettingsError> {
         max_staged_bytes: parse_number(
             "INFISICAL_MCP_FILE_MAX_STAGED_BYTES",
             512 * 1024 * 1024,
-            2 * infisical_mcp::files::MAX_ENVELOPE_BYTES,
+            1,
         )?,
     }))
 }

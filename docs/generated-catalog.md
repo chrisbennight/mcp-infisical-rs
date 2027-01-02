@@ -4,7 +4,7 @@ Generated from the executable `operation_policy` and `server_capabilities` expor
 Run `python3 scripts/catalog_summary.py --write` to regenerate;
 catalog validation checks this file for drift.
 
-Schema revision: `2027-01-01.1`. Pinned upstream: `0.160.12`.
+Schema revision: `2027-01-02.1`. Pinned upstream: `0.160.12`.
 
 This build serves **258 operations**. The separate capability ledger has
 **182 implemented** and
@@ -34,7 +34,7 @@ authorization and does not prove every action changes durable configuration.
 
 | Profile | Enabled operations |
 | --- | ---: |
-| `metadata` | 100 |
+| `metadata` | 98 |
 | `secrets` | 56 |
 | `pkiSsh` | 106 |
 | `full` | 258 |
@@ -57,10 +57,10 @@ when the file plane is enabled. Inline errors remain inline.
 | `certificateRequests` | 4 | 1 | 1 | 0 | 3 | 0 |
 | `certificateSyncs` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `certificateTemplates` | 0 | 0 | 0 | 0 | 0 | 1 |
-| `certificates` | 11 | 4 | 4 | 1 | 7 | 0 |
+| `certificates` | 11 | 5 | 5 | 1 | 7 | 0 |
 | `codeSigners` | 23 | 0 | 0 | 0 | 22 | 2 |
 | `dynamicSecretLeases` | 5 | 1 | 1 | 0 | 4 | 1 |
-| `dynamicSecrets` | 5 | 0 | 0 | 0 | 5 | 1 |
+| `dynamicSecrets` | 5 | 4 | 4 | 0 | 5 | 1 |
 | `environments` | 6 | 0 | 0 | 0 | 5 | 0 |
 | `events` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `externalMigrations` | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -73,7 +73,7 @@ when the file plane is enabled. Inline errors remain inline.
 | `identityAzureAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityGcpAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityJwtAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
-| `identityKubernetesAuth` | 4 | 0 | 0 | 0 | 7 | 0 |
+| `identityKubernetesAuth` | 4 | 4 | 4 | 0 | 7 | 0 |
 | `identityLdapAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityOciAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
 | `identityOidcAuth` | 0 | 0 | 0 | 0 | 0 | 1 |
@@ -198,7 +198,7 @@ caller authority, complete lifecycle coverage, or permission to change scope.
 | Task | Source field | Consumer field | Scope to preserve |
 | --- | --- | --- | --- |
 | Project to environment inventory | `projects.list`: `items.[].id` | `environments.list`: `projectId` | Keep the selected project&#x27;s identifier. |
-| Environment to secret metadata | `environments.list`: `environments.items.[].slug` | `secrets.metadata.list`: `environment` | When environments is present, keep the same project and select an exact folder path. |
+| Environment to secret metadata | `environments.list`: `items.[].slug` | `secrets.metadata.list`: `environment` | Keep the same project and select an exact folder path. |
 | Secret metadata to exact reveal | `secrets.metadata.list`: `items.[].secretKey` | `secrets.reveal`: `target.name` | Keep the same project, environment, and normalized folder path. |
 | KMS inventory to exact key | `kms.keys.list`: `items.[].id` | `kms.keys.get`: `keyId` | Keep the same owning project. |
 | Certificate inventory to exact certificate | `certificates.list`: `items.[].id` | `certificates.get`: `certificateId` | Keep the same Certificate Manager project. |

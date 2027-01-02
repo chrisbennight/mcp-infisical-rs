@@ -44,8 +44,7 @@ restart. A consumed download is one transfer attempt, not proof of receipt.
 ## Inventory projects and secret names
 
 1. Find and describe `projects.list`. Retain each project's `id`, `slug`, and
-   organization identity. Use `includeDetails` only when descriptions or embedded
-   environments are useful.
+   organization identity.
 2. Use `environments.list` for the chosen project, then
    `secrets.metadata.list` for one environment and an exact folder path. Leave
    recursion disabled unless descendants are part of the task. Supported tag

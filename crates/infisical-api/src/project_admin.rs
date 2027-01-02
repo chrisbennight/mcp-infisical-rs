@@ -1,11 +1,12 @@
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
-    Environment, EnvironmentId, EnvironmentName, EnvironmentPosition, EnvironmentSlug,
-    InfisicalClient, MutationOperation, NewProjectSlug, PointInTimeVersionLimit, Project,
-    ProjectDescription, ProjectId, ProjectName, ProjectSlug, ReadOperation, ResourceError,
+    EnvironmentId, EnvironmentName, EnvironmentPosition, EnvironmentSlug, InfisicalClient,
+    MutationOperation, NewProjectSlug, PointInTimeVersionLimit, ProjectDescription, ProjectId,
+    ProjectName, ProjectSlug, ReadOperation, ResourceError,
     client::{ApiVersion, Endpoint, sealed},
 };
 
@@ -183,23 +184,13 @@ impl From<ProjectChange> for ProjectChangeWire {
 #[derive(Serialize)]
 struct EmptyBody {}
 
-#[derive(Deserialize)]
-struct ProjectResponse {
-    project: Project,
-}
-
-#[derive(Deserialize)]
-struct OptionalProjectResponse {
-    project: Option<Project>,
-}
-
 struct CreateProject;
 
 impl sealed::Sealed for CreateProject {}
 
 impl MutationOperation for CreateProject {
     type Input = CreateProjectRequest;
-    type Output = ProjectResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -216,7 +207,7 @@ impl sealed::Sealed for UpdateProject {}
 
 impl MutationOperation for UpdateProject {
     type Input = ProjectMutationRequest<ProjectChangeWire>;
-    type Output = ProjectResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -233,7 +224,7 @@ impl sealed::Sealed for DeleteProject {}
 
 impl MutationOperation for DeleteProject {
     type Input = ProjectMutationRequest<EmptyBody>;
-    type Output = OptionalProjectResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -322,18 +313,13 @@ impl From<EnvironmentChange> for EnvironmentChangeWire {
     }
 }
 
-#[derive(Deserialize)]
-struct EnvironmentResponse {
-    environment: Environment,
-}
-
 struct GetEnvironment;
 
 impl sealed::Sealed for GetEnvironment {}
 
 impl ReadOperation for GetEnvironment {
     type Query = GetEnvironmentQuery;
-    type Output = EnvironmentResponse;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         Endpoint::from_segments(
@@ -354,7 +340,7 @@ impl sealed::Sealed for CreateEnvironment {}
 
 impl MutationOperation for CreateEnvironment {
     type Input = CreateEnvironmentRequest;
-    type Output = EnvironmentResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -374,7 +360,7 @@ impl sealed::Sealed for UpdateEnvironment {}
 
 impl MutationOperation for UpdateEnvironment {
     type Input = EnvironmentMutationRequest<EnvironmentChangeWire>;
-    type Output = EnvironmentResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -391,7 +377,7 @@ impl sealed::Sealed for DeleteEnvironment {}
 
 impl MutationOperation for DeleteEnvironment {
     type Input = EnvironmentMutationRequest<EmptyBody>;
-    type Output = EnvironmentResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -408,7 +394,7 @@ impl sealed::Sealed for RestoreEnvironment {}
 
 impl MutationOperation for RestoreEnvironment {
     type Input = EnvironmentMutationRequest<EmptyBody>;
-    type Output = EnvironmentResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -441,14 +427,11 @@ impl InfisicalClient {
     /// # Errors
     ///
     /// Returns a typed client error. The mutation is sent once.
-    pub async fn create_project(
-        &self,
-        creation: ProjectCreation,
-    ) -> Result<Project, ResourceError> {
+    pub async fn create_project(&self, creation: ProjectCreation) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<CreateProject>(&creation.into())
             .await?;
-        Ok(response.project)
+        Ok(response)
     }
 
     /// Apply one exact project change.
@@ -460,14 +443,14 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         change: ProjectChange,
-    ) -> Result<Project, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<UpdateProject>(&ProjectMutationRequest {
                 project_id: project_id.clone(),
                 body: change.into(),
             })
             .await?;
-        Ok(response.project)
+        Ok(response)
     }
 
     /// Soft-delete one exact project.
@@ -477,16 +460,14 @@ impl InfisicalClient {
     /// # Errors
     ///
     /// Returns a typed client error. The mutation is sent once.
-    pub async fn delete_project(&self, project_id: &ProjectId) -> Result<Project, ResourceError> {
+    pub async fn delete_project(&self, project_id: &ProjectId) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<DeleteProject>(&ProjectMutationRequest {
                 project_id: project_id.clone(),
                 body: EmptyBody {},
             })
             .await?;
-        response
-            .project
-            .ok_or(ResourceError::MissingMutationResource)
+        Ok(response)
     }
 
     /// Get one environment by exact project and environment identifiers.
@@ -498,14 +479,14 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         environment_id: &EnvironmentId,
-    ) -> Result<Environment, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_read::<GetEnvironment>(&GetEnvironmentQuery {
                 project_id: project_id.clone(),
                 environment_id: environment_id.clone(),
             })
             .await?;
-        Ok(response.environment)
+        Ok(response)
     }
 
     /// Create one environment at an optional bounded position.
@@ -517,14 +498,14 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         creation: EnvironmentCreation,
-    ) -> Result<Environment, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<CreateEnvironment>(&CreateEnvironmentRequest {
                 project_id: project_id.clone(),
                 body: creation.into(),
             })
             .await?;
-        Ok(response.environment)
+        Ok(response)
     }
 
     /// Apply one exact environment change.
@@ -537,7 +518,7 @@ impl InfisicalClient {
         project_id: &ProjectId,
         environment_id: &EnvironmentId,
         change: EnvironmentChange,
-    ) -> Result<Environment, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<UpdateEnvironment>(&EnvironmentMutationRequest {
                 project_id: project_id.clone(),
@@ -545,7 +526,7 @@ impl InfisicalClient {
                 body: change.into(),
             })
             .await?;
-        Ok(response.environment)
+        Ok(response)
     }
 
     /// Soft-delete one environment.
@@ -559,7 +540,7 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         environment_id: &EnvironmentId,
-    ) -> Result<Environment, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<DeleteEnvironment>(&EnvironmentMutationRequest {
                 project_id: project_id.clone(),
@@ -567,7 +548,7 @@ impl InfisicalClient {
                 body: EmptyBody {},
             })
             .await?;
-        Ok(response.environment)
+        Ok(response)
     }
 
     /// Restore one previously soft-deleted environment.
@@ -579,7 +560,7 @@ impl InfisicalClient {
         &self,
         project_id: &ProjectId,
         environment_id: &EnvironmentId,
-    ) -> Result<Environment, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         let response = self
             .execute_mutation::<RestoreEnvironment>(&EnvironmentMutationRequest {
                 project_id: project_id.clone(),
@@ -587,7 +568,7 @@ impl InfisicalClient {
                 body: EmptyBody {},
             })
             .await?;
-        Ok(response.environment)
+        Ok(response)
     }
 }
 
@@ -746,9 +727,9 @@ mod tests {
             .unwrap();
         let deleted = client.delete_project(&project_id).await.unwrap();
 
-        assert_eq!(created.slug, "payments-prod");
-        assert_eq!(updated.id, "project-1");
-        assert_eq!(deleted.id, "project-1");
+        assert_eq!(created["project"]["slug"], "payments-prod");
+        assert_eq!(updated["project"]["id"], "project-1");
+        assert_eq!(deleted["project"]["id"], "project-1");
     }
 
     #[tokio::test]
@@ -792,11 +773,11 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(fetched.slug, "prod");
-        assert_eq!(created.name, "Production");
-        assert_eq!(updated.name, "Primary");
-        assert_eq!(deleted.id, "env-1");
-        assert_eq!(restored.id, "env-1");
+        assert_eq!(fetched["environment"]["slug"], "prod");
+        assert_eq!(created["environment"]["name"], "Production");
+        assert_eq!(updated["environment"]["name"], "Primary");
+        assert_eq!(deleted["environment"]["id"], "env-1");
+        assert_eq!(restored["environment"]["id"], "env-1");
         let requests = server.received_requests().await.unwrap();
         let delete = requests
             .iter()
