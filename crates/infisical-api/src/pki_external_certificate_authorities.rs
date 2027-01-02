@@ -7,7 +7,7 @@
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::{
     CertificateAuthorityId, CertificateAuthorityName, CertificateAuthorityProjectId,
@@ -50,28 +50,6 @@ impl ExternalCertificateAuthorityProvider {
 pub enum ExternalCertificateAuthorityStatus {
     Active,
     Disabled,
-}
-
-/// One external certificate authority as Infisical returns it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ExternalCertificateAuthority {
-    /// Certificate-authority UUID.
-    pub id: String,
-    /// Owning Certificate Manager project UUID.
-    pub project_id: String,
-    /// Certificate-authority name.
-    pub name: String,
-    /// Provider family.
-    #[serde(rename = "type")]
-    pub provider: ExternalCertificateAuthorityProvider,
-    /// Current status.
-    pub status: String,
-    /// Whether certificates can be issued without a profile, when reported.
-    #[serde(default)]
-    pub enable_direct_issuance: Option<bool>,
-    /// Provider configuration. Infisical leaves credentials out of it.
-    pub configuration: Map<String, Value>,
 }
 
 /// Fields to change on an external certificate authority. Omitted fields stay.
@@ -154,7 +132,7 @@ struct ListExternal;
 impl sealed::Sealed for ListExternal {}
 impl ObservableReadOperation for ListExternal {
     type Query = ListQuery;
-    type Output = Vec<ExternalCertificateAuthority>;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         endpoint(query.provider, None)
@@ -165,7 +143,7 @@ struct GetExternal;
 impl sealed::Sealed for GetExternal {}
 impl ObservableReadOperation for GetExternal {
     type Query = Target;
-    type Output = ExternalCertificateAuthority;
+    type Output = Value;
 
     fn endpoint(query: &Self::Query) -> Endpoint {
         endpoint(query.provider, Some(&query.ca_id))
@@ -176,7 +154,7 @@ struct CreateExternal;
 impl sealed::Sealed for CreateExternal {}
 impl MutationOperation for CreateExternal {
     type Input = CreateRequest;
-    type Output = ExternalCertificateAuthority;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -191,7 +169,7 @@ struct UpdateExternal;
 impl sealed::Sealed for UpdateExternal {}
 impl MutationOperation for UpdateExternal {
     type Input = UpdateRequest;
-    type Output = ExternalCertificateAuthority;
+    type Output = Value;
 
     fn method() -> Method {
         Method::PATCH
@@ -206,7 +184,7 @@ struct DeleteExternal;
 impl sealed::Sealed for DeleteExternal {}
 impl MutationOperation for DeleteExternal {
     type Input = Target;
-    type Output = ExternalCertificateAuthority;
+    type Output = Value;
 
     fn method() -> Method {
         Method::DELETE
@@ -227,7 +205,7 @@ impl InfisicalClient {
         &self,
         provider: ExternalCertificateAuthorityProvider,
         project_id: &CertificateAuthorityProjectId,
-    ) -> Result<Vec<ExternalCertificateAuthority>, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         Ok(self
             .execute_observable_read::<ListExternal>(&ListQuery {
                 provider,
@@ -245,7 +223,7 @@ impl InfisicalClient {
         &self,
         provider: ExternalCertificateAuthorityProvider,
         ca_id: CertificateAuthorityId,
-    ) -> Result<ExternalCertificateAuthority, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         Ok(self
             .execute_observable_read::<GetExternal>(&Target { provider, ca_id })
             .await?)
@@ -263,7 +241,7 @@ impl InfisicalClient {
         name: &CertificateAuthorityName,
         status: ExternalCertificateAuthorityStatus,
         configuration: SensitiveObject,
-    ) -> Result<ExternalCertificateAuthority, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         Ok(self
             .execute_mutation::<CreateExternal>(&CreateRequest {
                 provider,
@@ -286,7 +264,7 @@ impl InfisicalClient {
         provider: ExternalCertificateAuthorityProvider,
         ca_id: CertificateAuthorityId,
         change: ExternalCertificateAuthorityChange,
-    ) -> Result<ExternalCertificateAuthority, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.get_external_certificate_authority(provider, ca_id.clone())
             .await?;
         Ok(self
@@ -307,7 +285,7 @@ impl InfisicalClient {
         &self,
         provider: ExternalCertificateAuthorityProvider,
         ca_id: CertificateAuthorityId,
-    ) -> Result<ExternalCertificateAuthority, ResourceError> {
+    ) -> Result<Value, ResourceError> {
         self.get_external_certificate_authority(provider, ca_id.clone())
             .await?;
         Ok(self

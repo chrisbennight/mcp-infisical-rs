@@ -64,26 +64,19 @@ pub use client::{
     ObservableReadOperation, ReadOperation, TransportErrorKind, error_chain,
 };
 pub use code_signer_governance::{
-    CodeSignerApprovalGrant, CodeSignerApprovalGrantStatus, CodeSignerApprovalPolicy,
-    CodeSignerApprovalPolicyApprover, CodeSignerApprovalPolicyApproverKind,
     CodeSignerApprovalPolicyConstraints, CodeSignerApprovalPolicyReplacement,
-    CodeSignerApprovalPolicyStep, CodeSignerApprovalPolicyStepChange, CodeSignerApprovalRequest,
-    CodeSignerApprovalRequestCreation, CodeSignerApprovalRequestId,
-    CodeSignerApprovalRequestListRequest, CodeSignerApprovalRequestRevocation,
-    CodeSignerApprovalRequestStatus, CodeSignerApprovalRequestStatusFilter,
-    CodeSignerApprovalRequestWindow, CodeSignerEffectiveMember, CodeSignerEffectiveMemberKind,
-    CodeSignerMemberDetails, CodeSignerMemberId, CodeSignerMemberKind, CodeSignerMembership,
-    CodeSignerMembershipMutationReceipt, CodeSignerOperationActorKind, CodeSignerOperationStatus,
-    CodeSignerPermissionMembership, CodeSignerPermissionRule, CodeSignerPermissions,
-    CodeSignerPreApproval, CodeSignerPreApprovalCreation, CodeSignerRole,
-    CodeSignerSigningOperation, CodeSignerSigningOperationListRequest, SignerGovernanceInputError,
+    CodeSignerApprovalPolicyStepChange, CodeSignerApprovalRequestCreation,
+    CodeSignerApprovalRequestId, CodeSignerApprovalRequestListRequest,
+    CodeSignerApprovalRequestStatusFilter, CodeSignerApprovalRequestWindow,
+    CodeSignerEffectiveMemberKind, CodeSignerMemberId, CodeSignerMemberKind,
+    CodeSignerOperationActorKind, CodeSignerOperationStatus, CodeSignerPreApprovalCreation,
+    CodeSignerRole, CodeSignerSigningOperationListRequest, SignerGovernanceInputError,
 };
 pub use code_signers::{
-    CodeSigner, CodeSignerCertificate, CodeSignerCertificateId, CodeSignerCertificateReissue,
-    CodeSignerCertificateSource, CodeSignerChange, CodeSignerCreation, CodeSignerDescriptionChange,
-    CodeSignerDesiredStatus, CodeSignerId, CodeSignerInputError, CodeSignerListRequest,
-    CodeSignerName, CodeSignerPublicKey, CodeSignerRenewBeforeChange, CodeSignerSignature,
-    CodeSignerStatus, CodeSigningAlgorithm, CodeSigningClientMetadata, CodeSigningData,
+    CodeSignerCertificateId, CodeSignerCertificateReissue, CodeSignerCertificateSource,
+    CodeSignerChange, CodeSignerCreation, CodeSignerDescriptionChange, CodeSignerDesiredStatus,
+    CodeSignerId, CodeSignerInputError, CodeSignerListRequest, CodeSignerName,
+    CodeSignerRenewBeforeChange, CodeSigningAlgorithm, CodeSigningClientMetadata, CodeSigningData,
 };
 pub use dynamic_secret_sql::{
     SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
@@ -129,39 +122,33 @@ pub use pagination::{Page, PageRequest, PaginationError};
 pub use pki_certificate_authorities::{
     CertificateAuthorityId, CertificateAuthorityInputError, CertificateAuthorityName,
     CertificateAuthorityProjectId, CertificateAuthorityStatus, CertificateAuthoritySubject,
-    CertificateAuthoritySummary, CertificateAuthorityType, CertificateKeyAlgorithm,
-    InternalCertificateAuthority, InternalCertificateAuthorityChange,
-    InternalCertificateAuthorityConfiguration, InternalCertificateAuthorityCreation,
-    InternalCertificateAuthorityType,
+    CertificateKeyAlgorithm, InternalCertificateAuthorityChange,
+    InternalCertificateAuthorityCreation, InternalCertificateAuthorityType,
 };
 pub use pki_certificate_issuance::{
     CertificateIssuance, CertificateIssuanceAttributes, CertificateIssuanceBasicConstraints,
     CertificateIssuanceInputError, CertificateIssuanceMetadata, CertificateIssuanceMethod,
-    CertificateIssuanceOutcome, CertificateIssuanceSan, CertificateIssuanceValidity,
-    IssuedCertificate,
+    CertificateIssuanceSan, CertificateIssuanceValidity,
 };
 pub use pki_certificate_operations::{
-    CertificateAuthorityCertificate, CertificateAuthorityCertificateGeneration,
-    CertificateAuthorityCertificateImport, CertificateAuthorityCertificateInputError,
-    CertificateAuthorityCertificateRenewal, CertificateAuthorityCrl, CertificateAuthorityCsr,
-    CertificateAuthorityImportReceipt, CertificateAuthoritySignedIntermediate,
+    CertificateAuthorityCertificateGeneration, CertificateAuthorityCertificateImport,
+    CertificateAuthorityCertificateInputError, CertificateAuthorityCertificateRenewal,
     CertificateAuthoritySigningRequest,
 };
 pub use pki_certificate_policies::{
-    CertificatePolicy, CertificatePolicyAlgorithms, CertificatePolicyBasicConstraints,
-    CertificatePolicyChange, CertificatePolicyCreation, CertificatePolicyFieldChange,
-    CertificatePolicyInputError, CertificatePolicyKeyAlgorithm, CertificatePolicyListRequest,
-    CertificatePolicyMaxValidity, CertificatePolicySanType, CertificatePolicySignatureAlgorithm,
-    CertificatePolicyState, CertificatePolicySubjectAttribute, CertificatePolicyUsageRule,
-    CertificatePolicyValidity, CertificatePolicyValueRule,
+    CertificatePolicyAlgorithms, CertificatePolicyBasicConstraints, CertificatePolicyChange,
+    CertificatePolicyCreation, CertificatePolicyFieldChange, CertificatePolicyInputError,
+    CertificatePolicyKeyAlgorithm, CertificatePolicyListRequest, CertificatePolicyMaxValidity,
+    CertificatePolicySanType, CertificatePolicySignatureAlgorithm, CertificatePolicyState,
+    CertificatePolicySubjectAttribute, CertificatePolicyUsageRule, CertificatePolicyValidity,
+    CertificatePolicyValueRule,
 };
 pub use pki_certificate_profiles::{
-    CertificateExtendedKeyUsage, CertificateKeyUsage, CertificatePolicyId, CertificateProfile,
-    CertificateProfileAcmeChange, CertificateProfileApplicationId, CertificateProfileBundle,
-    CertificateProfileCertificate, CertificateProfileCertificateListRequest,
-    CertificateProfileCertificateStatus, CertificateProfileChange, CertificateProfileCreation,
-    CertificateProfileDefaults, CertificateProfileDefaultsChange,
-    CertificateProfileDescriptionChange, CertificateProfileEabSecret,
+    CertificateExtendedKeyUsage, CertificateKeyUsage, CertificatePolicyId,
+    CertificateProfileAcmeChange, CertificateProfileApplicationId,
+    CertificateProfileCertificateListRequest, CertificateProfileCertificateStatus,
+    CertificateProfileChange, CertificateProfileCreation, CertificateProfileDefaults,
+    CertificateProfileDefaultsChange, CertificateProfileDescriptionChange,
     CertificateProfileEnrollmentChange, CertificateProfileEnrollmentConfiguration,
     CertificateProfileEnrollmentType, CertificateProfileExternalConfig,
     CertificateProfileExternalConfigChange, CertificateProfileId, CertificateProfileInputError,
@@ -169,21 +156,17 @@ pub use pki_certificate_profiles::{
     CertificateProfileScepChallengeType, CertificateProfileSlug, CertificateSignatureAlgorithm,
 };
 pub use pki_certificate_requests::{
-    CertificateRequest, CertificateRequestCancellation, CertificateRequestCertificate,
     CertificateRequestId, CertificateRequestInputError, CertificateRequestListRequest,
-    CertificateRequestMaterial, CertificateRequestSort, CertificateRequestSortOrder,
-    CertificateRequestStatus,
+    CertificateRequestSort, CertificateRequestSortOrder, CertificateRequestStatus,
 };
 pub use pki_certificates::{
-    Certificate, CertificateBundle, CertificateId, CertificateImport, CertificateInputError,
-    CertificateInventorySort, CertificateInventorySortOrder, CertificateListRequest,
-    CertificatePrivateKey, CertificatePublicMaterial, CertificateRenewBeforeDays,
-    CertificateRenewalConfiguration, CertificateRenewalConfigurationChange, CertificateRevocation,
-    CertificateRevocationReason, CertificateStatus, RenewedCertificate,
+    CertificateId, CertificateImport, CertificateInputError, CertificateInventorySort,
+    CertificateInventorySortOrder, CertificateListRequest, CertificateRenewBeforeDays,
+    CertificateRenewalConfigurationChange, CertificateRevocationReason, CertificateStatus,
 };
 pub use pki_external_certificate_authorities::{
-    ExternalCertificateAuthority, ExternalCertificateAuthorityChange,
-    ExternalCertificateAuthorityProvider, ExternalCertificateAuthorityStatus,
+    ExternalCertificateAuthorityChange, ExternalCertificateAuthorityProvider,
+    ExternalCertificateAuthorityStatus,
 };
 pub use project_admin::{
     EnvironmentChange, EnvironmentCreation, ProjectChange, ProjectCreation, ProjectKind,

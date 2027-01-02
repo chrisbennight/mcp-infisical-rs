@@ -423,50 +423,31 @@ execution. Writes and the final bulk export are never automatically replayed.
 ## Certificate-authority inventory and internal lifecycle
 
 `certificateAuthorities.list` uses the pinned general
-`GET /api/v1/cert-manager/ca` route to return bounded value-free metadata across
-the closed internal, ACME, Azure AD CS, AWS PCA, DigiCert, AWS ACM Public CA,
-Venafi TPP, and GoDaddy provider families. The complete provider configuration
-is discarded before the public type is built, so credentials and arbitrary
-provider fields cannot enter an MCP result.
+`GET /api/v1/cert-manager/ca` route and covers the internal, ACME, Azure AD CS,
+AWS PCA, DigiCert, AWS ACM Public CA, Venafi TPP, and GoDaddy provider
+families.
 
 The fourteen `certificateAuthorities.internal.*` tools cover internal-provider
 list, exact get, create, update, delete, CSR, certificate history, active and
 historical certificate retrieval, generation, renewal, intermediate signing,
-certificate import, and CRL routes. Reads validate
-the explicit Certificate Manager project on every returned CA and use the
-non-replaying observable-read path because Infisical records audit events.
-Outputs include bounded subject, hierarchy, key-algorithm, validity,
-path-length, certificate-ID, serial-number, and CRL-distribution metadata but
-never the encrypted private key returned internally by Infisical.
+certificate import, and CRL routes. Results are Infisical's JSON reply
+unchanged. Operations on one authority first read it and check that it belongs
+to the stated project. Reads are sent once because Infisical records audit
+events.
 
-Creation requires an existing Certificate Manager project and sends one
-non-replayed mutation. Root and intermediate inputs use closed hierarchy and
-key-algorithm enums plus a bounded subject. A root can be created pending
-without validity or active with `notAfter` and an optional `notBefore`;
-`notBefore` without `notAfter` is rejected because the pinned service ignores
-it. Intermediate creation rejects root validity and path-length fields. SLH-DSA
-algorithms remain output-compatible but are rejected for creation exactly as
-the pinned service requires; Infisical enforces plan entitlement for ML-DSA
+A root can be created pending without validity or active with `notAfter` and an
+optional `notBefore`; `notBefore` without `notAfter` is rejected because the
+pinned service ignores it. Intermediate creation rejects root validity and
+path-length fields. SLH-DSA algorithms are rejected for creation exactly as the
+pinned service requires; Infisical enforces plan entitlement for ML-DSA
 algorithms.
 
-Update accepts only a non-empty complete desired name, lifecycle state, CRL
-distribution-point set, or managed-distribution-point flag. It performs an
-audited exact read before the mutation and requires the complete response to
-equal that snapshot with only the requested fields changed. Delete likewise
-preflights ownership and accepts only the exact deleted snapshot in response.
-
-Every certificate read first proves that the supplied Certificate Manager
-project owns the internal CA, then uses one audited non-replayed GET. PEM
-certificates, issuer chains, PKCS #10 CSRs, and CRLs have explicit size and
-structure bounds; certificate identifiers, serials, versions, timestamps, and
-path lengths are validated before serialization. Generation additionally
-preflights an optional parent CA in the same project. Initial generation and
-import require the target to be `pending-certificate` with no active
-certificate; renewal and signing require an active certificate. Intermediate
-signing verifies the PKCS #10 proof-of-possession signature, including the
-pinned ML-DSA families, before contacting Infisical. Imported certificates must
-assert CA Basic Constraints and `keyCertSign`; import has no private-key field.
-Every mutation sends exactly one request.
+Initial generation and import require the target to be `pending-certificate`,
+because Infisical would otherwise replace the installed certificate.
+Intermediate signing verifies the PKCS #10 proof-of-possession signature before
+contacting Infisical. Imported certificates must assert CA Basic Constraints
+and `keyCertSign`; import has no private-key field. Every mutation sends
+exactly one request.
 
 `certificateAuthorities.external.*` lists, gets, creates, updates, and deletes
 certificate authorities run by an external provider: ACME, Azure AD CS, AWS
@@ -474,35 +455,27 @@ PCA, DigiCert, AWS ACM public CA, Venafi TPP, or GoDaddy. Infisical validates
 each provider's `configuration` and leaves credentials out of results.
 Installing external certificates, signing-configuration and auto-renewal
 configuration, the unauthenticated public DER route, and deprecated
-`/api/v1/pki` routes remain explicit unavailable capabilities. All fifteen CA
+`/api/v1/pki` routes remain explicit unavailable capabilities. All CA
 operations are reached through executors the manifest classifies high risk:
 reads disclose privileged PKI topology and create audit events, while mutations
 create, change, or permanently remove trust material.
 
 ## Certificate-policy lifecycle
 
-`certificatePolicies.list`, `certificatePolicies.get`, and
+`certificatePolicies.list`, `certificatePolicies.get`,
 `certificatePolicies.create`, `certificatePolicies.update`, and
 `certificatePolicies.delete` use the project-scoped policy routes in the
 [pinned certificate-policy router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-policy-router.ts).
-List accepts bounded offset, limit, and optional search inputs. Exact reads bind
-the returned policy to both the requested policy ID and Certificate Manager
-project.
+Results are Infisical's JSON reply unchanged. Get, update, and delete check
+that the policy belongs to the stated project.
 
-The typed result includes the policy's subject and SAN rules, key and extended
-key usages, allowed algorithms, maximum validity, basic constraints, name,
-description, and timestamps. Creation and update accept those rule families
-through closed enums and bounded collections. They validate duplicate or
-contradictory rules before an upstream call. Update distinguishes omitted basic
-constraints from their explicit clearing, rejects empty changes, and proves
-exact project ownership before its single mutation. Delete also needs an exact
-ownership preflight before its single request. When the pinned service rejects
-deletion because a policy is still referenced, the tool returns corrective
-guidance without forwarding dependent profile names; the behavior is defined by
-the pinned [policy
-service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/certificate-policy/certificate-policy-service.ts).
-The validation contract follows the pinned [policy
+Creation and update accept subject, SAN, key-usage, algorithm, validity, and
+basic-constraint rules. Duplicate or contradictory rules are rejected before an
+upstream call, following the pinned [policy
 schemas](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/certificate-policy/certificate-policy-schemas.ts).
+Update distinguishes omitted basic constraints from their explicit clearing and
+rejects empty changes. Infisical refuses to delete a policy that a profile
+still uses.
 
 Policy reads are audited and therefore use the audited-read executor. Creation
 and update use the write executor; delete uses the destructive executor. The
@@ -510,52 +483,36 @@ mutation contracts follow the
 published [update](https://infisical.com/docs/api-reference/endpoints/certificate-policies/update)
 and [delete](https://infisical.com/docs/api-reference/endpoints/certificate-policies/delete)
 routes as pinned to the repository's supported Infisical version.
-Certificate-profile creation reuses the same exact policy read and ownership
-validation instead of maintaining a separate reduced response contract.
 
 ## Certificate inventory
 
-`certificates.list` and `certificates.get` use the project-scoped search route
-in the pinned
-[project router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/project-router.ts).
-The list operation accepts bounded pagination plus optional search, lifecycle,
-profile, authority, application, key-algorithm, and ordering filters. Exact
-retrieval searches for the certificate UUID and accepts only an exact ID and
-project match.
+`certificates.list` uses the project-scoped search route in the pinned
+[project router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/project-router.ts)
+with pagination plus optional search, lifecycle, profile, authority,
+application, key-algorithm, and ordering filters. `certificates.get` reads one
+certificate by ID and checks that it belongs to the stated project. Results are
+Infisical's JSON reply unchanged; these routes do not send certificate or
+private-key PEM.
 
-Results contain certificate identity, ownership, names, serial and validity
-metadata, revocation state, key and signature algorithms, key usages, CA status,
-related profile, authority, and application identifiers when present, and
-Infisical's `hasPrivateKey` result. Certificate PEM, issuer-chain PEM, and
-private keys are not represented in either output schema. The response contract
-follows the pinned
-[certificate schema](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/db/schemas/certificates.ts)
-and the search route's `hasPrivateKey` extension.
-
-Because the upstream search is an audited POST, it uses the audited-read MCP
-executor and is sent once without authentication replay.
+Both are audited, so they use the audited-read MCP executor and are sent once
+without authentication replay.
 
 ## Certificate material transfer
 
 `certificates.import` consumes the leaf certificate, optional private key, and
 optional issuer chain from governed upload references. The leaf, chain, and key
-must agree before the single import mutation; the response and project
-inventory are then reconciled by certificate serial. This follows Infisical's
-[import
-contract](https://infisical.com/docs/api-reference/endpoints/certificates/import-certificate).
-The explicit project UUID is supplied to the request pre-validation hook rather
-than relying on its cookie or organization fallback, matching the pinned
-[Certificate Manager project
-resolver](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/plugins/inject-cert-manager-project-id.ts).
+must agree before the single import mutation. The reply is Infisical's, except
+that `privateKeyConfigured` stands for the private key it echoes back. This
+follows Infisical's
+[import contract](https://infisical.com/docs/api-reference/endpoints/certificates/import-certificate).
 
 `certificates.certificate.get` returns the public leaf and issuer chain through
 Infisical's [certificate-body
-route](https://infisical.com/docs/api-reference/endpoints/certificates/cert-body)
-after binding the material to the selected project inventory record. Their
-private-key value uses governed reference delivery by default when the transfer
-plane is configured; inline delivery remains an explicit caller choice. The
-private key is checked against the selected leaf. These operations follow the
-published
+route](https://infisical.com/docs/api-reference/endpoints/certificates/cert-body).
+`certificates.bundle.reveal` and `certificates.privateKey.reveal` return the
+private key, by governed reference when the transfer plane is configured; inline
+delivery remains an explicit caller choice. All three first check that the
+certificate belongs to the stated project. They follow the published
 [bundle](https://infisical.com/docs/api-reference/endpoints/certificates/bundle)
 and
 [private-key](https://infisical.com/docs/api-reference/endpoints/certificates/private-key)
@@ -564,25 +521,21 @@ routes.
 ## Certificate issuance
 
 `certificates.issue` uses Infisical's canonical profile issuance route and
-accepts either typed managed-key attributes or one validated signed PKCS #10
-CSR. It proves that the selected profile belongs to the supplied project and
-uses API enrollment before sending the mutation. Subject fields, typed SANs,
-usages, algorithms, validity, CA constraints, application scope, and non-secret
-metadata are bounded before that preflight. This contract follows the pinned
+accepts either managed-key attributes or one signed PKCS #10 CSR. It checks
+that the selected profile belongs to the supplied project before sending the
+mutation; Infisical requires API enrollment. This contract follows the pinned
 [certificate
 router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-router.ts)
 and [resource-metadata
 schema](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/resource-metadata/resource-metadata-schema.ts).
 
-An immediate managed result is accepted only when its leaf, reported serial,
-requested subject and SANs, and generated private key agree. A CSR result must
-preserve the CSR subject and public key and cannot return a private key. An
-approval or validation workflow instead returns a typed pending request
-reference without certificate material or upstream message text. Immediate
-private keys are inline unless the HTTP file-transfer extension is configured. The mutation is sent
-once; an indeterminate transport or response outcome tells the caller to
-reconcile through certificate-request inventory before deciding whether to
-issue again.
+The reply is Infisical's JSON unchanged: `certificate` holds the material when
+it was issued at once, and `certificateRequestId` and `status` describe the
+request, also when it waits for approval or validation. The private key in
+`certificate.privateKey` is delivered by file when the HTTP file-transfer
+extension is configured, and inline otherwise. The mutation is sent once; after
+an unknown outcome, look for the request in the certificate-request inventory
+before issuing again.
 
 The older issue and sign route variants remain superseded by this profile-based
 route rather than becoming parallel issuance contracts.
@@ -593,65 +546,41 @@ route rather than becoming parallel issuance contracts.
 `certificates.renewalConfiguration.update`, and `certificates.delete` expose
 the four distinct lifecycle mutations in the pinned [certificate
 router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-router.ts).
-Each operation first finds the exact end-entity certificate through
-project-scoped inventory. Renewal and renewal-configuration changes
-additionally require an active API-enrolled certificate whose managed private
-key and profile are present. Revocation accepts the reason codes defined by
-[RFC 5280 section 5.3.1](https://www.rfc-editor.org/rfc/rfc5280#section-5.3.1)
-and requires an active certificate. Revocation invalidates trust, and deletion
-removes the inventory record.
+Each operation first reads the certificate and checks that it belongs to the
+stated project. Infisical enforces the state and enrollment each change needs.
+Revocation accepts the reason codes defined by
+[RFC 5280 section 5.3.1](https://www.rfc-editor.org/rfc/rfc5280#section-5.3.1).
+Revocation invalidates trust, and deletion removes the inventory record.
 
 The pinned renewal route preserves the certificate attributes and accepts only
-`removeRootsFromChain`; newer optional renewal controls are not inferred for
-the v0.160.12 contract. A renewal response is accepted only when it identifies
-a new certificate and request, reports a different matching serial, preserves
-the source subject names and available key-algorithm and usage metadata, returns
-a currently valid linked issuer chain, and supplies a private key matching the
-renewed leaf. The returned certificate ID is then reconciled through project
-inventory and must retain the source profile and certificate authority before
-the result is reported.
-That private key is inline unless the HTTP file-transfer extension is configured. Configuration
-changes are closed to setting the documented lead-time range or disabling
-automatic renewal, and their response must reflect the requested setting.
-Revocation checks the returned serial and timestamp; deletion checks the
-returned certificate identity, serial, and lifecycle state.
+`removeRootsFromChain`. Results are Infisical's JSON reply unchanged; the
+renewed private key is inline unless the HTTP file-transfer extension is
+configured. Configuration changes set the documented lead-time range or disable
+automatic renewal.
 The published endpoint references are [renew](https://infisical.com/docs/api-reference/endpoints/certificates/renew),
 [revoke](https://infisical.com/docs/api-reference/endpoints/certificates/revoke),
 [update configuration](https://infisical.com/docs/api-reference/endpoints/certificates/update-config),
 and [delete](https://infisical.com/docs/api-reference/endpoints/certificates/delete).
 
-Each mutation is sent once. An indeterminate transport or response failure
-returns operation-specific reconciliation guidance instead of replaying the
-mutation.
+Each mutation is sent once and is not replayed after an unknown outcome.
 
 ## Certificate-request observation
 
-`certificateRequests.list` returns a bounded project-scoped status page from
-the pinned canonical request-search route. `certificateRequests.get` scans the
-same project inventory for one exact request ID. Both discard upstream error
-and pending messages and omit certificate bodies and private keys. Filters are
-limited to fields the response can verify: common-name or SAN search, status,
-creation window, profile IDs, and the route's closed sort fields.
+`certificateRequests.list` returns a project-scoped page from the pinned
+request-search route, filtered by common name or SAN, status, creation window,
+and profile IDs. `certificateRequests.get` looks through the same inventory for
+one request ID, because the direct route would also return the private key.
+Both return Infisical's record unchanged, including its error and pending
+messages.
 
-`certificateRequests.result.reveal` first finds the exact request in that
-project and requires its issued certificate ID and serial before calling the
-exact result route. The result must preserve those identifiers, common name,
-SAN values, and timestamps; the returned PEM leaf is parsed and its serial is
-checked. The pinned search route
-[serializes stored typed SANs as comma-joined values](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-router.ts#L684-L765),
-while the
-[exact result contract omits SANs](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-router.ts#L411-L471),
-so this check does not infer a GeneralName type that Infisical did not return.
-A returned PKCS#8 private key must match the leaf public key. The key uses the
-same governed reveal delivery behavior as other secret-bearing operations and
-defaults to an out-of-context reference when the transfer plane is configured.
-CSR-based results without a returned private key do not create an empty secret
-file.
+`certificateRequests.result.reveal` first finds the request in that project and
+then returns the reply of the result route. A returned private key uses the same
+governed delivery as other secret-bearing operations. Results without a private
+key do not create a secret file.
 
-`certificateRequests.cancel` finds the request in project inventory, accepts
-only pending or pending-validation state, and sends the bodyless cancellation
-once. A race that settles the request first is returned as a definitive
-non-cancellation rather than retried. The contracts follow the pinned
+`certificateRequests.cancel` finds the request in project inventory and sends
+the bodyless cancellation once. `cancelled: false` means the request was already
+settled. The contracts follow the pinned
 [certificate
 router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-router.ts)
 and [certificate-request
@@ -672,51 +601,31 @@ pinned v0.160.12 Certificate Manager router:
 - `GET /api/v1/cert-manager/certificate-profiles/:id/certificates/latest-active-bundle`
 - `GET /api/v1/cert-manager/certificate-profiles/:id/acme/eab-secret/reveal`
 
-Creation supports closed API, EST, ACME, and SCEP enrollment variants. It
-validates the Certificate Manager project, policy ownership, optional CA
-ownership, issuer/enrollment compatibility, defaults, and provider-specific
-configuration before one mutation. Self-signed issuance is restricted to API
-enrollment. An Azure AD CS template requires an Azure AD CS-backed CA, and
-every certificate in an EST bootstrap chain must assert CA Basic Constraints
-and `keyCertSign`. EST passphrases and SCEP challenge passwords deserialize
-directly into zeroizing values.
+Creation supports API, EST, ACME, and SCEP enrollment. Issuer and enrollment
+compatibility, defaults, and the certificates of an EST bootstrap chain are
+checked in the input; Infisical checks the referenced policy and CA.
+Self-signed issuance is restricted to API enrollment. EST passphrases and SCEP
+challenge passwords deserialize directly into zeroizing values.
 
-The pinned PATCH route cannot safely switch enrollment families: its service
-only updates a configuration row that already exists and does not create the
-new family’s row. The update tool therefore supports non-empty metadata,
-defaults, public external configuration, and same-family enrollment changes. A
-partial defaults object sends only supplied fields; for example, `{"ttlDays":
-365}` does not send null subject names or algorithms. `clearDefaults: true`
-still sends an explicit null for the whole defaults object. Basic constraints
-use `isCa` in tool inputs and Infisical's `isCA` spelling in upstream requests
-and returned metadata. It preflights exact profile ownership and re-reads
-configuration after a same-family change so the public fields must reflect the
-request. Delete accepts only the preflighted core profile snapshot in response.
-SCEP challenge-mode transitions are rejected because the PATCH contract cannot
-coherently prove creation or removal of the mode-specific stored password;
-same-mode SCEP policy changes remain supported.
+The pinned PATCH route only updates the settings of the enrollment type the
+profile already has and ignores settings of another type without an error. The
+update tool therefore first reads the profile, checks its project, and requires
+supplied enrollment settings to match its type. A partial defaults object sends
+only supplied fields; for example, `{"ttlDays": 365}` does not send null subject
+names or algorithms. `clearDefaults: true` still sends an explicit null for the
+whole defaults object. Basic constraints use `isCa` in tool inputs and
+Infisical's `isCA` spelling in upstream requests and replies.
 
-List and exact reads expose bounded profile, policy, CA, metrics, defaults, and
-enrollment metadata. The upstream list response may contain an EST passphrase;
-the client consumes it into a zeroizing value and discards it before building
-the MCP result. Returned list rows must match every requested enrollment,
-issuer, CA, and application filter. Application membership is independently
-verified through the pinned application-profile relationship route; nested CA
-references use closed state and provider enums and remain bound to the
-profile's scoped CA ID. PEM inputs and responses accept one terminal LF or CRLF
-and cross the MCP boundary without that line ending. Issued-certificate listing
-validates IDs, serials, timestamps, requested state, and pagination. Only the
-latest-bundle and ACME EAB tool serializers can expose the private key or EAB
-secret. Before a latest bundle crosses that boundary, the client verifies the
-leaf certificate against its PKCS#8 private key and serial and
-cryptographically links every supplied CA certificate in issuer order; the leaf
-and every issuer must also be within their validity periods. All nine
-operations are reached through executors the manifest classifies high risk and
-PII-bearing, because every GET is audited. The six profile-returning
-operations, issued-certificate listing, and latest-bundle reveal carry personal
-data because subject fields and certificate contents can identify people. The
-ACME EAB secret reveal returns no such content, but it is reached through the
-same executor and therefore shares that executor's classification.
+Results are Infisical's JSON reply unchanged, with one exception: the list route
+sends the stored hash of an EST passphrase, and `passphraseConfigured` stands in
+its place. The latest-bundle and ACME EAB operations return the private key and
+the EAB secret through governed delivery. Get, update, delete, and the
+operations on a profile's certificates first check that the profile belongs to
+the stated project.
+
+All nine operations are reached through executors the manifest classifies high
+risk and PII-bearing, because every GET is audited and subject fields and
+certificate contents can identify people.
 
 ## SSH Access administration
 
@@ -830,62 +739,33 @@ pinned v0.160.12 Certificate Manager router:
 - `POST /api/v1/cert-manager/signers/:signerId/requests/:requestId/revoke`
 - `GET /api/v1/cert-manager/signers/:signerId/operations`
 
-List responses must reconcile page length, offset, limit, and `totalCount`; an
-empty or short page is accepted only when the reported collection is exhausted.
+Results are Infisical's JSON reply unchanged. Every operation on a signer first
+reads it and checks that it belongs to the stated project.
 
-Creation accepts either a currently valid, non-CA, same-project certificate
-with code-signing extended key usage and an Infisical-held private key, or a
-fresh certificate from an active same-project internal CA. The existing path
-reuses the typed project inventory lookup before mutation, matching the pinned
-[signer service precondition](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/signer/signer-service.ts).
-Internal issuance validates CA ownership, lifecycle state, RSA/ECDSA algorithm,
-common name, validity, and renew-before ordering.
-External-CA issuance and reissue remain explicit unavailable capabilities with
-the other skipped provider families.
+Creation accepts either an existing certificate of the project or a fresh
+certificate from an internal CA; Infisical checks that the certificate can sign
+code, following the pinned
+[signer service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/signer/signer-service.ts).
+Issuance from a CA and reissue first check that the CA is internal: external-CA
+issuance and reissue remain explicit unavailable capabilities.
 
 Direct member administration accepts only user, machine-identity, or group UUIDs
-and built-in signer roles. Role replacement and removal first prove the exact
-direct membership; effective membership expands only users and identities and
-reports group provenance without exposing arbitrary upstream objects. Effective
-permissions normalize the packed CASL rules into bounded actions and subjects;
-arbitrary conditions are deliberately reduced to a `conditional` marker rather
-than crossing the MCP boundary.
+and built-in signer roles. Effective membership expands groups into users and
+identities. Effective permissions are returned in Infisical's packed form,
+including conditions.
 
-Approval-policy replacement is complete rather than patch-like: ordered steps,
-eligible user/group approvers, signing count, and time-window constraints are
-validated against active non-auditor signer memberships before one PUT.
-Approval requests must ask for a finite signing count, a finite time window, or
-both, and cannot exceed the observed policy. Administrator pre-approval
-additionally proves an effective non-auditor grantee and binds the returned
-request and grant to that principal. Revocation binds the returned receipt to
-the exact request. Operation history omits data hashes, client metadata, and
-upstream error text while retaining bounded attribution and approval-grant
-identifiers.
+Approval-policy replacement is complete rather than patch-like. Approval
+requests must ask for a finite signing count, a finite time window, or both;
+Infisical checks them against the policy and checks approvers and grantees
+against the signer's members. Operation history includes data hashes, client
+metadata, and error text.
 
-Update is non-empty and cannot confuse omission with clearing. Omitted name,
-description, renewal window, and status must remain equal to the preflight
-snapshot. Status changes must be real transitions; enabling is accepted only
-from disabled state with an attached certificate. Reissue is restricted to
-internal CAs. Active signers retain their subject and validity, while pending
-or failed signers may set missing values. The returned resource must belong to
-the requested project and match the exact signer ID. Non-delete mutations
-additionally reflect the requested or preserved certificate, CA, state, and
-key-family invariants.
-
-Signing accepts canonical padded base64 containing at most 128 decoded bytes;
-the domain value plus its decoded and re-encoded validation buffers
-zeroize on drop.
-RSA and ECDSA algorithm families must match the signer key. Digest mode accepts
-only exact SHA-256, SHA-384, or SHA-512 lengths for RSA PKCS #1 v1.5 or ECDSA;
-RSA-PSS requires message mode. The attached certificate must be active, within
-its validity interval, and report the exact signer key algorithm. Submitted
-data is zeroizing, is never emitted by MCP, and the mutation is
-attempted once. Signature, algorithm, and signer ID must exactly reflect the
-request. Certificate export validates a
-single non-CA PEM leaf, and public-key export accepts only bounded canonical
-base64 DER whose RSA modulus size or EC curve matches the signer and whose bytes
-exactly match the attached leaf certificate `SubjectPublicKeyInfo`. The output
-reports the validated exact signer key algorithm.
+Update rejects an empty change and distinguishes omission from clearing. Signing
+accepts canonical padded base64 containing at most 128 decoded bytes, held in
+zeroizing buffers. Digest mode accepts only exact SHA-256, SHA-384, or SHA-512
+lengths for RSA PKCS #1 v1.5 or ECDSA; RSA-PSS requires message mode. Each
+mutation is attempted once. Public-key export reports the algorithm as Infisical
+does, which names `RSA_4096` for any RSA key.
 
 The operational and governance tools together form the complete signer surface
 described above. All twenty-three operations are reached through executors the manifest

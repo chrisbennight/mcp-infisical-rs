@@ -1,25 +1,23 @@
-use std::{
-    collections::HashSet,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use aws_lc_rs::signature::{
     ECDSA_P521_SHA512_ASN1, ML_DSA_44, ML_DSA_65, ML_DSA_87, UnparsedPublicKey,
     VerificationAlgorithm,
 };
 use reqwest::Method;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+
+use serde::Serialize;
+use serde_json::Value;
 use thiserror::Error;
-use x509_parser::prelude::{FromDer, X509CertificationRequest, parse_x509_crl};
+use x509_parser::prelude::{FromDer, X509CertificationRequest};
 
 use crate::{
-    CertificateAuthorityId, CertificateAuthorityProjectId, CertificateAuthorityStatus,
-    InfisicalClient, InternalCertificateAuthority, InternalCertificateAuthorityType,
-    MutationOperation, ObservableReadOperation, ResourceError,
+    CertificateAuthorityId, CertificateAuthorityProjectId, InfisicalClient, MutationOperation,
+    ObservableReadOperation, ResourceError,
     certificate::{is_valid_ca_signing_certificate_bundle, normalize_pem},
     client::{ApiVersion, Endpoint, sealed},
-    resources::{is_text, is_uuid, utc_timestamp_millis},
+    reply::require,
+    resources::utc_timestamp_millis,
 };
 
 /// Input validation failures for internal-CA certificate operations.
@@ -39,70 +37,6 @@ pub enum CertificateAuthorityCertificateInputError {
     InvalidCsr,
     #[error("certificate and chain must be bounded CA certificate PEM bundles")]
     InvalidCertificatePem,
-}
-
-/// One validated CSR retained by an internal CA.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct CertificateAuthorityCsr {
-    /// PKCS #10 PEM document.
-    pub csr: String,
-}
-
-/// Validated CA certificate material and version metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CertificateAuthorityCertificate {
-    /// PEM-encoded CA certificate.
-    pub certificate: String,
-    /// PEM-encoded issuer chain, or an empty string when upstream has no chain.
-    pub certificate_chain: String,
-    /// Bounded hexadecimal serial number.
-    pub serial_number: String,
-    /// Canonical CA certificate UUID.
-    pub certificate_id: String,
-    /// Validity start for a historical certificate when returned upstream.
-    pub not_before: Option<String>,
-    /// Validity end for a historical certificate when returned upstream.
-    pub not_after: Option<String>,
-    /// Historical basic-constraints path length when returned upstream.
-    pub max_path_length: Option<i16>,
-    /// Canonical parent CA UUID for an intermediate certificate.
-    pub parent_ca_id: Option<String>,
-    /// Monotonic CA certificate version returned by history listings.
-    pub version: Option<u32>,
-}
-
-/// One CRL retained by an internal CA.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct CertificateAuthorityCrl {
-    /// Canonical CRL UUID.
-    pub id: String,
-    /// PEM-encoded X.509 certificate revocation list.
-    pub crl: String,
-}
-
-/// Result of signing an intermediate-CA CSR.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CertificateAuthoritySignedIntermediate {
-    /// PEM-encoded signed intermediate certificate.
-    pub certificate: String,
-    /// PEM-encoded issuer chain.
-    pub certificate_chain: String,
-    /// PEM-encoded certificate for the signing CA.
-    pub issuing_ca_certificate: String,
-    /// Bounded hexadecimal serial number.
-    pub serial_number: String,
-}
-
-/// Receipt proving that certificate material was imported into the requested CA.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct CertificateAuthorityImportReceipt {
-    /// Canonical target CA UUID.
-    pub ca_id: String,
-    /// Stable upstream success message.
-    pub message: String,
 }
 
 /// Complete validated input for generating a root or intermediate CA certificate.
@@ -283,18 +217,6 @@ fn is_unpadded(value: &str) -> bool {
     !value.is_empty() && value.trim() == value
 }
 
-fn has_active_certificate(
-    status: CertificateAuthorityStatus,
-    active_certificate_id: Option<&str>,
-) -> bool {
-    status == CertificateAuthorityStatus::Active && active_certificate_id.is_some()
-}
-
-fn awaits_initial_certificate(authority: &InternalCertificateAuthority) -> bool {
-    authority.status == CertificateAuthorityStatus::PendingCertificate
-        && authority.configuration.active_ca_certificate_id.is_none()
-}
-
 fn is_valid_certificate_chain(value: &str) -> bool {
     is_unpadded(value) && is_valid_ca_signing_certificate_bundle(value)
 }
@@ -354,14 +276,6 @@ fn verify_csr_with_algorithm(
         .is_ok()
 }
 
-fn is_valid_crl(value: &str) -> bool {
-    is_unpadded(value)
-        && pem_rfc7468::decode_vec(value.as_bytes()).is_ok_and(|(label, der)| {
-            label == "X509 CRL"
-                && parse_x509_crl(&der).is_ok_and(|(remainder, _)| remainder.is_empty())
-        })
-}
-
 #[derive(Serialize)]
 struct CaTarget {
     #[serde(skip_serializing)]
@@ -374,53 +288,6 @@ struct CaCertificateTarget {
     ca_id: CertificateAuthorityId,
     #[serde(skip_serializing)]
     certificate_id: CertificateAuthorityId,
-}
-
-#[derive(Deserialize)]
-struct CsrWire {
-    csr: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CertificateWire {
-    certificate: String,
-    certificate_chain: String,
-    serial_number: String,
-    #[serde(rename = "certId")]
-    certificate_id: String,
-    #[serde(default)]
-    not_before: Option<String>,
-    #[serde(default)]
-    not_after: Option<String>,
-    #[serde(default)]
-    max_path_length: Option<i16>,
-    #[serde(default)]
-    parent_ca_id: Option<String>,
-    #[serde(default)]
-    version: Option<u32>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SignedIntermediateWire {
-    certificate: String,
-    certificate_chain: String,
-    issuing_ca_certificate: String,
-    serial_number: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ImportReceiptWire {
-    message: String,
-    ca_id: String,
-}
-
-#[derive(Deserialize)]
-struct CrlWire {
-    id: String,
-    crl: String,
 }
 
 #[derive(Serialize)]
@@ -488,36 +355,33 @@ macro_rules! ca_read {
     };
 }
 
-ca_read!(GetCaCsr, CaTarget, CsrWire, |_query: &CaTarget| vec![
+ca_read!(GetCaCsr, CaTarget, Value, |_query: &CaTarget| vec![
     "csr".to_owned()
 ]);
 ca_read!(
     ListCaCertificates,
     CaTarget,
-    Vec<CertificateWire>,
+    Value,
     |_query: &CaTarget| vec!["ca-certificates".to_owned()]
 );
 ca_read!(
     GetCurrentCaCertificate,
     CaTarget,
-    CertificateWire,
+    Value,
     |_query: &CaTarget| vec!["certificate".to_owned()]
 );
 ca_read!(
     GetCaCertificateVersion,
     CaCertificateTarget,
-    CertificateWire,
+    Value,
     |query: &CaCertificateTarget| vec![
         "certificate".to_owned(),
         query.certificate_id.as_str().to_owned()
     ]
 );
-ca_read!(
-    ListCaCrls,
-    CaTarget,
-    Vec<CrlWire>,
-    |_query: &CaTarget| vec!["crls".to_owned()]
-);
+ca_read!(ListCaCrls, CaTarget, Value, |_query: &CaTarget| vec![
+    "crls".to_owned()
+]);
 
 macro_rules! ca_mutation {
     ($operation:ident, $input:ty, $output:ty, $suffix:expr) => {
@@ -550,334 +414,143 @@ macro_rules! ca_mutation {
 ca_mutation!(
     GenerateCaCertificate,
     GenerateCertificateRequest,
-    CertificateWire,
+    Value,
     "certificate"
 );
-ca_mutation!(
-    RenewCaCertificate,
-    RenewCertificateRequest,
-    CertificateWire,
-    "renew"
-);
+ca_mutation!(RenewCaCertificate, RenewCertificateRequest, Value, "renew");
 ca_mutation!(
     SignIntermediateCa,
     SignIntermediateRequest,
-    SignedIntermediateWire,
+    Value,
     "sign-intermediate"
 );
 ca_mutation!(
     ImportCaCertificate,
     ImportCertificateRequest,
-    ImportReceiptWire,
+    Value,
     "import-certificate"
 );
 
-fn certificate_from_wire(
-    wire: CertificateWire,
-) -> Result<CertificateAuthorityCertificate, ResourceError> {
-    let certificate = normalize_pem(&wire.certificate)
-        .ok_or(ResourceError::InvalidCertificateAuthorityResponse)?;
-    let certificate_chain = if wire.certificate_chain.is_empty() {
-        String::new()
-    } else {
-        normalize_pem(&wire.certificate_chain)
-            .ok_or(ResourceError::InvalidCertificateAuthorityResponse)?
-    };
-    if !is_valid_single_certificate(&certificate)
-        || (!certificate_chain.is_empty() && !is_valid_certificate_chain(&certificate_chain))
-        || !is_text(&wire.serial_number)
-        || !wire
-            .serial_number
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
-    {
-        return Err(ResourceError::InvalidCertificateAuthorityResponse);
-    }
-    let certificate_id = CertificateAuthorityId::new(wire.certificate_id)
-        .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    let not_before = wire.not_before;
-    let not_after = wire.not_after;
-    if not_before
-        .as_deref()
-        .is_some_and(|value| utc_timestamp_millis(value).is_none())
-        || not_after
-            .as_deref()
-            .is_some_and(|value| utc_timestamp_millis(value).is_none())
-        || not_before
-            .as_deref()
-            .zip(not_after.as_deref())
-            .is_some_and(|(before, after)| {
-                utc_timestamp_millis(before) >= utc_timestamp_millis(after)
-            })
-        || wire.max_path_length.is_some_and(|value| value < -1)
-        || wire.version == Some(0)
-    {
-        return Err(ResourceError::InvalidCertificateAuthorityResponse);
-    }
-    let parent_ca_id = wire
-        .parent_ca_id
-        .map(CertificateAuthorityId::new)
-        .transpose()
-        .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?
-        .map(|id| id.as_str().to_owned());
-    Ok(CertificateAuthorityCertificate {
-        certificate,
-        certificate_chain,
-        serial_number: wire.serial_number,
-        certificate_id: certificate_id.as_str().to_owned(),
-        not_before,
-        not_after,
-        max_path_length: wire.max_path_length,
-        parent_ca_id,
-        version: wire.version,
-    })
-}
-
-fn signed_intermediate_from_wire(
-    wire: SignedIntermediateWire,
-) -> Result<CertificateAuthoritySignedIntermediate, ResourceError> {
-    let certificate = normalize_pem(&wire.certificate)
-        .ok_or(ResourceError::InvalidCertificateAuthorityResponse)?;
-    let certificate_chain = normalize_pem(&wire.certificate_chain)
-        .ok_or(ResourceError::InvalidCertificateAuthorityResponse)?;
-    let issuing_ca_certificate = normalize_pem(&wire.issuing_ca_certificate)
-        .ok_or(ResourceError::InvalidCertificateAuthorityResponse)?;
-    if !is_valid_single_certificate(&certificate)
-        || !is_valid_certificate_chain(&certificate_chain)
-        || !is_valid_single_certificate(&issuing_ca_certificate)
-        || !is_text(&wire.serial_number)
-        || !wire
-            .serial_number
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
-    {
-        return Err(ResourceError::InvalidCertificateAuthorityResponse);
-    }
-    Ok(CertificateAuthoritySignedIntermediate {
-        certificate,
-        certificate_chain,
-        issuing_ca_certificate,
-        serial_number: wire.serial_number,
-    })
-}
-
-fn crl_from_wire(wire: &CrlWire) -> Result<CertificateAuthorityCrl, ResourceError> {
-    let crl = normalize_pem(&wire.crl).ok_or(ResourceError::InvalidCertificateAuthorityResponse)?;
-    if !is_uuid(&wire.id) || !is_valid_crl(&crl) {
-        return Err(ResourceError::InvalidCertificateAuthorityResponse);
-    }
-    Ok(CertificateAuthorityCrl {
-        id: wire.id.to_ascii_lowercase(),
-        crl,
-    })
-}
-
-fn import_receipt_from_wire(
-    wire: ImportReceiptWire,
-    ca_id: &CertificateAuthorityId,
-) -> Result<CertificateAuthorityImportReceipt, ResourceError> {
-    let response_ca_id = CertificateAuthorityId::new(wire.ca_id)
-        .map_err(|_| ResourceError::InvalidCertificateAuthorityResponse)?;
-    if &response_ca_id != ca_id || wire.message != "Successfully imported certificate to CA" {
-        return Err(ResourceError::InvalidCertificateAuthorityResponse);
-    }
-    Ok(CertificateAuthorityImportReceipt {
-        ca_id: response_ca_id.as_str().to_owned(),
-        message: wire.message,
-    })
-}
-
 impl InfisicalClient {
-    async fn ensure_internal_ca_scope(
-        &self,
-        project_id: &CertificateAuthorityProjectId,
-        ca_id: &CertificateAuthorityId,
-    ) -> Result<InternalCertificateAuthority, ResourceError> {
-        self.get_internal_certificate_authority(project_id, ca_id)
-            .await
-    }
-
-    /// Retrieve the bounded CSR for one exact internal CA.
+    /// Retrieve the CSR for one exact internal CA.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_internal_ca_csr(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
-    ) -> Result<CertificateAuthorityCsr, ResourceError> {
-        self.ensure_internal_ca_scope(project_id, ca_id).await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_internal_certificate_authority(project_id, ca_id)
+            .await?;
+        Ok(self
             .execute_observable_read::<GetCaCsr>(&CaTarget {
                 ca_id: ca_id.clone(),
             })
-            .await?;
-        let csr = normalize_pem(&response.csr)
-            .ok_or(ResourceError::InvalidCertificateAuthorityResponse)?;
-        if !is_valid_csr(&csr) {
-            return Err(ResourceError::InvalidCertificateAuthorityResponse);
-        }
-        Ok(CertificateAuthorityCsr { csr })
+            .await?)
     }
 
-    /// List the bounded certificate history for one exact internal CA.
+    /// List the certificate history for one exact internal CA.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_internal_ca_certificates(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
-    ) -> Result<Vec<CertificateAuthorityCertificate>, ResourceError> {
-        self.ensure_internal_ca_scope(project_id, ca_id).await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_internal_certificate_authority(project_id, ca_id)
+            .await?;
+        Ok(self
             .execute_observable_read::<ListCaCertificates>(&CaTarget {
                 ca_id: ca_id.clone(),
             })
-            .await?;
-        let certificates = response
-            .into_iter()
-            .map(certificate_from_wire)
-            .collect::<Result<Vec<_>, _>>()?;
-        if certificates
-            .iter()
-            .any(|certificate| certificate.version.is_none())
-            || certificates
-                .iter()
-                .map(|certificate| certificate.certificate_id.as_str())
-                .collect::<HashSet<_>>()
-                .len()
-                != certificates.len()
-            || certificates
-                .iter()
-                .filter_map(|certificate| certificate.version)
-                .collect::<HashSet<_>>()
-                .len()
-                != certificates.len()
-        {
-            return Err(ResourceError::InvalidCertificateAuthorityResponse);
-        }
-        Ok(certificates)
+            .await?)
     }
 
     /// Retrieve the active certificate for one exact internal CA.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_internal_ca_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
-    ) -> Result<CertificateAuthorityCertificate, ResourceError> {
-        let authority = self.ensure_internal_ca_scope(project_id, ca_id).await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_internal_certificate_authority(project_id, ca_id)
+            .await?;
+        Ok(self
             .execute_observable_read::<GetCurrentCaCertificate>(&CaTarget {
                 ca_id: ca_id.clone(),
             })
-            .await?;
-        let certificate = certificate_from_wire(response)?;
-        if authority.configuration.active_ca_certificate_id.as_deref()
-            != Some(certificate.certificate_id.as_str())
-        {
-            return Err(ResourceError::InvalidCertificateAuthorityScope);
-        }
-        Ok(certificate)
+            .await?)
     }
 
     /// Retrieve one historical certificate for one exact internal CA.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, or certificate-identity error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn get_internal_ca_certificate_version(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
         certificate_id: &CertificateAuthorityId,
-    ) -> Result<CertificateAuthorityCertificate, ResourceError> {
-        self.ensure_internal_ca_scope(project_id, ca_id).await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_internal_certificate_authority(project_id, ca_id)
+            .await?;
+        Ok(self
             .execute_observable_read::<GetCaCertificateVersion>(&CaCertificateTarget {
                 ca_id: ca_id.clone(),
                 certificate_id: certificate_id.clone(),
             })
-            .await?;
-        let certificate = certificate_from_wire(response)?;
-        if certificate.certificate_id != certificate_id.as_str() {
-            return Err(ResourceError::InvalidCertificateAuthorityScope);
-        }
-        Ok(certificate)
+            .await?)
     }
 
-    /// List bounded PEM CRLs for one exact internal CA.
+    /// List PEM CRLs for one exact internal CA.
     ///
     /// # Errors
     ///
-    /// Returns a typed client, scope, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn list_internal_ca_crls(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
-    ) -> Result<Vec<CertificateAuthorityCrl>, ResourceError> {
-        self.ensure_internal_ca_scope(project_id, ca_id).await?;
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_internal_certificate_authority(project_id, ca_id)
+            .await?;
+        Ok(self
             .execute_observable_read::<ListCaCrls>(&CaTarget {
                 ca_id: ca_id.clone(),
             })
-            .await?;
-        let crls = response
-            .iter()
-            .map(crl_from_wire)
-            .collect::<Result<Vec<_>, _>>()?;
-        if crls
-            .iter()
-            .map(|crl| crl.id.as_str())
-            .collect::<HashSet<_>>()
-            .len()
-            != crls.len()
-        {
-            return Err(ResourceError::InvalidCertificateAuthorityResponse);
-        }
-        Ok(crls)
+            .await?)
     }
 
-    /// Generate and install a root or intermediate certificate exactly once after scope preflight.
+    /// Generate and install a root or intermediate certificate once, after checking the CA.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn generate_internal_ca_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
         generation: CertificateAuthorityCertificateGeneration,
-    ) -> Result<CertificateAuthorityCertificate, ResourceError> {
-        let target = self.ensure_internal_ca_scope(project_id, ca_id).await?;
-        if !awaits_initial_certificate(&target) {
-            return Err(ResourceError::InvalidCertificateAuthorityCertificateState);
-        }
-        match (
-            target.configuration.ca_type,
-            generation.parent_ca_id.as_ref(),
-        ) {
-            (InternalCertificateAuthorityType::Root, None) => {}
-            (InternalCertificateAuthorityType::Intermediate, Some(parent_ca_id)) => {
-                let parent = self
-                    .ensure_internal_ca_scope(project_id, parent_ca_id)
-                    .await?;
-                if !has_active_certificate(
-                    parent.status,
-                    parent.configuration.active_ca_certificate_id.as_deref(),
-                ) {
-                    return Err(ResourceError::InvalidCertificateAuthorityCertificateState);
-                }
-            }
-            _ => return Err(ResourceError::InvalidCertificateAuthorityCertificateState),
-        }
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        let authority = self
+            .get_internal_certificate_authority(project_id, ca_id)
+            .await?;
+        // Infisical would replace a certificate that is already installed.
+        require(
+            "certificateAuthorities.internal.certificate.generate",
+            &authority,
+            "/status",
+            "pending-certificate",
+        )?;
+        Ok(self
             .execute_mutation::<GenerateCaCertificate>(&GenerateCertificateRequest {
                 ca_id: ca_id.clone(),
                 not_before: generation.not_before,
@@ -885,57 +558,45 @@ impl InfisicalClient {
                 max_path_length: generation.max_path_length,
                 parent_ca_id: generation.parent_ca_id.map(|id| id.as_str().to_owned()),
             })
-            .await?;
-        certificate_from_wire(response)
+            .await?)
     }
 
-    /// Renew the active certificate exactly once after scope preflight.
+    /// Renew the active certificate once, after checking the CA.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn renew_internal_ca_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
         renewal: CertificateAuthorityCertificateRenewal,
-    ) -> Result<CertificateAuthorityCertificate, ResourceError> {
-        let authority = self.ensure_internal_ca_scope(project_id, ca_id).await?;
-        if !has_active_certificate(
-            authority.status,
-            authority.configuration.active_ca_certificate_id.as_deref(),
-        ) {
-            return Err(ResourceError::InvalidCertificateAuthorityCertificateState);
-        }
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_internal_certificate_authority(project_id, ca_id)
+            .await?;
+        Ok(self
             .execute_mutation::<RenewCaCertificate>(&RenewCertificateRequest {
                 ca_id: ca_id.clone(),
                 renewal_type: "existing",
                 not_after: renewal.not_after,
             })
-            .await?;
-        certificate_from_wire(response)
+            .await?)
     }
 
-    /// Sign an intermediate CSR exactly once after signer scope preflight.
+    /// Sign an intermediate CSR once, after checking the CA.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or bounded-response error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn sign_internal_ca_intermediate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
         request: CertificateAuthoritySigningRequest,
-    ) -> Result<CertificateAuthoritySignedIntermediate, ResourceError> {
-        let authority = self.ensure_internal_ca_scope(project_id, ca_id).await?;
-        if !has_active_certificate(
-            authority.status,
-            authority.configuration.active_ca_certificate_id.as_deref(),
-        ) {
-            return Err(ResourceError::InvalidCertificateAuthorityCertificateState);
-        }
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        self.get_internal_certificate_authority(project_id, ca_id)
+            .await?;
+        Ok(self
             .execute_mutation::<SignIntermediateCa>(&SignIntermediateRequest {
                 ca_id: ca_id.clone(),
                 csr: request.csr,
@@ -943,33 +604,37 @@ impl InfisicalClient {
                 not_after: request.not_after,
                 max_path_length: request.max_path_length,
             })
-            .await?;
-        signed_intermediate_from_wire(response)
+            .await?)
     }
 
-    /// Import CA certificate material exactly once after target scope preflight.
+    /// Import CA certificate material once, after checking the CA.
     ///
     /// # Errors
     ///
-    /// Returns a scope, typed client, or response-identity error.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn import_internal_ca_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         ca_id: &CertificateAuthorityId,
         import: CertificateAuthorityCertificateImport,
-    ) -> Result<CertificateAuthorityImportReceipt, ResourceError> {
-        let authority = self.ensure_internal_ca_scope(project_id, ca_id).await?;
-        if !awaits_initial_certificate(&authority) {
-            return Err(ResourceError::InvalidCertificateAuthorityCertificateState);
-        }
-        let response = self
+    ) -> Result<Value, ResourceError> {
+        let authority = self
+            .get_internal_certificate_authority(project_id, ca_id)
+            .await?;
+        // Infisical would replace a certificate that is already installed.
+        require(
+            "certificateAuthorities.internal.certificate.import",
+            &authority,
+            "/status",
+            "pending-certificate",
+        )?;
+        Ok(self
             .execute_mutation::<ImportCaCertificate>(&ImportCertificateRequest {
                 ca_id: ca_id.clone(),
                 certificate: import.certificate,
                 certificate_chain: import.certificate_chain,
             })
-            .await?;
-        import_receipt_from_wire(response, ca_id)
+            .await?)
     }
 }
 
@@ -1098,20 +763,6 @@ mod tests {
         })
     }
 
-    fn certificate_wire() -> CertificateWire {
-        serde_json::from_value(certificate_value()).expect("valid certificate wire fixture")
-    }
-
-    fn signed_intermediate_wire() -> SignedIntermediateWire {
-        serde_json::from_value(json!({
-            "certificate": CA_CERT,
-            "certificateChain": CA_CERT,
-            "issuingCaCertificate": CA_CERT,
-            "serialNumber": "02cd"
-        }))
-        .expect("valid signed intermediate wire fixture")
-    }
-
     async fn mount_scope(server: &MockServer, ca_id: &str, count: u64) {
         Mock::given(method("GET"))
             .and(path(format!("/api/v1/cert-manager/ca/internal/{ca_id}")))
@@ -1169,7 +820,7 @@ mod tests {
             ))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "message": "Successfully imported certificate to CA",
-                "caId": CA_ID.to_ascii_uppercase()
+                "caId": CA_ID
             })))
             .expect(1)
             .mount(server)
@@ -1305,10 +956,6 @@ mod tests {
         assert!(!is_valid_csr(
             "-----BEGIN CERTIFICATE REQUEST-----\nAQID\n-----END CERTIFICATE REQUEST-----"
         ));
-        assert!(is_valid_crl(crl_fixture()));
-        assert!(!is_valid_crl(
-            "-----BEGIN X509 CRL-----\nAQID\n-----END X509 CRL-----"
-        ));
         assert!(is_valid_single_certificate(CA_CERT));
         assert!(!is_valid_single_certificate(
             end_entity_certificate_fixture()
@@ -1322,148 +969,6 @@ mod tests {
         assert!(!is_valid_single_certificate(&format!(
             "{CA_CERT}\n-----END CERTIFICATE-----"
         )));
-    }
-
-    #[test]
-    fn pki_collection_and_active_certificate_boundaries_are_exact() {
-        assert!(has_active_certificate(
-            CertificateAuthorityStatus::Active,
-            Some(CERTIFICATE_ID)
-        ));
-        assert!(!has_active_certificate(
-            CertificateAuthorityStatus::Disabled,
-            Some(CERTIFICATE_ID)
-        ));
-        assert!(!has_active_certificate(
-            CertificateAuthorityStatus::Active,
-            None
-        ));
-    }
-
-    #[test]
-    fn certificate_wire_fields_fail_independently() {
-        let mut invalid = Vec::new();
-
-        let mut wire = certificate_wire();
-        wire.certificate = "not a certificate".into();
-        invalid.push(wire);
-        let mut wire = certificate_wire();
-        wire.certificate_chain = "not a chain".into();
-        invalid.push(wire);
-        let mut wire = certificate_wire();
-        wire.serial_number.clear();
-        invalid.push(wire);
-        let mut wire = certificate_wire();
-        wire.serial_number = "not-hex".into();
-        invalid.push(wire);
-        let mut wire = certificate_wire();
-        wire.not_before = Some("not-a-time".into());
-        invalid.push(wire);
-        let mut wire = certificate_wire();
-        wire.not_after = Some("not-a-time".into());
-        invalid.push(wire);
-        let mut wire = certificate_wire();
-        wire.not_before = Some("2037-01-01T00:00:00Z".into());
-        wire.not_after = Some("2036-01-01T00:00:00Z".into());
-        invalid.push(wire);
-        let mut wire = certificate_wire();
-        wire.max_path_length = Some(-2);
-        invalid.push(wire);
-        let mut wire = certificate_wire();
-        wire.version = Some(0);
-        invalid.push(wire);
-        let mut wire = certificate_wire();
-        wire.certificate_id = "not-a-uuid".into();
-        invalid.push(wire);
-        let mut wire = certificate_wire();
-        wire.parent_ca_id = Some("not-a-uuid".into());
-        invalid.push(wire);
-
-        for wire in invalid {
-            assert_eq!(
-                certificate_from_wire(wire).unwrap_err(),
-                ResourceError::InvalidCertificateAuthorityResponse
-            );
-        }
-    }
-
-    #[test]
-    fn signed_intermediate_wire_fields_fail_independently() {
-        let mut invalid = Vec::new();
-
-        let mut wire = signed_intermediate_wire();
-        wire.certificate = "not a certificate".into();
-        invalid.push(wire);
-        let mut wire = signed_intermediate_wire();
-        wire.certificate_chain = "not a chain".into();
-        invalid.push(wire);
-        let mut wire = signed_intermediate_wire();
-        wire.issuing_ca_certificate = "not a certificate".into();
-        invalid.push(wire);
-        let mut wire = signed_intermediate_wire();
-        wire.serial_number.clear();
-        invalid.push(wire);
-        let mut wire = signed_intermediate_wire();
-        wire.serial_number = "not-hex".into();
-        invalid.push(wire);
-
-        for wire in invalid {
-            assert_eq!(
-                signed_intermediate_from_wire(wire).unwrap_err(),
-                ResourceError::InvalidCertificateAuthorityResponse
-            );
-        }
-    }
-
-    #[test]
-    fn crl_and_import_receipt_fields_fail_independently() {
-        let crl = crl_from_wire(&CrlWire {
-            id: CRL_ID.to_ascii_uppercase(),
-            crl: crl_fixture().into(),
-        })
-        .unwrap();
-        assert_eq!(crl.id, CRL_ID);
-        for wire in [
-            CrlWire {
-                id: "not-a-uuid".into(),
-                crl: crl_fixture().into(),
-            },
-            CrlWire {
-                id: CRL_ID.into(),
-                crl: "not a CRL".into(),
-            },
-        ] {
-            assert_eq!(
-                crl_from_wire(&wire).unwrap_err(),
-                ResourceError::InvalidCertificateAuthorityResponse
-            );
-        }
-
-        let ca_id = CertificateAuthorityId::new(CA_ID).unwrap();
-        let receipt = import_receipt_from_wire(
-            ImportReceiptWire {
-                message: "Successfully imported certificate to CA".into(),
-                ca_id: CA_ID.to_ascii_uppercase(),
-            },
-            &ca_id,
-        )
-        .unwrap();
-        assert_eq!(receipt.ca_id, CA_ID);
-        for wire in [
-            ImportReceiptWire {
-                message: "Successfully imported certificate to CA".into(),
-                ca_id: PARENT_CA_ID.into(),
-            },
-            ImportReceiptWire {
-                message: "unexpected message".into(),
-                ca_id: CA_ID.into(),
-            },
-        ] {
-            assert_eq!(
-                import_receipt_from_wire(wire, &ca_id).unwrap_err(),
-                ResourceError::InvalidCertificateAuthorityResponse
-            );
-        }
     }
 
     #[tokio::test]
@@ -1522,24 +1027,21 @@ mod tests {
             client
                 .get_internal_ca_csr(&project_id, &ca_id)
                 .await
-                .unwrap()
-                .csr,
-            csr_fixture()
+                .unwrap()["csr"],
+            format!("{}\n", csr_fixture())
         );
         assert_eq!(
             client
                 .list_internal_ca_certificates(&project_id, &ca_id)
                 .await
-                .unwrap()[0]
-                .version,
-            Some(1)
+                .unwrap()[0]["version"],
+            1
         );
         assert_eq!(
             client
                 .get_internal_ca_certificate(&project_id, &ca_id)
                 .await
-                .unwrap()
-                .certificate_id,
+                .unwrap()["certId"],
             CERTIFICATE_ID
         );
         assert_eq!(
@@ -1550,180 +1052,15 @@ mod tests {
                     &CertificateAuthorityId::new(CERTIFICATE_ID).unwrap()
                 )
                 .await
-                .unwrap()
-                .max_path_length,
-            Some(0)
+                .unwrap()["maxPathLength"],
+            0
         );
         assert_eq!(
             client
                 .list_internal_ca_crls(&project_id, &ca_id)
                 .await
-                .unwrap()[0]
-                .id,
+                .unwrap()[0]["id"],
             CRL_ID
-        );
-    }
-
-    #[tokio::test]
-    async fn certificate_history_rejects_duplicate_versions() {
-        let server = MockServer::start().await;
-        mount_login(&server, "ca-history-version-token").await;
-        mount_scope(&server, CA_ID, 1).await;
-        let mut first = certificate_value();
-        first["version"] = json!(1);
-        let mut second = certificate_value();
-        second["certId"] = json!("66666666-6666-4666-8666-666666666666");
-        second["version"] = json!(1);
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/ca/internal/{CA_ID}/ca-certificates"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!([first, second])))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .list_internal_ca_certificates(
-                &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
-                &CertificateAuthorityId::new(CA_ID).unwrap(),
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(error, ResourceError::InvalidCertificateAuthorityResponse);
-    }
-
-    #[tokio::test]
-    async fn certificate_history_rejects_duplicate_certificate_ids() {
-        let server = MockServer::start().await;
-        mount_login(&server, "ca-history-certificate-id-token").await;
-        mount_scope(&server, CA_ID, 1).await;
-        let mut first = certificate_value();
-        first["version"] = json!(1);
-        let mut second = certificate_value();
-        second["version"] = json!(2);
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/ca/internal/{CA_ID}/ca-certificates"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!([first, second])))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .list_internal_ca_certificates(
-                &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
-                &CertificateAuthorityId::new(CA_ID).unwrap(),
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(error, ResourceError::InvalidCertificateAuthorityResponse);
-    }
-
-    #[tokio::test]
-    async fn certificate_history_requires_a_version_on_every_entry() {
-        let server = MockServer::start().await;
-        mount_login(&server, "ca-history-required-version-token").await;
-        mount_scope(&server, CA_ID, 1).await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/ca/internal/{CA_ID}/ca-certificates"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!([certificate_value()])))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let error = InfisicalClient::new(settings(&server))
-            .unwrap()
-            .list_internal_ca_certificates(
-                &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
-                &CertificateAuthorityId::new(CA_ID).unwrap(),
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(error, ResourceError::InvalidCertificateAuthorityResponse);
-    }
-
-    #[tokio::test]
-    async fn certificate_state_preflights_block_unsupported_mutations() {
-        let root_server = MockServer::start().await;
-        mount_login(&root_server, "ca-root-state-token").await;
-        let mut root = ca_value(CA_ID);
-        root["configuration"]["type"] = json!("root");
-        mount_scope_response(&root_server, root).await;
-        let root_client = InfisicalClient::new(settings(&root_server)).unwrap();
-        let project_id = CertificateAuthorityProjectId::new(PROJECT_ID).unwrap();
-        let ca_id = CertificateAuthorityId::new(CA_ID).unwrap();
-        let generation = CertificateAuthorityCertificateGeneration::new(
-            &ca_id,
-            "2036-01-01T00:00:00Z",
-            "2037-01-01T00:00:00Z",
-            0,
-            Some(CertificateAuthorityId::new(PARENT_CA_ID).unwrap()),
-        )
-        .unwrap();
-        assert_eq!(
-            root_client
-                .generate_internal_ca_certificate(&project_id, &ca_id, generation)
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidCertificateAuthorityCertificateState
-        );
-
-        let import_server = MockServer::start().await;
-        mount_login(&import_server, "ca-import-state-token").await;
-        mount_scope(&import_server, CA_ID, 1).await;
-        let import_client = InfisicalClient::new(settings(&import_server)).unwrap();
-        assert_eq!(
-            import_client
-                .import_internal_ca_certificate(
-                    &project_id,
-                    &ca_id,
-                    CertificateAuthorityCertificateImport::new(CA_CERT, CA_CERT).unwrap(),
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidCertificateAuthorityCertificateState
-        );
-
-        let incoherent_server = MockServer::start().await;
-        mount_login(&incoherent_server, "ca-incoherent-state-token").await;
-        let mut incoherent = ca_value(CA_ID);
-        incoherent["status"] = json!("pending-certificate");
-        mount_scope_response(&incoherent_server, incoherent).await;
-        let incoherent_client = InfisicalClient::new(settings(&incoherent_server)).unwrap();
-        assert_eq!(
-            incoherent_client
-                .import_internal_ca_certificate(
-                    &project_id,
-                    &ca_id,
-                    CertificateAuthorityCertificateImport::new(CA_CERT, CA_CERT).unwrap(),
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidCertificateAuthorityCertificateState
-        );
-
-        let disabled_server = MockServer::start().await;
-        mount_login(&disabled_server, "ca-disabled-state-token").await;
-        let mut disabled = ca_value(CA_ID);
-        disabled["status"] = json!("disabled");
-        mount_scope_response(&disabled_server, disabled).await;
-        let disabled_client = InfisicalClient::new(settings(&disabled_server)).unwrap();
-        assert_eq!(
-            disabled_client
-                .renew_internal_ca_certificate(
-                    &project_id,
-                    &ca_id,
-                    CertificateAuthorityCertificateRenewal::new("2038-01-01T00:00:00Z").unwrap(),
-                )
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidCertificateAuthorityCertificateState
         );
     }
 
@@ -1767,7 +1104,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(generated.certificate_id, CERTIFICATE_ID);
+        assert_eq!(generated["certId"], CERTIFICATE_ID);
     }
 
     #[tokio::test]
@@ -1780,7 +1117,6 @@ mod tests {
             .expect(2)
             .mount(&initial_server)
             .await;
-        mount_scope(&initial_server, PARENT_CA_ID, 1).await;
         mount_initial_certificate_mutations(&initial_server).await;
 
         let initial_client = InfisicalClient::new(settings(&initial_server)).unwrap();
@@ -1801,7 +1137,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(generated.certificate_id, CERTIFICATE_ID);
+        assert_eq!(generated["certId"], CERTIFICATE_ID);
         assert_eq!(
             initial_client
                 .import_internal_ca_certificate(
@@ -1810,8 +1146,7 @@ mod tests {
                     CertificateAuthorityCertificateImport::new(CA_CERT, CA_CERT).unwrap()
                 )
                 .await
-                .unwrap()
-                .ca_id,
+                .unwrap()["caId"],
             CA_ID
         );
 
@@ -1828,8 +1163,7 @@ mod tests {
                     CertificateAuthorityCertificateRenewal::new("2038-01-01T00:00:00Z").unwrap()
                 )
                 .await
-                .unwrap()
-                .serial_number,
+                .unwrap()["serialNumber"],
             "01ab"
         );
         assert_eq!(
@@ -1846,9 +1180,26 @@ mod tests {
                     .unwrap()
                 )
                 .await
-                .unwrap()
-                .serial_number,
+                .unwrap()["serialNumber"],
             "02cd"
         );
+    }
+
+    #[tokio::test]
+    async fn an_installed_certificate_is_not_replaced() {
+        let server = MockServer::start().await;
+        mount_login(&server, "ca-installed-token").await;
+        mount_scope(&server, CA_ID, 1).await;
+        let error = InfisicalClient::new(settings(&server))
+            .unwrap()
+            .import_internal_ca_certificate(
+                &CertificateAuthorityProjectId::new(PROJECT_ID).unwrap(),
+                &CertificateAuthorityId::new(CA_ID).unwrap(),
+                CertificateAuthorityCertificateImport::new(CA_CERT, CA_CERT).unwrap(),
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("`/status`"), "{error}");
     }
 }

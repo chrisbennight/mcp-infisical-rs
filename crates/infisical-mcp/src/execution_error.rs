@@ -312,46 +312,14 @@ impl ExecutionError {
             ),
             ResourceError::Pagination(_)
             | ResourceError::InvalidAppAutomationScope
-            | ResourceError::InvalidCertificateAuthorityScope
-            | ResourceError::InvalidCertificateAuthorityCertificateState
-            | ResourceError::InvalidCertificatePolicyScope
-            | ResourceError::InvalidCertificateInventoryScope
-            | ResourceError::CertificatePrivateKeyUnavailable
-            | ResourceError::InvalidCertificateLifecycleState
-            | ResourceError::InvalidCertificateRequestScope
-            | ResourceError::InvalidCertificateRequestState
-            | ResourceError::InvalidCertificateIssuanceProfile
-            | ResourceError::InvalidCertificateProfileScope
-            | ResourceError::InvalidCertificateProfileState
-            | ResourceError::InvalidCodeSignerScope
-            | ResourceError::InvalidCodeSignerState
-            | ResourceError::InvalidCodeSignerCertificateState
-            | ResourceError::MissingCodeSignerCertificatePrivateKey => Self::new(
+            | ResourceError::InvalidCertificateRequestScope => Self::new(
                 Category::Validation,
                 Effect::Unknown,
                 Recovery::CorrectRequest,
                 error.to_string(),
             ),
             ResourceError::CertificateIssuanceResponseUnverified { .. }
-            | ResourceError::CollectionTooLarge
-            | ResourceError::InvalidCertificateAuthorityResponse
-            | ResourceError::InvalidCertificatePolicyResponse
-            | ResourceError::InvalidCertificateInventoryResponse
-            | ResourceError::InvalidCertificateMaterialResponse
-            | ResourceError::CertificateImportOutcomeUnknown
-            | ResourceError::InvalidCertificateLifecycleResponse
-            | ResourceError::CertificateRenewalOutcomeUnknown
-            | ResourceError::CertificateRevocationOutcomeUnknown
-            | ResourceError::CertificateRenewalConfigurationOutcomeUnknown
-            | ResourceError::CertificateDeletionOutcomeUnknown
-            | ResourceError::InvalidCertificateRequestInventoryResponse
-            | ResourceError::InvalidCertificateRequestMaterialResponse
-            | ResourceError::InvalidCertificateRequestCancellationResponse
-            | ResourceError::InvalidCertificateIssuanceResponse
-            | ResourceError::CertificateIssuanceOutcomeUnknown
-            | ResourceError::InvalidCertificateProfileResponse
-            | ResourceError::InvalidCodeSignerResponse
-            | ResourceError::InvalidCodeSignerGovernanceResponse => Self::new(
+            | ResourceError::CollectionTooLarge => Self::new(
                 Category::ResponseValidation,
                 Effect::Unknown,
                 Recovery::Reconcile,

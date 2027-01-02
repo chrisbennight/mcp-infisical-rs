@@ -485,22 +485,22 @@ mod tests {
                 (
                     CERTIFICATE_PROFILES_LIST_TOOL,
                     "List certificate profiles",
-                    "List one bounded page of sanitized certificate profiles with typed issuer and enrollment metadata; EST passphrases are discarded before the MCP boundary.",
+                    "List one page of certificate profiles; passphraseConfigured stands for the stored hash of an EST passphrase.",
                 ),
                 (
                     CERTIFICATE_PROFILES_GET_TOOL,
                     "Get certificate profile",
-                    "Get one exact sanitized certificate profile after proving its stated Certificate Manager project ownership.",
+                    "Get one exact certificate profile after checking its Certificate Manager project.",
                 ),
                 (
                     CERTIFICATE_PROFILES_GET_BY_SLUG_TOOL,
                     "Get certificate profile by slug",
-                    "Get one exact sanitized certificate profile by project-local slug through a non-replayed audited GET.",
+                    "Get one certificate profile by its slug in one Certificate Manager project.",
                 ),
                 (
                     CERTIFICATE_PROFILES_CREATE_TOOL,
                     "Create certificate profile",
-                    "Create one API, EST, ACME, or SCEP certificate profile after project, policy, and optional CA scope preflights.",
+                    "Create one API, EST, ACME, or SCEP certificate profile.",
                 ),
                 (
                     CERTIFICATE_PROFILES_UPDATE_TOOL,
@@ -520,7 +520,7 @@ mod tests {
                 (
                     CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
                     "Reveal latest certificate-profile bundle",
-                    "Reveal the latest active certificate, chain, and private key for one exact profile after an audited project check, and current leaf/issuer validity checks.",
+                    "Reveal the latest active certificate, chain, and private key for one exact profile after an audited project check.",
                 ),
                 (
                     CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
@@ -538,7 +538,7 @@ mod tests {
                 (
                     CERTIFICATE_POLICIES_LIST_TOOL,
                     "List certificate policies",
-                    "List one bounded page of typed certificate-policy metadata in one Certificate Manager project.",
+                    "List one page of certificate policies in one Certificate Manager project.",
                 ),
                 (
                     CERTIFICATE_POLICIES_GET_TOOL,
@@ -548,7 +548,7 @@ mod tests {
                 (
                     CERTIFICATE_POLICIES_CREATE_TOOL,
                     "Create certificate policy",
-                    "Create one typed certificate policy after validating its rules, project scope.",
+                    "Create one certificate policy after validating its rules.",
                 ),
                 (
                     CERTIFICATE_POLICIES_UPDATE_TOOL,
@@ -571,22 +571,22 @@ mod tests {
                 (
                     CERTIFICATES_LIST_TOOL,
                     "Search certificates",
-                    "Search one bounded page of project-scoped certificate metadata without returning certificate bodies, issuer chains, or private keys.",
+                    "Search one page of certificate records in one Certificate Manager project.",
                 ),
                 (
                     CERTIFICATES_GET_TOOL,
                     "Get certificate metadata",
-                    "Get one exact project-owned certificate as sanitized metadata, including lifecycle state and whether Infisical holds its private key.",
+                    "Get the record of one exact certificate after checking its Certificate Manager project.",
                 ),
                 (
                     CERTIFICATES_ISSUE_TOOL,
                     "Issue certificate",
-                    "Request one certificate through a project-owned API-enrolled profile, returning either a pending request reference or validated immediate material with governed private-key delivery.",
+                    "Request one certificate through an API-enrolled profile, returning either the material, with governed private-key delivery, or the pending request.",
                 ),
                 (
                     CERTIFICATES_RENEW_TOOL,
                     "Renew certificate",
-                    "Renew an active API-enrolled managed-key certificate, returning validated replacement material through governed private-key delivery.",
+                    "Renew an API-enrolled managed-key certificate, returning the replacement with governed private-key delivery.",
                 ),
                 (
                     CERTIFICATES_REVOKE_TOOL,
@@ -606,7 +606,7 @@ mod tests {
                 (
                     CERTIFICATES_IMPORT_TOOL,
                     "Import certificate material",
-                    "Import one validated certificate and optional matching private material from governed uploads, then reconcile the created project inventory record.",
+                    "Import one certificate and optional matching private key and chain from governed uploads.",
                 ),
                 (
                     CERTIFICATES_CERTIFICATE_GET_TOOL,
@@ -634,22 +634,22 @@ mod tests {
                 (
                     CERTIFICATE_REQUESTS_LIST_TOOL,
                     "Search certificate requests",
-                    "Search one bounded page of project-scoped certificate-request status metadata without returning certificate bodies, private keys, or upstream status messages.",
+                    "Search one page of certificate requests in one Certificate Manager project.",
                 ),
                 (
                     CERTIFICATE_REQUESTS_GET_TOOL,
                     "Get certificate-request status",
-                    "Find one exact certificate request through project-scoped sanitized inventory without returning certificate or private-key material.",
+                    "Get the record of one exact certificate request; certificateRequests.result.reveal returns its certificate and private key.",
                 ),
                 (
                     CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
                     "Reveal certificate-request result",
-                    "Retrieve one issued request's certificate and optional private key after an project-scoped status preflight.",
+                    "Retrieve one request's certificate and optional private key after an audited project check.",
                 ),
                 (
                     CERTIFICATE_REQUESTS_CANCEL_TOOL,
                     "Cancel certificate request",
-                    "Cancel one pending or pending-validation certificate request after a project-scoped status preflight.",
+                    "Cancel one pending certificate request after an audited project check; cancelled is false when it was already settled.",
                 ),
             ],
         );
@@ -741,7 +741,7 @@ mod tests {
                 (
                     CODE_SIGNERS_LIST_TOOL,
                     "List code signers",
-                    "List one bounded page of code signers after binding every result to the requested Certificate Manager project.",
+                    "List one page of code signers in one Certificate Manager project.",
                 ),
                 (
                     CODE_SIGNERS_GET_TOOL,
@@ -751,7 +751,7 @@ mod tests {
                 (
                     CODE_SIGNERS_CREATE_TOOL,
                     "Create code signer",
-                    "Create one signer from an active existing code-signing certificate or enabled internal CA after audited scope preflights.",
+                    "Create one signer from an existing code-signing certificate or an internal CA.",
                 ),
                 (
                     CODE_SIGNERS_UPDATE_TOOL,
@@ -766,27 +766,27 @@ mod tests {
                 (
                     CODE_SIGNERS_STATUS_UPDATE_TOOL,
                     "Update code-signer status",
-                    "Enable or disable one exact signer after validating a real state transition.",
+                    "Enable or disable one exact signer after an audited project check.",
                 ),
                 (
                     CODE_SIGNERS_CERTIFICATE_REISSUE_TOOL,
                     "Reissue code-signer certificate",
-                    "Issue and attach a replacement signer certificate from an enabled internal CA after signer and CA scope preflights.",
+                    "Issue and attach a replacement signer certificate from an internal CA after an audited project check.",
                 ),
                 (
                     CODE_SIGNERS_CERTIFICATE_EXPORT_TOOL,
                     "Export code-signer certificate",
-                    "Export one exact signer's validated public leaf certificate after an audited project check.",
+                    "Export one exact signer's certificate after an audited project check.",
                 ),
                 (
                     CODE_SIGNERS_PUBLIC_KEY_GET_TOOL,
                     "Get code-signer public key",
-                    "Get one exact signer's bounded base64 DER SubjectPublicKeyInfo after an audited project check.",
+                    "Get one exact signer's public key after an audited project check.",
                 ),
                 (
                     CODE_SIGNERS_SIGN_TOOL,
                     "Sign with code signer",
-                    "Sign at most 128 decoded bytes with one active signer after project, certificate, state, digest, and algorithm preflights; the operation is never replayed.",
+                    "Sign at most 128 decoded bytes with one signer after an audited project check; the operation is never replayed.",
                 ),
                 (
                     CODE_SIGNER_MEMBERS_LIST_TOOL,
@@ -796,17 +796,17 @@ mod tests {
                 (
                     CODE_SIGNER_MEMBERS_ADD_TOOL,
                     "Add code-signer member",
-                    "Add one exact direct signer member with a built-in role after project and signer preflights.",
+                    "Add one direct signer member with a built-in role after an audited project check.",
                 ),
                 (
                     CODE_SIGNER_MEMBER_ROLE_UPDATE_TOOL,
                     "Update code-signer member role",
-                    "Replace one exact direct signer member's built-in role after confirming current membership.",
+                    "Replace one direct signer member's built-in role after an audited project check.",
                 ),
                 (
                     CODE_SIGNER_MEMBERS_REMOVE_TOOL,
                     "Remove code-signer member",
-                    "Remove one exact direct signer membership after an audited ownership and membership preflight.",
+                    "Remove one direct signer membership after an audited project check.",
                 ),
                 (
                     CODE_SIGNER_EFFECTIVE_MEMBERS_LIST_TOOL,
@@ -821,17 +821,17 @@ mod tests {
                 (
                     CODE_SIGNER_APPROVAL_POLICY_GET_TOOL,
                     "Get code-signer approval policy",
-                    "Get one exact signer's bounded approval steps, approvers, and signing limits.",
+                    "Get one exact signer's approval steps, approvers, and signing limits.",
                 ),
                 (
                     CODE_SIGNER_APPROVAL_POLICY_REPLACE_TOOL,
                     "Replace code-signer approval policy",
-                    "Replace one exact signer's complete approval policy after verifying every approver is a non-auditor signer member.",
+                    "Replace one exact signer's complete approval policy after an audited project check.",
                 ),
                 (
                     CODE_SIGNER_APPROVAL_REQUESTS_LIST_TOOL,
                     "List code-signer approval requests",
-                    "List one bounded page of sanitized signing approval requests for one exact signer.",
+                    "List one page of signing approval requests for one exact signer.",
                 ),
                 (
                     CODE_SIGNER_APPROVAL_REQUESTS_CREATE_TOOL,
@@ -851,7 +851,7 @@ mod tests {
                 (
                     CODE_SIGNER_OPERATIONS_LIST_TOOL,
                     "List code-signer operations",
-                    "List one bounded page of sanitized code-signing operation history without returning signed-data hashes, client metadata, or upstream error text.",
+                    "List one page of code-signing operation history for one exact signer.",
                 ),
             ],
         );
@@ -1079,12 +1079,12 @@ mod tests {
                 (
                     "projectUserMemberships.list",
                     "List project user memberships",
-                    "List a bounded page of sanitized human-user memberships and role assignments for one project.",
+                    "List a page of human-user memberships and role assignments for one project.",
                 ),
                 (
                     "projectUserMemberships.get",
                     "Get project user membership",
-                    "Get one sanitized human-user project membership by exact membership ID.",
+                    "Get one human-user project membership by exact membership ID.",
                 ),
                 (
                     "projectUserMemberships.invite",
@@ -1296,7 +1296,7 @@ mod tests {
                 (
                     "identityUniversalAuth.clientSecrets.get",
                     "Get Universal Auth client secret",
-                    "Get value-free metadata for one exact Universal Auth client secret.",
+                    "Get metadata for one exact Universal Auth client secret.",
                 ),
                 (
                     "identityUniversalAuth.clientSecrets.create",
@@ -1349,7 +1349,7 @@ mod tests {
                 (
                     "identityTokenAuth.tokens.get",
                     "Get Token Auth token",
-                    "Get value-free metadata for one exact Token Auth token by opaque ID.",
+                    "Get metadata for one exact Token Auth token by opaque ID.",
                 ),
                 (
                     "identityTokenAuth.tokens.create",
@@ -1668,22 +1668,22 @@ mod tests {
                 (
                     "certificateAuthorities.list",
                     "List certificate authorities",
-                    "List bounded value-free metadata for every CA provider family in one Certificate Manager project; provider configuration is discarded before the MCP boundary.",
+                    "List certificate authorities of every provider family in one Certificate Manager project.",
                 ),
                 (
                     "certificateAuthorities.internal.list",
                     "List internal certificate authorities",
-                    "List bounded typed internal-CA metadata in one exact Certificate Manager project through a non-replayed audited GET.",
+                    "List internal certificate authorities in one Certificate Manager project.",
                 ),
                 (
                     "certificateAuthorities.internal.get",
                     "Get internal certificate authority",
-                    "Get one exact internal CA after proving its stated Certificate Manager project ownership; encrypted private material never crosses the MCP boundary.",
+                    "Get one exact internal CA after checking its Certificate Manager project.",
                 ),
                 (
                     "certificateAuthorities.internal.create",
                     "Create internal certificate authority",
-                    "Create one typed internal CA and encrypted private key after project validation; optional root validity creates the root certificate in the same non-replayed mutation.",
+                    "Create one internal CA and its private key; optional root validity creates the root certificate in the same mutation, which is never replayed.",
                 ),
                 (
                     "certificateAuthorities.internal.update",
@@ -1698,12 +1698,12 @@ mod tests {
                 (
                     "certificateAuthorities.internal.csr.get",
                     "Get internal CA CSR",
-                    "Get the bounded PKCS #10 CSR for one exact internal CA after proving Certificate Manager project ownership.",
+                    "Get the PKCS #10 CSR for one exact internal CA after an audited project check.",
                 ),
                 (
                     "certificateAuthorities.internal.certificates.list",
                     "List internal CA certificates",
-                    "List the bounded PEM certificate history for one exact internal CA after an audited project check.",
+                    "List the PEM certificate history for one exact internal CA after an audited project check.",
                 ),
                 (
                     "certificateAuthorities.internal.certificate.get",
@@ -1718,7 +1718,7 @@ mod tests {
                 (
                     "certificateAuthorities.internal.certificate.generate",
                     "Generate internal CA certificate",
-                    "Generate and install one root or intermediate CA certificate after target and optional parent scope preflights.",
+                    "Generate and install the first certificate of one root or intermediate CA after an audited project and state check.",
                 ),
                 (
                     "certificateAuthorities.internal.certificate.renew",
@@ -1733,12 +1733,12 @@ mod tests {
                 (
                     "certificateAuthorities.internal.certificate.import",
                     "Import internal CA certificate",
-                    "Install bounded CA certificate and chain PEM into one exact internal CA after scope preflight.",
+                    "Install the first CA certificate and chain into one exact internal CA after an audited project and state check.",
                 ),
                 (
                     "certificateAuthorities.internal.crls.list",
                     "List internal CA CRLs",
-                    "List bounded PEM certificate revocation lists for one exact internal CA after an audited project check.",
+                    "List PEM certificate revocation lists for one exact internal CA after an audited project check.",
                 ),
             ],
         );
@@ -1781,7 +1781,7 @@ mod tests {
                 (
                     "dynamicSecretLeases.get",
                     "Get dynamic-secret lease",
-                    "Get value-free metadata for one exact lease and its owning configuration; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+                    "Get metadata for one exact lease and its owning configuration; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
                 ),
                 (
                     "dynamicSecretLeases.create",
@@ -1879,12 +1879,12 @@ mod tests {
                 (
                     SSH_HOST_GROUP_HOSTS_ADD_TOOL,
                     "Add SSH host-group host",
-                    "Add one exact host to one exact host group after project ownership preflight; return the reflected mutation receipt without a race-prone follow-up read.",
+                    "Add one exact host to one exact host group after an audited project check.",
                 ),
                 (
                     SSH_HOST_GROUP_HOSTS_REMOVE_TOOL,
                     "Remove SSH host-group host",
-                    "Remove one exact host from one exact host group after project ownership preflight; return the reflected mutation receipt without a race-prone follow-up read.",
+                    "Remove one exact host from one exact host group after an audited project check.",
                 ),
             ],
         );
@@ -2742,21 +2742,6 @@ mod tests {
     }
 
     fn assert_certificate_policy_catalog_schema_fields(tools: &[Tool]) {
-        let policy_fields = &[
-            "algorithms",
-            "basicConstraints",
-            "createdAt",
-            "description",
-            "extendedKeyUsages",
-            "id",
-            "keyUsages",
-            "name",
-            "projectId",
-            "sans",
-            "subject",
-            "updatedAt",
-            "validity",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 5] = [
             (
                 CERTIFICATE_POLICIES_LIST_TOOL,
@@ -2766,7 +2751,7 @@ mod tests {
             (
                 CERTIFICATE_POLICIES_GET_TOOL,
                 &["policyId", "projectId"][..],
-                policy_fields,
+                &[][..],
             ),
             (
                 CERTIFICATE_POLICIES_CREATE_TOOL,
@@ -2782,7 +2767,7 @@ mod tests {
                     "subject",
                     "validity",
                 ][..],
-                policy_fields,
+                &[][..],
             ),
             (
                 CERTIFICATE_POLICIES_UPDATE_TOOL,
@@ -2799,46 +2784,14 @@ mod tests {
                     "target",
                     "validity",
                 ][..],
-                policy_fields,
+                &[][..],
             ),
-            (
-                CERTIFICATE_POLICIES_DELETE_TOOL,
-                &["target"][..],
-                policy_fields,
-            ),
+            (CERTIFICATE_POLICIES_DELETE_TOOL, &["target"][..], &[][..]),
         ];
         assert_schema_field_table(tools, &expected);
     }
 
     fn assert_certificate_catalog_schema_fields(tools: &[Tool]) {
-        let certificate_fields = &[
-            "alternativeNames",
-            "applicationId",
-            "applicationName",
-            "caId",
-            "caName",
-            "commonName",
-            "createdAt",
-            "enrollmentType",
-            "extendedKeyUsages",
-            "friendlyName",
-            "hasPrivateKey",
-            "id",
-            "isCa",
-            "keyAlgorithm",
-            "keyUsages",
-            "notAfter",
-            "notBefore",
-            "profileId",
-            "profileName",
-            "projectId",
-            "revocationReason",
-            "revokedAt",
-            "serialNumber",
-            "signatureAlgorithm",
-            "status",
-            "updatedAt",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 3] = [
             (
                 CERTIFICATES_LIST_TOOL,
@@ -2860,7 +2813,7 @@ mod tests {
             (
                 CERTIFICATES_GET_TOOL,
                 &["certificateId", "projectId"][..],
-                certificate_fields,
+                &[][..],
             ),
             (
                 CERTIFICATES_ISSUE_TOOL,
@@ -2873,31 +2826,15 @@ mod tests {
                     "removeRootsFromChain",
                     "request",
                 ][..],
-                &[
-                    "certificate",
-                    "certificateChain",
-                    "certificateId",
-                    "issuingCaCertificate",
-                    "outcome",
-                    "privateKey",
-                    "profileId",
-                    "projectId",
-                    "requestId",
-                    "secretFile",
-                    "serialNumber",
-                    "status",
-                ][..],
+                &["secretFile"][..],
             ),
         ];
         assert_schema_field_table(&tools[..3], &expected);
-        assert_certificate_lifecycle_catalog_schema_fields(&tools[3..7], certificate_fields);
-        assert_certificate_material_catalog_schema_fields(&tools[7..], certificate_fields);
+        assert_certificate_lifecycle_catalog_schema_fields(&tools[3..7]);
+        assert_certificate_material_catalog_schema_fields(&tools[7..]);
     }
 
-    fn assert_certificate_material_catalog_schema_fields(
-        tools: &[Tool],
-        certificate_fields: &[&str],
-    ) {
+    fn assert_certificate_material_catalog_schema_fields(tools: &[Tool]) {
         let material_expected: [ToolSchemaFields<'_>; 4] = [
             (
                 CERTIFICATES_IMPORT_TOOL,
@@ -2910,109 +2847,46 @@ mod tests {
                     "privateKeyFile",
                     "projectId",
                 ][..],
-                certificate_fields,
+                &[][..],
             ),
             (
                 CERTIFICATES_CERTIFICATE_GET_TOOL,
                 &["certificateId", "projectId"][..],
-                &[
-                    "certificate",
-                    "certificateChain",
-                    "certificateId",
-                    "projectId",
-                    "serialNumber",
-                ][..],
+                &[][..],
             ),
             (
                 CERTIFICATES_BUNDLE_REVEAL_TOOL,
                 &["delivery", "target"][..],
-                &[
-                    "certificate",
-                    "certificateChain",
-                    "certificateId",
-                    "privateKey",
-                    "projectId",
-                    "secretFile",
-                    "serialNumber",
-                ][..],
+                &["secretFile"][..],
             ),
             (
                 CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL,
                 &["delivery", "target"][..],
-                &[
-                    "certificateId",
-                    "privateKey",
-                    "projectId",
-                    "secretFile",
-                    "serialNumber",
-                ][..],
+                &["secretFile"][..],
             ),
         ];
         assert_schema_field_table(tools, &material_expected);
     }
 
-    fn assert_certificate_lifecycle_catalog_schema_fields(
-        tools: &[Tool],
-        certificate_fields: &[&str],
-    ) {
+    fn assert_certificate_lifecycle_catalog_schema_fields(tools: &[Tool]) {
         let expected: [ToolSchemaFields<'_>; 4] = [
             (
                 CERTIFICATES_RENEW_TOOL,
                 &["delivery", "removeRootsFromChain", "target"][..],
-                &[
-                    "certificate",
-                    "certificateChain",
-                    "certificateId",
-                    "issuingCaCertificate",
-                    "previousCertificateId",
-                    "privateKey",
-                    "projectId",
-                    "requestId",
-                    "secretFile",
-                    "serialNumber",
-                ][..],
+                &["secretFile"][..],
             ),
-            (
-                CERTIFICATES_REVOKE_TOOL,
-                &["reason", "target"][..],
-                &[
-                    "certificateId",
-                    "projectId",
-                    "reason",
-                    "revokedAt",
-                    "serialNumber",
-                ][..],
-            ),
+            (CERTIFICATES_REVOKE_TOOL, &["reason", "target"][..], &[][..]),
             (
                 CERTIFICATES_RENEWAL_CONFIGURATION_UPDATE_TOOL,
                 &["change", "target"][..],
-                &["certificateId", "enabled", "projectId", "renewBeforeDays"][..],
+                &[][..],
             ),
-            (
-                CERTIFICATES_DELETE_TOOL,
-                &["target"][..],
-                certificate_fields,
-            ),
+            (CERTIFICATES_DELETE_TOOL, &["target"][..], &[][..]),
         ];
         assert_schema_field_table(tools, &expected);
     }
 
     fn assert_certificate_request_catalog_schema_fields(tools: &[Tool]) {
-        let request_fields = &[
-            "alternativeNames",
-            "approvalRequestId",
-            "caId",
-            "certificate",
-            "certificateId",
-            "commonName",
-            "createdAt",
-            "id",
-            "profileId",
-            "profileName",
-            "projectId",
-            "status",
-            "updatedAt",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 4] = [
             (
                 CERTIFICATE_REQUESTS_LIST_TOOL,
@@ -3033,49 +2907,19 @@ mod tests {
             (
                 CERTIFICATE_REQUESTS_GET_TOOL,
                 &["projectId", "requestId"][..],
-                request_fields,
+                &[][..],
             ),
             (
                 CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
                 &["delivery", "target"][..],
-                &[
-                    "certificate",
-                    "certificateId",
-                    "privateKey",
-                    "projectId",
-                    "requestId",
-                    "secretFile",
-                    "serialNumber",
-                ][..],
+                &["secretFile"][..],
             ),
-            (
-                CERTIFICATE_REQUESTS_CANCEL_TOOL,
-                &["target"][..],
-                &["cancelled", "projectId", "requestId", "status"][..],
-            ),
+            (CERTIFICATE_REQUESTS_CANCEL_TOOL, &["target"][..], &[][..]),
         ];
         assert_schema_field_table(tools, &expected);
     }
 
     fn assert_certificate_profile_catalog_schema_fields(tools: &[Tool]) {
-        let profile_fields = &[
-            "caId",
-            "certificateAuthority",
-            "certificatePolicy",
-            "certificatePolicyId",
-            "createdAt",
-            "defaults",
-            "description",
-            "enrollment",
-            "enrollmentType",
-            "externalConfigs",
-            "id",
-            "issuerType",
-            "metrics",
-            "projectId",
-            "slug",
-            "updatedAt",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 9] = [
             (
                 CERTIFICATE_PROFILES_LIST_TOOL,
@@ -3094,12 +2938,12 @@ mod tests {
             (
                 CERTIFICATE_PROFILES_GET_TOOL,
                 &["profileId", "projectId"][..],
-                profile_fields,
+                &[][..],
             ),
             (
                 CERTIFICATE_PROFILES_GET_BY_SLUG_TOOL,
                 &["projectId", "slug"][..],
-                profile_fields,
+                &[][..],
             ),
             (
                 CERTIFICATE_PROFILES_CREATE_TOOL,
@@ -3113,7 +2957,7 @@ mod tests {
                     "projectId",
                     "slug",
                 ][..],
-                profile_fields,
+                &[][..],
             ),
             (
                 CERTIFICATE_PROFILES_UPDATE_TOOL,
@@ -3128,13 +2972,9 @@ mod tests {
                     "slug",
                     "target",
                 ][..],
-                profile_fields,
+                &[][..],
             ),
-            (
-                CERTIFICATE_PROFILES_DELETE_TOOL,
-                &["target"][..],
-                profile_fields,
-            ),
+            (CERTIFICATE_PROFILES_DELETE_TOOL, &["target"][..], &[][..]),
             (
                 CERTIFICATE_PROFILE_CERTIFICATES_LIST_TOOL,
                 &["limit", "offset", "search", "status", "target"][..],
@@ -3143,12 +2983,12 @@ mod tests {
             (
                 CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
                 &["delivery", "target"][..],
-                &["bundle"][..],
+                &["secretFile"][..],
             ),
             (
                 CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
                 &["delivery", "target"][..],
-                &["eabKid", "eabSecret", "profileId", "secretFile"][..],
+                &["secretFile"][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
@@ -3233,62 +3073,6 @@ mod tests {
 
     #[allow(clippy::too_many_lines)]
     fn assert_code_signer_catalog_schema_fields(tools: &[Tool]) {
-        let signer_fields = &[
-            "approvalPolicyId",
-            "approvalPolicyName",
-            "caId",
-            "certificateCaId",
-            "certificateCommonName",
-            "certificateFailureReason",
-            "certificateId",
-            "certificateKeyAlgorithm",
-            "certificateNotAfter",
-            "certificateNotBefore",
-            "certificateRenewBeforeDays",
-            "certificateSerialNumber",
-            "certificateStatus",
-            "certificateTtlDays",
-            "commonName",
-            "createdAt",
-            "description",
-            "id",
-            "keyAlgorithm",
-            "lastSignedAt",
-            "name",
-            "projectId",
-            "status",
-            "updatedAt",
-        ][..];
-        let membership_fields = &[
-            "createdAt",
-            "details",
-            "memberId",
-            "memberKind",
-            "membershipId",
-            "role",
-            "signerId",
-            "updatedAt",
-        ][..];
-        let approval_request_fields = &[
-            "createdAt",
-            "currentStep",
-            "expiresAt",
-            "grantStatus",
-            "id",
-            "justification",
-            "maxSignings",
-            "policyId",
-            "requesterEmail",
-            "requesterId",
-            "requesterKind",
-            "requesterName",
-            "signerId",
-            "status",
-            "updatedAt",
-            "usedSignings",
-            "windowEnd",
-            "windowStart",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 23] = [
             (
                 CODE_SIGNERS_LIST_TOOL,
@@ -3298,12 +3082,12 @@ mod tests {
             (
                 CODE_SIGNERS_GET_TOOL,
                 &["projectId", "signerId"][..],
-                signer_fields,
+                &[][..],
             ),
             (
                 CODE_SIGNERS_CREATE_TOOL,
                 &["description", "name", "projectId", "source"][..],
-                signer_fields,
+                &[][..],
             ),
             (
                 CODE_SIGNERS_UPDATE_TOOL,
@@ -3315,28 +3099,28 @@ mod tests {
                     "name",
                     "target",
                 ][..],
-                signer_fields,
+                &[][..],
             ),
-            (CODE_SIGNERS_DELETE_TOOL, &["target"][..], signer_fields),
+            (CODE_SIGNERS_DELETE_TOOL, &["target"][..], &[][..]),
             (
                 CODE_SIGNERS_STATUS_UPDATE_TOOL,
                 &["status", "target"][..],
-                signer_fields,
+                &[][..],
             ),
             (
                 CODE_SIGNERS_CERTIFICATE_REISSUE_TOOL,
                 &["caId", "certificateTtlDays", "commonName", "target"][..],
-                signer_fields,
+                &[][..],
             ),
             (
                 CODE_SIGNERS_CERTIFICATE_EXPORT_TOOL,
                 &["projectId", "signerId"][..],
-                &["certificatePem", "serialNumber", "signerId", "signerName"][..],
+                &[][..],
             ),
             (
                 CODE_SIGNERS_PUBLIC_KEY_GET_TOOL,
                 &["projectId", "signerId"][..],
-                &["algorithm", "publicKey", "signerId", "signerName"][..],
+                &[][..],
             ),
             (
                 CODE_SIGNERS_SIGN_TOOL,
@@ -3347,47 +3131,47 @@ mod tests {
                     "signingAlgorithm",
                     "target",
                 ][..],
-                &["signature", "signerId", "signingAlgorithm"][..],
+                &[][..],
             ),
             (
                 CODE_SIGNER_MEMBERS_LIST_TOOL,
                 &["memberKind", "target"][..],
-                &["memberships"][..],
+                &[][..],
             ),
             (
                 CODE_SIGNER_MEMBERS_ADD_TOOL,
                 &["memberId", "memberKind", "role", "target"][..],
-                membership_fields,
+                &[][..],
             ),
             (
                 CODE_SIGNER_MEMBER_ROLE_UPDATE_TOOL,
                 &["memberId", "memberKind", "role", "target"][..],
-                membership_fields,
+                &[][..],
             ),
             (
                 CODE_SIGNER_MEMBERS_REMOVE_TOOL,
                 &["memberId", "memberKind", "target"][..],
-                &["memberId", "memberKind", "membershipId", "signerId"][..],
+                &[][..],
             ),
             (
                 CODE_SIGNER_EFFECTIVE_MEMBERS_LIST_TOOL,
                 &["memberKind", "target"][..],
-                &["members"][..],
+                &[][..],
             ),
             (
                 CODE_SIGNER_PERMISSIONS_GET_TOOL,
                 &["projectId", "signerId"][..],
-                &["memberships", "rules", "signerId"][..],
+                &[][..],
             ),
             (
                 CODE_SIGNER_APPROVAL_POLICY_GET_TOOL,
                 &["projectId", "signerId"][..],
-                &["constraints", "id", "signerId", "steps"][..],
+                &[][..],
             ),
             (
                 CODE_SIGNER_APPROVAL_POLICY_REPLACE_TOOL,
                 &["maxSignings", "maxWindowDuration", "steps", "target"][..],
-                &["constraints", "id", "signerId", "steps"][..],
+                &[][..],
             ),
             (
                 CODE_SIGNER_APPROVAL_REQUESTS_LIST_TOOL,
@@ -3403,7 +3187,7 @@ mod tests {
                     "requestedWindowStart",
                     "target",
                 ][..],
-                approval_request_fields,
+                &[][..],
             ),
             (
                 CODE_SIGNER_APPROVAL_REQUESTS_PRE_APPROVE_TOOL,
@@ -3416,12 +3200,12 @@ mod tests {
                     "requestedWindowStart",
                     "target",
                 ][..],
-                &["grant", "request"][..],
+                &[][..],
             ),
             (
                 CODE_SIGNER_APPROVAL_REQUESTS_REVOKE_TOOL,
                 &["requestId", "target"][..],
-                &["requestId", "signerId"][..],
+                &[][..],
             ),
             (
                 CODE_SIGNER_OPERATIONS_LIST_TOOL,
@@ -3438,29 +3222,17 @@ mod tests {
     }
 
     fn assert_certificate_authority_lifecycle_schema_fields(tools: &[Tool]) {
-        let internal_fields = &[
-            "configuration",
-            "enableDirectIssuance",
-            "id",
-            "name",
-            "projectId",
-            "status",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 6] = [
-            (
-                "certificateAuthorities.list",
-                &["projectId"][..],
-                &["certificateAuthorities"][..],
-            ),
+            ("certificateAuthorities.list", &["projectId"][..], &[][..]),
             (
                 "certificateAuthorities.internal.list",
                 &["projectId"][..],
-                &["certificateAuthorities"][..],
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.get",
                 &["caId", "projectId"][..],
-                internal_fields,
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.create",
@@ -3476,7 +3248,7 @@ mod tests {
                     "subject",
                     "type",
                 ][..],
-                internal_fields,
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.update",
@@ -3487,49 +3259,38 @@ mod tests {
                     "status",
                     "target",
                 ][..],
-                internal_fields,
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.delete",
                 &["target"][..],
-                internal_fields,
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
     }
 
     fn assert_certificate_authority_certificate_schema_fields(tools: &[Tool]) {
-        let certificate_fields = &[
-            "certificate",
-            "certificateChain",
-            "certificateId",
-            "maxPathLength",
-            "notAfter",
-            "notBefore",
-            "parentCaId",
-            "serialNumber",
-            "version",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 9] = [
             (
                 "certificateAuthorities.internal.csr.get",
                 &["caId", "projectId"][..],
-                &["csr"][..],
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.certificates.list",
                 &["caId", "projectId"][..],
-                &["certificates"][..],
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.certificate.get",
                 &["caId", "projectId"][..],
-                certificate_fields,
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.certificateVersion.get",
                 &["certificateId", "target"][..],
-                certificate_fields,
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.certificate.generate",
@@ -3540,32 +3301,27 @@ mod tests {
                     "parentCaId",
                     "target",
                 ][..],
-                certificate_fields,
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.certificate.renew",
                 &["notAfter", "target"][..],
-                certificate_fields,
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.intermediate.sign",
                 &["csr", "maxPathLength", "notAfter", "notBefore", "target"][..],
-                &[
-                    "certificate",
-                    "certificateChain",
-                    "issuingCaCertificate",
-                    "serialNumber",
-                ][..],
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.certificate.import",
                 &["certificate", "certificateChain", "target"][..],
-                &["caId", "message"][..],
+                &[][..],
             ),
             (
                 "certificateAuthorities.internal.crls.list",
                 &["caId", "projectId"][..],
-                &["crls"][..],
+                &[][..],
             ),
         ];
         assert_schema_field_table(tools, &expected);
@@ -4267,134 +4023,6 @@ mod tests {
                     .contains("secretValue"),
                 "{name} output schema must stay value-free"
             );
-        }
-        assert_app_automation_output_boundaries(tools);
-        assert_certificate_authority_output_boundaries(tools);
-        assert_certificate_profile_output_boundaries(tools);
-        assert_code_signer_output_boundaries(tools);
-    }
-
-    fn assert_code_signer_output_boundaries(tools: &[Tool]) {
-        for name in [
-            CODE_SIGNERS_LIST_TOOL,
-            CODE_SIGNERS_GET_TOOL,
-            CODE_SIGNERS_CREATE_TOOL,
-            CODE_SIGNERS_UPDATE_TOOL,
-            CODE_SIGNERS_DELETE_TOOL,
-            CODE_SIGNERS_STATUS_UPDATE_TOOL,
-            CODE_SIGNERS_CERTIFICATE_REISSUE_TOOL,
-            CODE_SIGNERS_CERTIFICATE_EXPORT_TOOL,
-            CODE_SIGNERS_PUBLIC_KEY_GET_TOOL,
-            CODE_SIGNERS_SIGN_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            let encoded = serde_json::to_string(tool.output_schema.as_ref().unwrap()).unwrap();
-            for secret_field in ["privateKey", "secretValue", "data"] {
-                assert!(
-                    !encoded.contains(&format!("\"{secret_field}\"")),
-                    "{name} output schema exposed {secret_field}"
-                );
-            }
-        }
-    }
-
-    fn assert_certificate_profile_output_boundaries(tools: &[Tool]) {
-        for name in [
-            CERTIFICATE_PROFILES_LIST_TOOL,
-            CERTIFICATE_PROFILES_GET_TOOL,
-            CERTIFICATE_PROFILES_GET_BY_SLUG_TOOL,
-            CERTIFICATE_PROFILES_CREATE_TOOL,
-            CERTIFICATE_PROFILES_UPDATE_TOOL,
-            CERTIFICATE_PROFILES_DELETE_TOOL,
-            CERTIFICATE_PROFILE_CERTIFICATES_LIST_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            let encoded = serde_json::to_string(tool.output_schema.as_ref().unwrap()).unwrap();
-            for secret_field in ["privateKey", "eabSecret", "passphrase"] {
-                assert!(
-                    !encoded.contains(&format!("\"{secret_field}\"")),
-                    "{name} output schema exposed {secret_field}"
-                );
-            }
-        }
-        for (name, secret_field) in [
-            (CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL, "privateKey"),
-            (CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL, "eabSecret"),
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            assert!(
-                serde_json::to_string(tool.output_schema.as_ref().unwrap())
-                    .unwrap()
-                    .contains(secret_field),
-                "{name} must declare {secret_field} only at its explicit reveal boundary"
-            );
-        }
-    }
-
-    fn assert_certificate_authority_output_boundaries(tools: &[Tool]) {
-        let general = tools
-            .iter()
-            .find(|tool| tool.name == CERTIFICATE_AUTHORITIES_LIST_TOOL)
-            .unwrap();
-        let general_schema =
-            serde_json::to_string(general.output_schema.as_ref().unwrap()).unwrap();
-        assert!(!general_schema.contains("configuration"));
-        for name in [
-            CERTIFICATE_AUTHORITIES_LIST_TOOL,
-            INTERNAL_CERTIFICATE_AUTHORITIES_LIST_TOOL,
-            INTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL,
-            INTERNAL_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
-            INTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL,
-            INTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
-            INTERNAL_CA_CSR_GET_TOOL,
-            INTERNAL_CA_CERTIFICATES_LIST_TOOL,
-            INTERNAL_CA_CERTIFICATE_GET_TOOL,
-            INTERNAL_CA_CERTIFICATE_VERSION_GET_TOOL,
-            INTERNAL_CA_CERTIFICATE_GENERATE_TOOL,
-            INTERNAL_CA_CERTIFICATE_RENEW_TOOL,
-            INTERNAL_CA_INTERMEDIATE_SIGN_TOOL,
-            INTERNAL_CA_CERTIFICATE_IMPORT_TOOL,
-            INTERNAL_CA_CRLS_LIST_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            let encoded = serde_json::to_string(tool.output_schema.as_ref().unwrap()).unwrap();
-            for secret_field in ["privateKey", "encryptedPrivateKey", "apiKey", "credentials"] {
-                assert!(
-                    !encoded.contains(secret_field),
-                    "{name} output schema exposed {secret_field}"
-                );
-            }
-        }
-    }
-
-    fn assert_app_automation_output_boundaries(tools: &[Tool]) {
-        for name in [
-            GITHUB_APP_CONNECTION_GET_TOOL,
-            GITHUB_APP_CONNECTION_CREATE_TOOL,
-            GITHUB_APP_CONNECTION_UPDATE_TOOL,
-            GITHUB_APP_CONNECTION_ROTATE_CREDENTIALS_TOOL,
-            GITHUB_APP_CONNECTION_DELETE_TOOL,
-            GITHUB_SECRET_SYNC_GET_TOOL,
-            GITHUB_SECRET_SYNC_CREATE_TOOL,
-            GITHUB_SECRET_SYNC_UPDATE_TOOL,
-            GITHUB_SECRET_SYNC_DELETE_TOOL,
-            GITHUB_SECRET_SYNC_RUN_TOOL,
-            GITHUB_SECRET_SYNC_REMOVE_SECRETS_TOOL,
-        ] {
-            let tool = tools.iter().find(|tool| tool.name == name).unwrap();
-            let encoded = serde_json::to_string(tool.output_schema.as_ref().unwrap()).unwrap();
-            for secret_field in [
-                "secretValue",
-                "personalAccessToken",
-                "accessToken",
-                "installationId",
-                "credentialsHash",
-            ] {
-                assert!(
-                    !encoded.contains(secret_field),
-                    "{name} output schema exposed {secret_field}"
-                );
-            }
         }
     }
 

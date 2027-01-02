@@ -3,30 +3,18 @@ use std::{collections::HashSet, net::IpAddr, str::FromStr};
 use reqwest::Method;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use thiserror::Error;
 use url::Url;
-use x509_parser::{
-    cri_attributes::ParsedCriAttribute,
-    extensions::{GeneralName, ParsedExtension},
-    oid_registry::OID_X509_EXT_SUBJECT_ALT_NAME,
-    prelude::{FromDer, X509Certificate, X509CertificationRequest},
-};
 
 use crate::{
-    CertificateAuthorityProjectId, CertificateExtendedKeyUsage, CertificateId,
-    CertificateKeyAlgorithm, CertificateKeyUsage, CertificatePolicyMaxValidity,
-    CertificatePolicySanType, CertificateProfileEnrollmentType, CertificateProfileId,
-    CertificateRequestId, CertificateRequestStatus, CertificateSignatureAlgorithm, ClientError,
-    InfisicalClient, MutationOperation, ResourceError, SecretValue,
-    certificate::{certificate_bundle_der, certificate_serial_matches, normalize_pem},
+    CertificateAuthorityProjectId, CertificateExtendedKeyUsage, CertificateKeyAlgorithm,
+    CertificateKeyUsage, CertificatePolicyMaxValidity, CertificatePolicySanType,
+    CertificateProfileId, CertificateSignatureAlgorithm, InfisicalClient, MutationOperation,
+    ResourceError,
+    certificate::normalize_pem,
     client::{ApiVersion, Endpoint, sealed},
     pki_certificate_operations::is_valid_csr,
-    pki_certificate_profiles::{
-        CertificateProfileEnrollmentMetadata, certificate_chain_is_linked_to_leaf,
-        certificate_signature_is_valid, is_valid_single_certificate,
-        private_key_matches_certificate,
-    },
-    pki_certificates::outcome_unknown,
     resources::{is_text, is_uuid, utc_timestamp_millis},
 };
 
@@ -455,32 +443,6 @@ impl CertificateIssuance {
     }
 }
 
-/// Validated immediate issuance material.
-#[derive(Debug)]
-pub struct IssuedCertificate {
-    pub project_id: String,
-    pub profile_id: String,
-    pub request_id: String,
-    pub certificate_id: String,
-    pub serial_number: String,
-    pub certificate: String,
-    pub issuing_ca_certificate: String,
-    pub certificate_chain: String,
-    pub private_key: Option<SecretValue>,
-}
-
-/// Separate immediate and pending canonical issuance outcomes.
-#[derive(Debug)]
-pub enum CertificateIssuanceOutcome {
-    Issued(IssuedCertificate),
-    Pending {
-        project_id: String,
-        profile_id: String,
-        request_id: String,
-        status: Option<CertificateRequestStatus>,
-    },
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct IssueCertificateBody {
@@ -530,38 +492,11 @@ struct IssueCertificateAttributes {
     basic_constraints: Option<CertificateIssuanceBasicConstraints>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IssueCertificateResponse {
-    certificate: Option<IssuedCertificateWire>,
-    certificate_request_id: String,
-    status: Option<CertificateRequestStatus>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct IssuedCertificateWire {
-    certificate: String,
-    issuing_ca_certificate: String,
-    certificate_chain: String,
-    #[serde(default, deserialize_with = "deserialize_optional_secret")]
-    private_key: Option<SecretValue>,
-    serial_number: String,
-    certificate_id: String,
-}
-
-fn deserialize_optional_secret<'de, D>(deserializer: D) -> Result<Option<SecretValue>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Option::<String>::deserialize(deserializer).map(|value| value.map(SecretValue::new))
-}
-
 struct IssueCertificate;
 impl sealed::Sealed for IssueCertificate {}
 impl MutationOperation for IssueCertificate {
     type Input = IssueCertificateBody;
-    type Output = IssueCertificateResponse;
+    type Output = Value;
 
     fn method() -> Method {
         Method::POST
@@ -573,53 +508,21 @@ impl MutationOperation for IssueCertificate {
 }
 
 impl InfisicalClient {
-    /// Issue one certificate through the canonical profile route exactly once.
+    /// Issue one certificate through a profile, after checking its project.
     ///
     /// # Errors
     ///
-    /// Returns an error when profile enrollment, upstream execution, or
-    /// the returned certificate outcome violates the issuance contract.
+    /// Returns an error when a request fails or the stated target does not match.
     pub async fn issue_certificate(
         &self,
         project_id: &CertificateAuthorityProjectId,
         issuance: &CertificateIssuance,
-    ) -> Result<CertificateIssuanceOutcome, ResourceError> {
-        let profile = self
-            .get_certificate_profile(project_id, &issuance.profile_id)
+    ) -> Result<Value, ResourceError> {
+        self.get_certificate_profile(project_id, &issuance.profile_id)
             .await?;
-        if profile.enrollment_type != CertificateProfileEnrollmentType::Api
-            || !matches!(
-                profile.enrollment,
-                Some(CertificateProfileEnrollmentMetadata::Api { .. })
-            )
-        {
-            return Err(ResourceError::InvalidCertificateIssuanceProfile);
-        }
-        let body = issuance_body(issuance);
-        let response = self
-            .execute_mutation::<IssueCertificate>(&body)
-            .await
-            .map_err(|error| match error {
-                ClientError::Transport(..)
-                | ClientError::ResponseTooLarge { .. }
-                | ClientError::InvalidMutationResponse(_) => {
-                    outcome_unknown(ResourceError::CertificateIssuanceOutcomeUnknown)(error.into())
-                }
-                other => ResourceError::Client(other),
-            })?;
-        let request_id = CertificateRequestId::new(response.certificate_request_id.clone())
-            .map_err(|_| ResourceError::CertificateIssuanceOutcomeUnknown)?;
-        let request_reference = request_id.as_str().to_owned();
-        issuance_outcome(
-            response,
-            project_id,
-            issuance,
-            profile.defaults.as_ref(),
-            &request_id,
-        )
-        .map_err(|_| ResourceError::CertificateIssuanceResponseUnverified {
-            request_id: request_reference,
-        })
+        Ok(self
+            .execute_mutation::<IssueCertificate>(&issuance_body(issuance))
+            .await?)
     }
 }
 
@@ -690,351 +593,6 @@ fn apply_validity(
     }
 }
 
-fn issuance_outcome(
-    response: IssueCertificateResponse,
-    project_id: &CertificateAuthorityProjectId,
-    issuance: &CertificateIssuance,
-    defaults: Option<&crate::CertificateProfileDefaults>,
-    request_id: &CertificateRequestId,
-) -> Result<CertificateIssuanceOutcome, ResourceError> {
-    match (response.status, response.certificate) {
-        (None | Some(CertificateRequestStatus::Issued), Some(certificate)) => {
-            issued_outcome(certificate, project_id, issuance, defaults, request_id)
-                .map(CertificateIssuanceOutcome::Issued)
-        }
-        (
-            Some(
-                status @ (CertificateRequestStatus::PendingApproval
-                | CertificateRequestStatus::Pending
-                | CertificateRequestStatus::PendingValidation),
-            ),
-            None,
-        ) => Ok(CertificateIssuanceOutcome::Pending {
-            project_id: project_id.as_str().to_owned(),
-            profile_id: issuance.profile_id.as_str().to_owned(),
-            request_id: request_id.as_str().to_owned(),
-            status: Some(status),
-        }),
-        (None, None) => Ok(CertificateIssuanceOutcome::Pending {
-            project_id: project_id.as_str().to_owned(),
-            profile_id: issuance.profile_id.as_str().to_owned(),
-            request_id: request_id.as_str().to_owned(),
-            status: None,
-        }),
-        _ => Err(ResourceError::InvalidCertificateIssuanceResponse),
-    }
-}
-
-fn issued_outcome(
-    wire: IssuedCertificateWire,
-    project_id: &CertificateAuthorityProjectId,
-    issuance: &CertificateIssuance,
-    defaults: Option<&crate::CertificateProfileDefaults>,
-    request_id: &CertificateRequestId,
-) -> Result<IssuedCertificate, ResourceError> {
-    let certificate_id = CertificateId::new(wire.certificate_id)
-        .map_err(|_| ResourceError::InvalidCertificateIssuanceResponse)?;
-    if wire.serial_number.is_empty()
-        || !wire
-            .serial_number
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
-    {
-        return Err(ResourceError::InvalidCertificateIssuanceResponse);
-    }
-    let certificate = normalize_issued_pem(&wire.certificate)?;
-    if !is_valid_single_certificate(&certificate) {
-        return Err(ResourceError::InvalidCertificateIssuanceResponse);
-    }
-    let certificate_der = certificate_bundle_der(&certificate)
-        .and_then(|mut values| (values.len() == 1).then(|| values.pop()).flatten())
-        .ok_or(ResourceError::InvalidCertificateIssuanceResponse)?;
-    let (remainder, parsed) = X509Certificate::from_der(&certificate_der)
-        .map_err(|_| ResourceError::InvalidCertificateIssuanceResponse)?;
-    if !remainder.is_empty() || !certificate_serial_matches(&parsed, &wire.serial_number) {
-        return Err(ResourceError::InvalidCertificateIssuanceResponse);
-    }
-    let issuing_ca_certificate = normalize_optional_certificate(&wire.issuing_ca_certificate)?;
-    let certificate_chain = normalize_certificate_chain(&wire.certificate_chain)?;
-    let private_key = wire
-        .private_key
-        .map(|value| normalize_issued_pem(value.expose_secret()).map(SecretValue::new))
-        .transpose()?;
-    if !(certificate_chain_is_linked_to_leaf(&parsed, &certificate_chain)
-        || (issuance.remove_roots_from_chain && certificate_chain.is_empty()))
-        || !issuing_certificate_matches_leaf(&parsed, &issuing_ca_certificate, &certificate_chain)
-    {
-        return Err(ResourceError::InvalidCertificateIssuanceResponse);
-    }
-    match &issuance.method {
-        CertificateIssuanceMethod::Managed(attributes) => {
-            if private_key.as_ref().is_none_or(|value| {
-                !private_key_matches_certificate(&parsed, value.expose_secret())
-            }) || !managed_subject_matches(&parsed, attributes, defaults)
-            {
-                return Err(ResourceError::InvalidCertificateIssuanceResponse);
-            }
-        }
-        CertificateIssuanceMethod::Csr { csr, .. } => {
-            if private_key.is_some() || !csr_matches_certificate(csr, &parsed) {
-                return Err(ResourceError::InvalidCertificateIssuanceResponse);
-            }
-        }
-    }
-    Ok(IssuedCertificate {
-        project_id: project_id.as_str().to_owned(),
-        profile_id: issuance.profile_id.as_str().to_owned(),
-        request_id: request_id.as_str().to_owned(),
-        certificate_id: certificate_id.as_str().to_owned(),
-        serial_number: wire.serial_number,
-        certificate,
-        issuing_ca_certificate,
-        certificate_chain,
-        private_key,
-    })
-}
-
-fn normalize_issued_pem(value: &str) -> Result<String, ResourceError> {
-    if value.is_empty() {
-        return Err(ResourceError::InvalidCertificateIssuanceResponse);
-    }
-    normalize_pem(value).ok_or(ResourceError::InvalidCertificateIssuanceResponse)
-}
-
-fn normalize_optional_certificate(value: &str) -> Result<String, ResourceError> {
-    if value.is_empty() {
-        return Ok(String::new());
-    }
-    let value = normalize_issued_pem(value)?;
-    is_valid_single_certificate(&value)
-        .then_some(value)
-        .ok_or(ResourceError::InvalidCertificateIssuanceResponse)
-}
-
-fn normalize_certificate_chain(value: &str) -> Result<String, ResourceError> {
-    if value.is_empty() {
-        return Ok(String::new());
-    }
-    let value = normalize_issued_pem(value)?;
-    let certificates = certificate_bundle_der(&value)
-        .filter(|values| !values.is_empty())
-        .ok_or(ResourceError::InvalidCertificateIssuanceResponse)?;
-    if certificates
-        .iter()
-        .any(|der| !X509Certificate::from_der(der).is_ok_and(|(remainder, _)| remainder.is_empty()))
-    {
-        return Err(ResourceError::InvalidCertificateIssuanceResponse);
-    }
-    Ok(value)
-}
-
-fn issuing_certificate_matches_leaf(
-    leaf: &X509Certificate<'_>,
-    issuing_certificate: &str,
-    chain: &str,
-) -> bool {
-    if issuing_certificate.is_empty() {
-        return chain.is_empty()
-            && leaf.issuer() == leaf.subject()
-            && certificate_signature_is_valid(leaf, leaf);
-    }
-    let Some(issuer_der) = certificate_bundle_der(issuing_certificate)
-        .and_then(|mut values| (values.len() == 1).then(|| values.pop()).flatten())
-    else {
-        return false;
-    };
-    let Ok((remainder, issuer)) = X509Certificate::from_der(&issuer_der) else {
-        return false;
-    };
-    if !remainder.is_empty()
-        || !issuer.is_ca()
-        || !issuer
-            .key_usage()
-            .is_ok_and(|usage| usage.is_none_or(|usage| usage.value.key_cert_sign()))
-        || leaf.issuer() != issuer.subject()
-        || !certificate_signature_is_valid(leaf, &issuer)
-    {
-        return false;
-    }
-    chain.is_empty()
-        || certificate_bundle_der(chain)
-            .and_then(|values| values.into_iter().next())
-            .as_deref()
-            == Some(issuer_der.as_slice())
-}
-
-fn managed_subject_matches(
-    certificate: &X509Certificate<'_>,
-    input: &CertificateIssuanceAttributes,
-    defaults: Option<&crate::CertificateProfileDefaults>,
-) -> bool {
-    let expected_common_name = input
-        .common_name
-        .as_deref()
-        .or_else(|| defaults.and_then(|value| value.common_name.as_deref()));
-    let subject = certificate.subject();
-    if !subject_values_match(
-        subject
-            .iter_common_name()
-            .map(x509_parser::x509::AttributeTypeAndValue::as_str)
-            .collect(),
-        expected_common_name,
-    ) || !subject_values_match(
-        subject
-            .iter_organization()
-            .map(x509_parser::x509::AttributeTypeAndValue::as_str)
-            .collect(),
-        input
-            .organization
-            .as_deref()
-            .or_else(|| defaults.and_then(|value| value.organization.as_deref())),
-    ) || !subject_values_match(
-        subject
-            .iter_organizational_unit()
-            .map(x509_parser::x509::AttributeTypeAndValue::as_str)
-            .collect(),
-        input
-            .organizational_unit
-            .as_deref()
-            .or_else(|| defaults.and_then(|value| value.organizational_unit.as_deref())),
-    ) || !subject_values_match(
-        subject
-            .iter_country()
-            .map(x509_parser::x509::AttributeTypeAndValue::as_str)
-            .collect(),
-        input
-            .country
-            .as_deref()
-            .or_else(|| defaults.and_then(|value| value.country.as_deref())),
-    ) || !subject_values_match(
-        subject
-            .iter_state_or_province()
-            .map(x509_parser::x509::AttributeTypeAndValue::as_str)
-            .collect(),
-        input
-            .state
-            .as_deref()
-            .or_else(|| defaults.and_then(|value| value.state.as_deref())),
-    ) || !subject_values_match(
-        subject
-            .iter_locality()
-            .map(x509_parser::x509::AttributeTypeAndValue::as_str)
-            .collect(),
-        input
-            .locality
-            .as_deref()
-            .or_else(|| defaults.and_then(|value| value.locality.as_deref())),
-    ) {
-        return false;
-    }
-    certificate_sans_match(certificate, input.alternative_names.as_deref())
-}
-
-fn subject_values_match<E>(actual: Result<Vec<&str>, E>, expected: Option<&str>) -> bool {
-    actual.is_ok_and(|actual| actual.as_slice() == expected.as_slice())
-}
-
-fn certificate_sans_match(
-    certificate: &X509Certificate<'_>,
-    expected: Option<&[CertificateIssuanceSan]>,
-) -> bool {
-    let expected = expected
-        .unwrap_or_default()
-        .iter()
-        .cloned()
-        .collect::<HashSet<_>>();
-    certificate_sans(certificate).is_some_and(|actual| actual == expected)
-}
-
-fn certificate_sans(certificate: &X509Certificate<'_>) -> Option<HashSet<CertificateIssuanceSan>> {
-    certificate.subject_alternative_name().ok()?.map_or_else(
-        || Some(HashSet::new()),
-        |extension| sans(&extension.value.general_names),
-    )
-}
-
-fn sans(names: &[GeneralName<'_>]) -> Option<HashSet<CertificateIssuanceSan>> {
-    let mut values = HashSet::new();
-    for name in names {
-        let entry = match name {
-            GeneralName::DNSName(value) => CertificateIssuanceSan {
-                san_type: CertificatePolicySanType::DnsName,
-                value: value.to_ascii_lowercase(),
-            },
-            GeneralName::IPAddress(bytes) => {
-                let value = match bytes.len() {
-                    4 => IpAddr::from(<[u8; 4]>::try_from(*bytes).ok()?).to_string(),
-                    16 => IpAddr::from(<[u8; 16]>::try_from(*bytes).ok()?).to_string(),
-                    _ => return None,
-                };
-                CertificateIssuanceSan {
-                    san_type: CertificatePolicySanType::IpAddress,
-                    value,
-                }
-            }
-            GeneralName::RFC822Name(value) => CertificateIssuanceSan {
-                san_type: CertificatePolicySanType::Email,
-                value: (*value).to_owned(),
-            },
-            GeneralName::URI(value) => CertificateIssuanceSan {
-                san_type: CertificatePolicySanType::Uri,
-                value: (*value).to_owned(),
-            },
-            _ => return None,
-        };
-        if !values.insert(entry) {
-            return None;
-        }
-    }
-    Some(values)
-}
-
-fn csr_sans(request: &X509CertificationRequest<'_>) -> Option<HashSet<CertificateIssuanceSan>> {
-    let mut extension_request_seen = false;
-    let mut requested_sans = None;
-    for attribute in request.certification_request_info.attributes() {
-        let ParsedCriAttribute::ExtensionRequest(requested) = attribute.parsed_attribute() else {
-            continue;
-        };
-        if extension_request_seen {
-            return None;
-        }
-        extension_request_seen = true;
-        for extension in &requested.extensions {
-            if extension.oid != OID_X509_EXT_SUBJECT_ALT_NAME {
-                continue;
-            }
-            if requested_sans.is_some() {
-                return None;
-            }
-            let ParsedExtension::SubjectAlternativeName(subject_alternative_name) =
-                extension.parsed_extension()
-            else {
-                return None;
-            };
-            requested_sans = Some(sans(&subject_alternative_name.general_names)?);
-        }
-    }
-    Some(requested_sans.unwrap_or_default())
-}
-
-fn csr_matches_certificate(csr: &str, certificate: &X509Certificate<'_>) -> bool {
-    let Ok((_, der)) = pem_rfc7468::decode_vec(csr.as_bytes()) else {
-        return false;
-    };
-    let Ok((remainder, request)) = X509CertificationRequest::from_der(&der) else {
-        return false;
-    };
-    let Some(requested_sans) = csr_sans(&request) else {
-        return false;
-    };
-    remainder.is_empty()
-        && request.certification_request_info.subject.to_string()
-            == certificate.subject().to_string()
-        && request.certification_request_info.subject_pki.raw == certificate.public_key().raw
-        && certificate_sans(certificate).is_some_and(|actual| actual == requested_sans)
-}
-
 fn validate_unique_values<T: Eq + std::hash::Hash>(
     values: Option<&[T]>,
 ) -> Result<(), CertificateIssuanceInputError> {
@@ -1093,18 +651,15 @@ mod tests {
         Mock, MockServer, ResponseTemplate,
         matchers::{body_json, method, path},
     };
-    use x509_parser::prelude::{FromDer, X509Certificate};
 
     use super::{
         CertificateIssuance, CertificateIssuanceAttributes, CertificateIssuanceBasicConstraints,
         CertificateIssuanceInputError, CertificateIssuanceMetadata, CertificateIssuanceMethod,
-        CertificateIssuanceOutcome, CertificateIssuanceSan, CertificateIssuanceValidity,
-        csr_matches_certificate, issuing_certificate_matches_leaf,
+        CertificateIssuanceSan, CertificateIssuanceValidity,
     };
     use crate::{
         CertificateAuthorityProjectId, CertificatePolicySanType, CertificateProfileId,
-        InfisicalClient, ResourceError,
-        certificate::certificate_bundle_der,
+        InfisicalClient,
         test_support::{mount_login, settings},
     };
 
@@ -1148,18 +703,6 @@ mod tests {
             .unwrap()
     }
 
-    fn san_csr_fixture() -> &'static str {
-        include_str!("../test-fixtures/profile-san-csr.txt")
-            .strip_suffix('\n')
-            .unwrap()
-    }
-
-    fn san_certificate_fixture() -> &'static str {
-        include_str!("../test-fixtures/profile-san-cert.txt")
-            .strip_suffix('\n')
-            .unwrap()
-    }
-
     fn profile_value(enrollment_type: &str) -> serde_json::Value {
         let mut value = json!({
             "id": PROFILE_ID,
@@ -1191,7 +734,7 @@ mod tests {
             value["estConfig"] = json!({
                 "id": CONFIG_ID,
                 "disableBootstrapCaValidation": false,
-                "passphrase": "discarded-secret"
+                "passphrase": "stored-hash"
             });
         }
         value
@@ -1371,53 +914,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn csr_identity_matching_includes_requested_subject_alternative_names() {
-        let san_der = certificate_bundle_der(san_certificate_fixture()).unwrap();
-        let (_, san_certificate) = X509Certificate::from_der(&san_der[0]).unwrap();
-        assert!(csr_matches_certificate(san_csr_fixture(), &san_certificate));
-
-        let certificate_der = certificate_bundle_der(certificate_fixture()).unwrap();
-        let (_, certificate_without_sans) = X509Certificate::from_der(&certificate_der[0]).unwrap();
-        assert!(!csr_matches_certificate(
-            san_csr_fixture(),
-            &certificate_without_sans
-        ));
-    }
-
-    #[test]
-    fn empty_self_issued_material_requires_a_valid_self_signature() {
-        let valid_der = certificate_bundle_der(issuer_fixture()).unwrap();
-        let (_, valid) = X509Certificate::from_der(&valid_der[0]).unwrap();
-        assert!(issuing_certificate_matches_leaf(&valid, "", ""));
-
-        let mut invalid_der = valid_der[0].clone();
-        let final_byte = invalid_der.last_mut().unwrap();
-        *final_byte ^= 1;
-        let (_, invalid) = X509Certificate::from_der(&invalid_der).unwrap();
-        assert_eq!(invalid.issuer(), invalid.subject());
-        assert!(!issuing_certificate_matches_leaf(&invalid, "", ""));
-    }
-
     #[tokio::test]
-    async fn api_profile_preflight_happens_before_issuance() {
-        let server = MockServer::start().await;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert!(server.received_requests().await.unwrap().is_empty());
-
-        mount_login(&server, "issuance-profile-token").await;
-        mount_profile(&server, "est").await;
-        assert_eq!(
-            client
-                .issue_certificate(&project_id(), &managed_issuance())
-                .await
-                .unwrap_err(),
-            ResourceError::InvalidCertificateIssuanceProfile
-        );
-    }
-
-    #[tokio::test]
-    async fn managed_issuance_uses_the_canonical_route_and_validates_the_key_pair() {
+    async fn managed_issuance_sends_one_request_and_returns_the_reply() {
         let server = MockServer::start().await;
         mount_login(&server, "managed-issuance-token").await;
         mount_profile(&server, "api").await;
@@ -1449,131 +947,8 @@ mod tests {
             .issue_certificate(&project_id(), &managed_issuance())
             .await
             .unwrap();
-        let CertificateIssuanceOutcome::Issued(certificate) = outcome else {
-            panic!("expected immediate issuance")
-        };
-        assert_eq!(certificate.request_id, REQUEST_ID);
-        assert_eq!(certificate.certificate_id, CERTIFICATE_ID);
-        assert_eq!(certificate.serial_number, "A1B2");
-        assert!(certificate.private_key.is_some());
-    }
-
-    #[tokio::test]
-    async fn managed_issuance_accepts_an_omitted_status_and_a_root_stripped_empty_chain() {
-        let server = MockServer::start().await;
-        mount_login(&server, "root-stripped-issuance-token").await;
-        mount_profile(&server, "api").await;
-        Mock::given(method("POST"))
-            .and(path("/api/v1/cert-manager/certificates"))
-            .and(body_json(json!({
-                "profileId": PROFILE_ID,
-                "attributes": { "commonName": "certificate-profile.example" },
-                "removeRootsFromChain": true,
-                "metadata": [{ "key": "service", "value": "frontend" }]
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificate": {
-                    "certificate": certificate_fixture(),
-                    "issuingCaCertificate": issuer_fixture(),
-                    "certificateChain": "",
-                    "privateKey": private_key_fixture(),
-                    "serialNumber": "A1B2",
-                    "certificateId": CERTIFICATE_ID
-                },
-                "certificateRequestId": REQUEST_ID
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let mut issuance = managed_issuance();
-        issuance.remove_roots_from_chain = true;
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let CertificateIssuanceOutcome::Issued(certificate) = client
-            .issue_certificate(&project_id(), &issuance)
-            .await
-            .unwrap()
-        else {
-            panic!("expected immediate issuance")
-        };
-        assert_eq!(certificate.request_id, REQUEST_ID);
-        assert_eq!(certificate.certificate_chain, "");
-    }
-
-    #[tokio::test]
-    async fn semantic_failure_after_issuance_preserves_the_request_for_reconciliation() {
-        let server = MockServer::start().await;
-        mount_login(&server, "unverified-issuance-token").await;
-        mount_profile(&server, "api").await;
-        Mock::given(method("POST"))
-            .and(path("/api/v1/cert-manager/certificates"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificate": {
-                    "certificate": certificate_fixture(),
-                    "issuingCaCertificate": issuer_fixture(),
-                    "certificateChain": "not a certificate chain",
-                    "privateKey": private_key_fixture(),
-                    "serialNumber": "A1B2",
-                    "certificateId": CERTIFICATE_ID
-                },
-                "certificateRequestId": REQUEST_ID,
-                "status": "issued"
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        assert_eq!(
-            client
-                .issue_certificate(&project_id(), &managed_issuance())
-                .await
-                .unwrap_err(),
-            ResourceError::CertificateIssuanceResponseUnverified {
-                request_id: REQUEST_ID.to_owned()
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn csr_issuance_returns_a_separate_pending_outcome_without_material() {
-        let server = MockServer::start().await;
-        mount_login(&server, "csr-issuance-token").await;
-        mount_profile(&server, "api").await;
-        Mock::given(method("POST"))
-            .and(path("/api/v1/cert-manager/certificates"))
-            .and(body_json(json!({
-                "profileId": PROFILE_ID,
-                "csr": csr_fixture(),
-                "attributes": {},
-                "removeRootsFromChain": true
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificate": null,
-                "certificateRequestId": REQUEST_ID,
-                "message": "untrusted upstream text is not returned"
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let issuance = CertificateIssuance::new(
-            profile_id(),
-            None,
-            CertificateIssuanceMethod::csr(csr_fixture(), None, None).unwrap(),
-            true,
-            None,
-        )
-        .unwrap();
-        let client = InfisicalClient::new(settings(&server)).unwrap();
-        let CertificateIssuanceOutcome::Pending {
-            request_id, status, ..
-        } = client
-            .issue_certificate(&project_id(), &issuance)
-            .await
-            .unwrap()
-        else {
-            panic!("expected pending issuance")
-        };
-        assert_eq!(request_id, REQUEST_ID);
-        assert_eq!(status, None);
+        assert_eq!(outcome["certificateRequestId"], REQUEST_ID);
+        assert_eq!(outcome["certificate"]["certificateId"], CERTIFICATE_ID);
+        assert_eq!(outcome["certificate"]["privateKey"], private_key_fixture());
     }
 }

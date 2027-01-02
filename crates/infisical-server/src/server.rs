@@ -1795,7 +1795,7 @@ mod tests {
         .await;
         assert_eq!(updated["result"]["isError"], false);
         assert_eq!(
-            updated["result"]["structuredContent"]["name"],
+            updated["result"]["structuredContent"]["certificatePolicy"]["name"],
             "renamed-policy"
         );
         let deleted = call_authenticated_tool(
@@ -1809,7 +1809,10 @@ mod tests {
         )
         .await;
         assert_eq!(deleted["result"]["isError"], false);
-        assert_eq!(deleted["result"]["structuredContent"]["id"], policy_id);
+        assert_eq!(
+            deleted["result"]["structuredContent"]["certificatePolicy"]["id"],
+            policy_id
+        );
     }
 
     #[tokio::test]
@@ -1928,33 +1931,6 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        let import_inventory_calls = Arc::new(AtomicUsize::new(0));
-        let imported_inventory = inventory.clone();
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": "A1B2"
-            })))
-            .respond_with(move |_: &wiremock::Request| {
-                if import_inventory_calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "certificates": [],
-                        "totalCount": 0
-                    }))
-                } else {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "certificates": [imported_inventory.clone()],
-                        "totalCount": 1
-                    }))
-                }
-            })
-            .expect(2)
-            .mount(&upstream_server)
-            .await;
         Mock::given(method("POST"))
             .and(path("/api/v1/cert-manager/certificates/import-certificate"))
             .and(wire_header(
@@ -1977,30 +1953,12 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [inventory],
-                "totalCount": 1
-            })))
-            .expect(1)
-            .mount(&upstream_server)
-            .await;
         Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/cert-manager/certificates/{certificate_id}/certificate"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificate": certificate,
-                "certificateChain": issuer,
-                "serialNumber": "A1B2"
+                "certificate": inventory
             })))
             .expect(1)
             .mount(&upstream_server)
@@ -2056,8 +2014,8 @@ mod tests {
         .await;
         assert_eq!(imported["result"]["isError"], false, "{imported}");
         assert_eq!(
-            imported["result"]["structuredContent"]["id"],
-            certificate_id
+            imported["result"]["structuredContent"]["serialNumber"],
+            "A1B2"
         );
         assert!(!imported.to_string().contains(private_key));
 
@@ -2124,7 +2082,6 @@ mod tests {
         let (router, key, upstream_server) = test_router_with_files().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let certificate_id = "22222222-2222-4222-8222-222222222222";
-        let expired_certificate_id = "66666666-6666-4666-8666-666666666666";
         let profile_id = "33333333-3333-4333-8333-333333333333";
         let renewed_id = "44444444-4444-4444-8444-444444444444";
         let request_id = "55555555-5555-4555-8555-555555555555";
@@ -2153,12 +2110,6 @@ mod tests {
             "createdAt": "2026-07-21T12:00:00.000Z",
             "updatedAt": "2026-07-21T12:00:01.000Z"
         });
-        let mut expired_source = source.clone();
-        expired_source["id"] = json!(expired_certificate_id);
-        expired_source["status"] = json!("expired");
-        let mut renewed_source = source.clone();
-        renewed_source["id"] = json!(renewed_id);
-        renewed_source["serialNumber"] = json!("A1B2");
         Mock::given(method("POST"))
             .and(path("/api/v1/auth/universal-auth/login"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -2170,52 +2121,14 @@ mod tests {
             .expect(1)
             .mount(&upstream_server)
             .await;
-        Mock::given(method("POST"))
+        Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": expired_certificate_id
-            })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [expired_source],
-                "totalCount": 1
-            })))
-            .expect(1)
-            .mount(&upstream_server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [source.clone()],
-                "totalCount": 1
+                "certificate": source.clone()
             })))
             .expect(4)
-            .mount(&upstream_server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": renewed_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [renewed_source],
-                "totalCount": 1
-            })))
-            .expect(1)
             .mount(&upstream_server)
             .await;
         Mock::given(method("POST"))
@@ -2274,21 +2187,6 @@ mod tests {
 
         let now = unix_timestamp();
         let identity = sign_identity(&key, AUDIENCE, now, now + 60);
-        let invalid_state = call_authenticated_tool(
-            router.clone(),
-            &identity,
-            54,
-            "certificates.renew",
-            json!({
-                "target": {
-                    "projectId": project_id,
-                    "certificateId": expired_certificate_id
-                }
-            }),
-        )
-        .await;
-        assert_eq!(invalid_state["result"]["isError"], true);
-
         let renewed = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -2336,7 +2234,10 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(configured["result"]["structuredContent"]["enabled"], false);
+        assert_eq!(
+            configured["result"]["structuredContent"]["message"],
+            "Auto-renewal disabled successfully"
+        );
         let deleted = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -2347,7 +2248,10 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(deleted["result"]["structuredContent"]["id"], certificate_id);
+        assert_eq!(
+            deleted["result"]["structuredContent"]["certificate"]["id"],
+            certificate_id
+        );
 
         let authorized = router
             .clone()
@@ -2394,7 +2298,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_certificate_request_status_is_sanitized_and_project_bound() {
+    async fn authenticated_certificate_request_status_is_whole_and_project_bound() {
         let (router, key, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let other_project_id = "22222222-2222-4222-8222-222222222222";
@@ -2478,9 +2382,8 @@ mod tests {
             request_id
         );
         let serialized = listed.to_string();
-        assert!(!serialized.contains("wire-error-canary"));
-        assert!(!serialized.contains("wire-pending-canary"));
-        assert!(!serialized.contains("privateKey"));
+        assert!(serialized.contains("wire-error-canary"));
+        assert!(serialized.contains("wire-pending-canary"));
 
         let wrong_scope = call_authenticated_tool(
             router,
@@ -2566,7 +2469,7 @@ mod tests {
         assert_eq!(response["result"]["isError"], false);
         assert_eq!(response["result"]["structuredContent"]["cancelled"], true);
         assert_eq!(response["result"]["structuredContent"]["status"], "failed");
-        assert!(!response.to_string().contains("wire-cancel-canary"));
+        assert!(response.to_string().contains("wire-cancel-canary"));
     }
 
     #[tokio::test]
@@ -2818,7 +2721,10 @@ mod tests {
             json!({ "projectId": project_id, "policyId": policy_id }),
         )
         .await;
-        assert_eq!(policy["result"]["structuredContent"]["id"], policy_id);
+        assert_eq!(
+            policy["result"]["structuredContent"]["certificatePolicy"]["id"],
+            policy_id
+        );
         let profile = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -2827,7 +2733,10 @@ mod tests {
             json!({ "projectId": project_id, "profileId": profile_id }),
         )
         .await;
-        assert_eq!(profile["result"]["structuredContent"]["id"], profile_id);
+        assert_eq!(
+            profile["result"]["structuredContent"]["certificateProfile"]["id"],
+            profile_id
+        );
         let issuance_result = call_authenticated_tool(
             router.clone(),
             &identity,
@@ -2846,10 +2755,10 @@ mod tests {
         assert_eq!(issuance_result["result"]["isError"], false);
         assert!(!issuance_result.to_string().contains(private_key));
         let structured = &issuance_result["result"]["structuredContent"];
-        assert_eq!(structured["outcome"], "issued");
-        assert_eq!(structured["requestId"], request_id);
-        assert_eq!(structured["certificate"], certificate);
-        assert!(structured.get("privateKey").is_none());
+        assert_eq!(structured["status"], "issued");
+        assert_eq!(structured["certificateRequestId"], request_id);
+        assert_eq!(structured["certificate"]["certificate"], certificate);
+        assert!(structured["certificate"].get("privateKey").is_none());
         let uri = structured["secretFile"]["uri"].as_str().unwrap();
 
         let authorized = router
@@ -3438,7 +3347,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authenticated_certificate_authority_inventory_drops_provider_configuration() {
+    async fn authenticated_certificate_authority_inventory_returns_the_provider_configuration() {
         let (router, key, upstream_server) = test_router().await;
         let project_id = "11111111-1111-4111-8111-111111111111";
         let ca_id = "22222222-2222-4222-8222-222222222222";
@@ -3465,7 +3374,7 @@ mod tests {
                     "type": "digicert",
                     "status": "active",
                     "enableDirectIssuance": true,
-                    "configuration": { "apiKey": "provider-secret-canary" }
+                    "configuration": { "organizationId": 42 }
                 }]
             })))
             .expect(1)
@@ -3492,11 +3401,10 @@ mod tests {
                 "name": "external-ca",
                 "type": "digicert",
                 "status": "active",
-                "enableDirectIssuance": true
+                "enableDirectIssuance": true,
+                "configuration": { "organizationId": 42 }
             })
         );
-        assert!(!body.to_string().contains("provider-secret-canary"));
-        assert!(!body.to_string().contains("configuration"));
     }
 
     #[tokio::test]

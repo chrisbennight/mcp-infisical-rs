@@ -43,92 +43,79 @@ use infisical_api::{
     AdditionalPrivilegeChange, AdditionalPrivilegeCreation, AdditionalPrivilegeId,
     AdditionalPrivilegeLifetime, AdditionalPrivilegeSlug, AdditionalPrivilegeStartTime,
     AppConnectionRoute, AuditLogActorType, AuditLogEventType, AuditLogListRequest,
-    AuditLogTimestamp, AuditLogUserAgentType, AutomationDescriptionChange, Certificate,
-    CertificateAuthorityCertificate, CertificateAuthorityCertificateGeneration,
-    CertificateAuthorityCertificateImport, CertificateAuthorityCertificateRenewal,
-    CertificateAuthorityCrl, CertificateAuthorityCsr, CertificateAuthorityId,
-    CertificateAuthorityImportReceipt, CertificateAuthorityName, CertificateAuthorityProjectId,
-    CertificateAuthoritySignedIntermediate, CertificateAuthoritySigningRequest,
-    CertificateAuthorityStatus, CertificateAuthoritySubject, CertificateAuthoritySummary,
-    CertificateBundle, CertificateExtendedKeyUsage, CertificateId, CertificateImport,
+    AuditLogTimestamp, AuditLogUserAgentType, AutomationDescriptionChange,
+    CertificateAuthorityCertificateGeneration, CertificateAuthorityCertificateImport,
+    CertificateAuthorityCertificateRenewal, CertificateAuthorityId, CertificateAuthorityName,
+    CertificateAuthorityProjectId, CertificateAuthoritySigningRequest, CertificateAuthorityStatus,
+    CertificateAuthoritySubject, CertificateExtendedKeyUsage, CertificateId, CertificateImport,
     CertificateInventorySort, CertificateInventorySortOrder, CertificateIssuance,
     CertificateIssuanceAttributes, CertificateIssuanceBasicConstraints,
-    CertificateIssuanceMetadata, CertificateIssuanceMethod, CertificateIssuanceOutcome,
-    CertificateIssuanceSan, CertificateIssuanceValidity, CertificateKeyAlgorithm,
-    CertificateKeyUsage, CertificateListRequest, CertificatePolicy, CertificatePolicyAlgorithms,
-    CertificatePolicyBasicConstraints, CertificatePolicyChange, CertificatePolicyCreation,
-    CertificatePolicyFieldChange, CertificatePolicyId, CertificatePolicyKeyAlgorithm,
-    CertificatePolicyListRequest, CertificatePolicyMaxValidity, CertificatePolicySanType,
-    CertificatePolicySignatureAlgorithm, CertificatePolicyState, CertificatePolicySubjectAttribute,
-    CertificatePolicyUsageRule, CertificatePolicyValidity, CertificatePolicyValueRule,
-    CertificatePrivateKey, CertificateProfile, CertificateProfileAcmeChange,
-    CertificateProfileApplicationId, CertificateProfileBundle, CertificateProfileCertificate,
-    CertificateProfileCertificateListRequest, CertificateProfileCertificateStatus,
-    CertificateProfileChange, CertificateProfileCreation, CertificateProfileDefaults,
-    CertificateProfileDefaultsChange, CertificateProfileDescriptionChange,
-    CertificateProfileEabSecret, CertificateProfileEnrollmentChange,
+    CertificateIssuanceMetadata, CertificateIssuanceMethod, CertificateIssuanceSan,
+    CertificateIssuanceValidity, CertificateKeyAlgorithm, CertificateKeyUsage,
+    CertificateListRequest, CertificatePolicyAlgorithms, CertificatePolicyBasicConstraints,
+    CertificatePolicyChange, CertificatePolicyCreation, CertificatePolicyFieldChange,
+    CertificatePolicyId, CertificatePolicyKeyAlgorithm, CertificatePolicyListRequest,
+    CertificatePolicyMaxValidity, CertificatePolicySanType, CertificatePolicySignatureAlgorithm,
+    CertificatePolicyState, CertificatePolicySubjectAttribute, CertificatePolicyUsageRule,
+    CertificatePolicyValidity, CertificatePolicyValueRule, CertificateProfileAcmeChange,
+    CertificateProfileApplicationId, CertificateProfileCertificateListRequest,
+    CertificateProfileCertificateStatus, CertificateProfileChange, CertificateProfileCreation,
+    CertificateProfileDefaults, CertificateProfileDefaultsChange,
+    CertificateProfileDescriptionChange, CertificateProfileEnrollmentChange,
     CertificateProfileEnrollmentConfiguration, CertificateProfileEnrollmentType,
     CertificateProfileExternalConfig, CertificateProfileExternalConfigChange, CertificateProfileId,
     CertificateProfileIssuer, CertificateProfileIssuerType, CertificateProfileListRequest,
-    CertificateProfileScepChallengeType, CertificateProfileSlug, CertificatePublicMaterial,
-    CertificateRenewalConfiguration, CertificateRenewalConfigurationChange, CertificateRequest,
-    CertificateRequestCancellation, CertificateRequestId, CertificateRequestListRequest,
-    CertificateRequestMaterial, CertificateRequestSort, CertificateRequestSortOrder,
-    CertificateRequestStatus, CertificateRevocation, CertificateRevocationReason,
-    CertificateSignatureAlgorithm, CertificateStatus, CodeSigner, CodeSignerApprovalPolicy,
+    CertificateProfileScepChallengeType, CertificateProfileSlug,
+    CertificateRenewalConfigurationChange, CertificateRequestId, CertificateRequestListRequest,
+    CertificateRequestSort, CertificateRequestSortOrder, CertificateRequestStatus,
+    CertificateRevocationReason, CertificateSignatureAlgorithm, CertificateStatus,
     CodeSignerApprovalPolicyConstraints, CodeSignerApprovalPolicyReplacement,
-    CodeSignerApprovalPolicyStepChange, CodeSignerApprovalRequest,
-    CodeSignerApprovalRequestCreation, CodeSignerApprovalRequestId,
-    CodeSignerApprovalRequestListRequest, CodeSignerApprovalRequestRevocation,
-    CodeSignerApprovalRequestStatusFilter, CodeSignerApprovalRequestWindow, CodeSignerCertificate,
+    CodeSignerApprovalPolicyStepChange, CodeSignerApprovalRequestCreation,
+    CodeSignerApprovalRequestId, CodeSignerApprovalRequestListRequest,
+    CodeSignerApprovalRequestStatusFilter, CodeSignerApprovalRequestWindow,
     CodeSignerCertificateId, CodeSignerCertificateReissue, CodeSignerCertificateSource,
     CodeSignerChange, CodeSignerCreation, CodeSignerDescriptionChange, CodeSignerDesiredStatus,
-    CodeSignerEffectiveMember, CodeSignerEffectiveMemberKind, CodeSignerId, CodeSignerListRequest,
-    CodeSignerMemberId, CodeSignerMemberKind, CodeSignerMembership,
-    CodeSignerMembershipMutationReceipt, CodeSignerName, CodeSignerOperationActorKind,
-    CodeSignerOperationStatus, CodeSignerPermissions, CodeSignerPreApproval,
-    CodeSignerPreApprovalCreation, CodeSignerPublicKey, CodeSignerRenewBeforeChange,
-    CodeSignerRole, CodeSignerSignature, CodeSignerSigningOperation,
+    CodeSignerEffectiveMemberKind, CodeSignerId, CodeSignerListRequest, CodeSignerMemberId,
+    CodeSignerMemberKind, CodeSignerName, CodeSignerOperationActorKind, CodeSignerOperationStatus,
+    CodeSignerPreApprovalCreation, CodeSignerRenewBeforeChange, CodeSignerRole,
     CodeSignerSigningOperationListRequest, CodeSigningAlgorithm, CodeSigningClientMetadata,
     CodeSigningData, DynamicSecretChange, DynamicSecretLeaseId, DynamicSecretName,
     DynamicSecretScope, DynamicSecretTtlSeconds, EnvironmentChange, EnvironmentCreation,
     EnvironmentId, EnvironmentName, EnvironmentPosition, EnvironmentSlug,
-    ExternalCertificateAuthority, ExternalCertificateAuthorityChange,
-    ExternalCertificateAuthorityProvider, ExternalCertificateAuthorityStatus, FolderBatchUpdate,
-    FolderCreation, FolderDescription, FolderId, FolderName, FolderParent, FolderUpdate,
-    GitHubAppConnectionChange, GitHubAppConnectionCreation, GitHubAppConnectionCredentials,
-    GitHubInstance, GitHubSecretSyncChange, GitHubSecretSyncCreation, GitHubSecretSyncDestination,
+    ExternalCertificateAuthorityChange, ExternalCertificateAuthorityProvider,
+    ExternalCertificateAuthorityStatus, FolderBatchUpdate, FolderCreation, FolderDescription,
+    FolderId, FolderName, FolderParent, FolderUpdate, GitHubAppConnectionChange,
+    GitHubAppConnectionCreation, GitHubAppConnectionCredentials, GitHubInstance,
+    GitHubSecretSyncChange, GitHubSecretSyncCreation, GitHubSecretSyncDestination,
     GitHubSecretSyncOptions, GitHubSyncVisibility, GroupChanges, GroupId, GroupMemberChange,
     GroupMemberTypeFilter, GroupProjectFilter, IdentityChange, IdentityCreation, IdentityId,
-    IdentityName, InfisicalClient, InternalCertificateAuthority,
-    InternalCertificateAuthorityChange, InternalCertificateAuthorityCreation,
-    InternalCertificateAuthorityType, KmsBulkImportEntry, KmsData, KmsKeyAlgorithm, KmsKeyChange,
-    KmsKeyCreation, KmsKeyId, KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage,
-    KmsSigningAlgorithm, KubernetesAuthChange, KubernetesAuthSettings,
-    KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
+    IdentityName, InfisicalClient, InternalCertificateAuthorityChange,
+    InternalCertificateAuthorityCreation, InternalCertificateAuthorityType, KmsBulkImportEntry,
+    KmsData, KmsKeyAlgorithm, KmsKeyChange, KmsKeyCreation, KmsKeyId, KmsKeyListRequest,
+    KmsKeyMaterial, KmsKeyName, KmsKeyUsage, KmsSigningAlgorithm, KubernetesAuthChange,
+    KubernetesAuthSettings, KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
     KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, NewProjectSlug, OrganizationId,
     OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, ProjectChange, ProjectCreation,
     ProjectDescription, ProjectId, ProjectKind, ProjectMembershipId, ProjectMembershipRoles,
-    ProjectName, ProjectRoleSlug, ProjectSlug, ProjectUserInvitation, RenewedCertificate,
-    RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug, RotationTimeOfDay,
-    SecretImportChange, SecretImportId, SecretImportPosition, SecretName, SecretPath, SecretScope,
-    SecretValue, SecretValueMutation, SensitiveObject, SqlDynamicSecretClient,
-    SqlDynamicSecretConnection, SqlDynamicSecretCreation, SqlDynamicSecretInputs,
-    SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute, SqlDynamicSecretStatements,
-    SqlDynamicSecretTls, SqlGeneratedCredentialCleanup, SqlMappedSecretCleanup,
-    SqlSecretRotationChange, SqlSecretRotationCreation, SqlSecretRotationName,
-    SqlSecretRotationNameTarget, SqlSecretRotationParameters, SqlSecretRotationProvider,
-    SqlSecretRotationSecretsMapping, SqlSecretRotationTarget, SshCaKeyMaterial, SshCaReplacement,
-    SshCaStatus, SshCertificateAuthorityCreation, SshCertificateAuthorityId,
-    SshCertificateIssueRequest, SshCertificateRequest, SshCertificateSignRequest,
-    SshCertificateTemplateCreation, SshCertificateTemplateId, SshCertificateTemplateReplacement,
-    SshCertificateTemplateStatus, SshCertificateType, SshDuration, SshHostCreation,
-    SshHostDuration, SshHostGroupId, SshHostGroupMembershipFilter, SshHostGroupPolicy, SshHostId,
-    SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId, SshPublicKey,
-    TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId, TagSelector, TagSlug, TagUpdate,
-    TokenAuthChange, TokenAuthSettings, TokenAuthTokenCreation, TokenAuthTokenId, TrustedIpRanges,
-    UniversalAuthChange, UniversalAuthClientSecretCreation, UniversalAuthClientSecretId,
-    UniversalAuthLockoutPolicy, UniversalAuthSettings,
+    ProjectName, ProjectRoleSlug, ProjectSlug, ProjectUserInvitation, RoleFields, RoleId,
+    RoleMutation, RolePermission, RoleSlug, RotationTimeOfDay, SecretImportChange, SecretImportId,
+    SecretImportPosition, SecretName, SecretPath, SecretScope, SecretValue, SecretValueMutation,
+    SensitiveObject, SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
+    SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
+    SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredentialCleanup,
+    SqlMappedSecretCleanup, SqlSecretRotationChange, SqlSecretRotationCreation,
+    SqlSecretRotationName, SqlSecretRotationNameTarget, SqlSecretRotationParameters,
+    SqlSecretRotationProvider, SqlSecretRotationSecretsMapping, SqlSecretRotationTarget,
+    SshCaKeyMaterial, SshCaReplacement, SshCaStatus, SshCertificateAuthorityCreation,
+    SshCertificateAuthorityId, SshCertificateIssueRequest, SshCertificateRequest,
+    SshCertificateSignRequest, SshCertificateTemplateCreation, SshCertificateTemplateId,
+    SshCertificateTemplateReplacement, SshCertificateTemplateStatus, SshCertificateType,
+    SshDuration, SshHostCreation, SshHostDuration, SshHostGroupId, SshHostGroupMembershipFilter,
+    SshHostGroupPolicy, SshHostId, SshHostReplacement, SshKeyAlgorithm, SshLoginMapping,
+    SshProjectId, SshPublicKey, TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId,
+    TagSelector, TagSlug, TagUpdate, TokenAuthChange, TokenAuthSettings, TokenAuthTokenCreation,
+    TokenAuthTokenId, TrustedIpRanges, UniversalAuthChange, UniversalAuthClientSecretCreation,
+    UniversalAuthClientSecretId, UniversalAuthLockoutPolicy, UniversalAuthSettings,
 };
 use rmcp::{
     ErrorData as McpError,
@@ -142,7 +129,7 @@ mod file_receipt;
 
 use crate::files::{SecretFilePlane, SecretFileReference, StageSlot, secret_envelope};
 use schemars::{JsonSchema, schema_for};
-use serde::{Deserialize, Serialize, Serializer, de::DeserializeOwned, ser::SerializeStruct};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 use crate::runtime::{RuntimeCapabilities, RuntimeSettings, SCHEMA_REVISION, Transport};
@@ -4905,13 +4892,6 @@ struct ExternalCertificateAuthorityUpdateInput {
     configuration: Option<SensitiveObject>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct ExternalCertificateAuthoritiesListOutput {
-    /// Certificate authorities of this provider in the project.
-    certificate_authorities: Vec<ExternalCertificateAuthority>,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct InternalCertificateAuthorityTargetInput {
@@ -5292,34 +5272,6 @@ impl InternalCaCertificateImportInput {
                 .map_err(invalid_input)?;
         Ok((project_id, ca_id, import))
     }
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct CertificateAuthoritiesListOutput {
-    /// Bounded value-free CA metadata across all pinned provider families.
-    certificate_authorities: Vec<CertificateAuthoritySummary>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct InternalCertificateAuthoritiesListOutput {
-    /// Bounded typed internal CAs in the exact requested project.
-    certificate_authorities: Vec<InternalCertificateAuthority>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct InternalCaCertificatesListOutput {
-    /// Bounded historical certificate versions for the exact internal CA.
-    certificates: Vec<CertificateAuthorityCertificate>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct InternalCaCrlsListOutput {
-    /// Bounded PEM certificate revocation lists for the exact internal CA.
-    crls: Vec<CertificateAuthorityCrl>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -6319,20 +6271,6 @@ struct CodeSignerEffectiveMembersListInput {
     member_kind: CodeSignerEffectiveMemberKind,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct CodeSignerMembershipsOutput {
-    /// Bounded direct signer memberships.
-    memberships: Vec<CodeSignerMembership>,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct CodeSignerEffectiveMembersOutput {
-    /// Bounded direct and group-derived signer members.
-    members: Vec<CodeSignerEffectiveMember>,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CodeSignerApprovalPolicyStepInput {
@@ -6725,183 +6663,6 @@ struct CertificateMaterialRevealInput {
     delivery: Option<SecretDeliveryMode>,
 }
 
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateBundleOutput {
-    project_id: String,
-    certificate_id: String,
-    serial_number: String,
-    certificate: String,
-    certificate_chain: String,
-    /// Stored private key, present only for explicit inline delivery.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context private-key reference.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificateBundleOutput {
-    fn deliver(
-        value: CertificateBundle,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = match value.private_key.as_ref() {
-            Some(private_key) => disposition.stage(
-                CERTIFICATES_BUNDLE_REVEAL_TOOL,
-                || serde_json::json!({ "privateKey": private_key.expose_secret() }),
-            )?,
-            None => None,
-        };
-        Ok(Self {
-            project_id: value.project_id,
-            certificate_id: value.certificate_id,
-            serial_number: value.serial_number,
-            certificate: value.certificate,
-            certificate_chain: value.certificate_chain,
-            private_key: secret_file.is_none().then_some(value.private_key).flatten(),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for CertificateBundleOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateBundleOutput", 7)?;
-        output.serialize_field("projectId", &self.project_id)?;
-        output.serialize_field("certificateId", &self.certificate_id)?;
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        output.serialize_field("certificate", &self.certificate)?;
-        output.serialize_field("certificateChain", &self.certificate_chain)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(value) = &self.secret_file {
-            output.serialize_field("secretFile", value)?;
-        }
-        output.end()
-    }
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificatePrivateKeyOutput {
-    project_id: String,
-    certificate_id: String,
-    serial_number: String,
-    /// Stored private key, present only for explicit inline delivery.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context private-key reference.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificatePrivateKeyOutput {
-    fn deliver(
-        value: CertificatePrivateKey,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL,
-            || serde_json::json!({ "privateKey": value.private_key.expose_secret() }),
-        )?;
-        Ok(Self {
-            project_id: value.project_id,
-            certificate_id: value.certificate_id,
-            serial_number: value.serial_number,
-            private_key: secret_file.is_none().then_some(value.private_key),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for CertificatePrivateKeyOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificatePrivateKeyOutput", 5)?;
-        output.serialize_field("projectId", &self.project_id)?;
-        output.serialize_field("certificateId", &self.certificate_id)?;
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(value) = &self.secret_file {
-            output.serialize_field("secretFile", value)?;
-        }
-        output.end()
-    }
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateRenewOutput {
-    project_id: String,
-    previous_certificate_id: String,
-    certificate_id: String,
-    request_id: String,
-    serial_number: String,
-    certificate: String,
-    issuing_ca_certificate: String,
-    certificate_chain: String,
-    /// Renewed private key, present only for explicit inline delivery.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context renewed private-key reference.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificateRenewOutput {
-    fn deliver(
-        value: RenewedCertificate,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            CERTIFICATES_RENEW_TOOL,
-            || serde_json::json!({ "privateKey": value.private_key.expose_secret() }),
-        )?;
-        Ok(Self {
-            project_id: value.project_id,
-            previous_certificate_id: value.previous_certificate_id,
-            certificate_id: value.certificate_id,
-            request_id: value.request_id,
-            serial_number: value.serial_number,
-            certificate: value.certificate,
-            issuing_ca_certificate: value.issuing_ca_certificate,
-            certificate_chain: value.certificate_chain,
-            private_key: secret_file.is_none().then_some(value.private_key),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for CertificateRenewOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateRenewOutput", 10)?;
-        output.serialize_field("projectId", &self.project_id)?;
-        output.serialize_field("previousCertificateId", &self.previous_certificate_id)?;
-        output.serialize_field("certificateId", &self.certificate_id)?;
-        output.serialize_field("requestId", &self.request_id)?;
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        output.serialize_field("certificate", &self.certificate)?;
-        output.serialize_field("issuingCaCertificate", &self.issuing_ca_certificate)?;
-        output.serialize_field("certificateChain", &self.certificate_chain)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(value) = &self.secret_file {
-            output.serialize_field("secretFile", value)?;
-        }
-        output.end()
-    }
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CertificatesListInput {
@@ -7193,124 +6954,6 @@ impl TryFrom<CertificateIssueBasicConstraintsInput> for CertificateIssuanceBasic
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-enum CertificateIssueOutcomeKind {
-    Issued,
-    Pending,
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateIssueOutput {
-    outcome: CertificateIssueOutcomeKind,
-    project_id: String,
-    profile_id: String,
-    request_id: String,
-    status: Option<CertificateRequestStatus>,
-    certificate_id: Option<String>,
-    serial_number: Option<String>,
-    certificate: Option<String>,
-    issuing_ca_certificate: Option<String>,
-    certificate_chain: Option<String>,
-    /// Immediate managed private key, present only for inline delivery.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context private-key reference for immediate managed issuance.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificateIssueOutput {
-    fn deliver(
-        value: CertificateIssuanceOutcome,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        match value {
-            CertificateIssuanceOutcome::Issued(value) => {
-                let secret_file = if let Some(private_key) = &value.private_key {
-                    disposition.stage(
-                        CERTIFICATES_ISSUE_TOOL,
-                        || serde_json::json!({ "privateKey": private_key.expose_secret() }),
-                    )?
-                } else {
-                    None
-                };
-                Ok(Self {
-                    outcome: CertificateIssueOutcomeKind::Issued,
-                    project_id: value.project_id,
-                    profile_id: value.profile_id,
-                    request_id: value.request_id,
-                    status: None,
-                    certificate_id: Some(value.certificate_id),
-                    serial_number: Some(value.serial_number),
-                    certificate: Some(value.certificate),
-                    issuing_ca_certificate: Some(value.issuing_ca_certificate),
-                    certificate_chain: Some(value.certificate_chain),
-                    private_key: secret_file.is_none().then_some(value.private_key).flatten(),
-                    secret_file,
-                })
-            }
-            CertificateIssuanceOutcome::Pending {
-                project_id,
-                profile_id,
-                request_id,
-                status,
-            } => Ok(Self {
-                outcome: CertificateIssueOutcomeKind::Pending,
-                project_id,
-                profile_id,
-                request_id,
-                status,
-                certificate_id: None,
-                serial_number: None,
-                certificate: None,
-                issuing_ca_certificate: None,
-                certificate_chain: None,
-                private_key: None,
-                secret_file: None,
-            }),
-        }
-    }
-}
-
-impl Serialize for CertificateIssueOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateIssueOutput", 12)?;
-        output.serialize_field("outcome", &self.outcome)?;
-        output.serialize_field("projectId", &self.project_id)?;
-        output.serialize_field("profileId", &self.profile_id)?;
-        output.serialize_field("requestId", &self.request_id)?;
-        if let Some(value) = self.status {
-            output.serialize_field("status", &value)?;
-        }
-        if let Some(value) = &self.certificate_id {
-            output.serialize_field("certificateId", value)?;
-        }
-        if let Some(value) = &self.serial_number {
-            output.serialize_field("serialNumber", value)?;
-        }
-        if let Some(value) = &self.certificate {
-            output.serialize_field("certificate", value)?;
-        }
-        if let Some(value) = &self.issuing_ca_certificate {
-            output.serialize_field("issuingCaCertificate", value)?;
-        }
-        if let Some(value) = &self.certificate_chain {
-            output.serialize_field("certificateChain", value)?;
-        }
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(value) = &self.secret_file {
-            output.serialize_field("secretFile", value)?;
-        }
-        output.end()
-    }
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CertificateRequestTargetInput {
@@ -7403,69 +7046,6 @@ struct CertificateRequestRevealInput {
 struct CertificateRequestCancelInput {
     /// Exact project and pending certificate request to cancel.
     target: CertificateRequestTargetInput,
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateRequestMaterialOutput {
-    project_id: String,
-    request_id: String,
-    certificate_id: String,
-    serial_number: String,
-    certificate: String,
-    /// Explicitly revealed PEM private key, present only for inline delivery and only
-    /// when Infisical generated the request key. This field is sensitive.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context reference to the private key, present for reference delivery when
-    /// the issued request has Infisical-held key material.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificateRequestMaterialOutput {
-    fn deliver(
-        value: CertificateRequestMaterial,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = if let Some(private_key) = &value.private_key {
-            disposition.stage(
-                CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
-                || serde_json::json!({ "privateKey": private_key.expose_secret() }),
-            )?
-        } else {
-            None
-        };
-        Ok(Self {
-            project_id: value.project_id,
-            request_id: value.request_id,
-            certificate_id: value.certificate_id,
-            serial_number: value.serial_number,
-            certificate: value.certificate,
-            private_key: secret_file.is_none().then_some(value.private_key).flatten(),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for CertificateRequestMaterialOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateRequestMaterialOutput", 7)?;
-        output.serialize_field("projectId", &self.project_id)?;
-        output.serialize_field("requestId", &self.request_id)?;
-        output.serialize_field("certificateId", &self.certificate_id)?;
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        output.serialize_field("certificate", &self.certificate)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.end()
-    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -8398,119 +7978,6 @@ struct CertificateProfileSecretRevealInput {
     delivery: Option<SecretDeliveryMode>,
 }
 
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateProfileBundleOutput {
-    profile_id: String,
-    certificate: String,
-    certificate_chain: String,
-    /// Explicitly revealed PEM private key, present only for inline delivery. This field
-    /// is sensitive.
-    #[schemars(with = "Option<String>")]
-    private_key: Option<SecretValue>,
-    /// Out-of-context reference to the private key, present only for reference delivery.
-    /// The envelope's data carries a privateKey field.
-    secret_file: Option<SecretFileReference>,
-    serial_number: String,
-}
-
-impl CertificateProfileBundleOutput {
-    fn deliver(
-        value: CertificateProfileBundle,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
-            || serde_json::json!({ "privateKey": value.private_key.expose_secret() }),
-        )?;
-        Ok(Self {
-            profile_id: value.profile_id,
-            certificate: value.certificate,
-            certificate_chain: value.certificate_chain,
-            private_key: secret_file.is_none().then_some(value.private_key),
-            secret_file,
-            serial_number: value.serial_number,
-        })
-    }
-}
-
-impl Serialize for CertificateProfileBundleOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateProfileBundleOutput", 5)?;
-        output.serialize_field("profileId", &self.profile_id)?;
-        output.serialize_field("certificate", &self.certificate)?;
-        output.serialize_field("certificateChain", &self.certificate_chain)?;
-        if let Some(value) = &self.private_key {
-            output.serialize_field("privateKey", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.serialize_field("serialNumber", &self.serial_number)?;
-        output.end()
-    }
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-struct CertificateProfileLatestBundleOutput {
-    /// Latest active bundle, or null when the profile has no active certificate.
-    bundle: Option<CertificateProfileBundleOutput>,
-}
-
-#[derive(Debug, JsonSchema)]
-#[schemars(rename_all = "camelCase")]
-struct CertificateProfileEabSecretOutput {
-    profile_id: String,
-    eab_kid: String,
-    /// Explicitly revealed ACME EAB secret, present only for inline delivery. This field
-    /// is sensitive.
-    #[schemars(with = "Option<String>")]
-    eab_secret: Option<SecretValue>,
-    /// Out-of-context reference to the EAB secret, present only for reference delivery.
-    /// The envelope's data carries an eabSecret field.
-    secret_file: Option<SecretFileReference>,
-}
-
-impl CertificateProfileEabSecretOutput {
-    fn deliver(
-        value: CertificateProfileEabSecret,
-        disposition: SecretDisposition<'_>,
-    ) -> Result<Self, McpError> {
-        let secret_file = disposition.stage(
-            CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
-            || serde_json::json!({ "eabSecret": value.eab_secret.expose_secret() }),
-        )?;
-        Ok(Self {
-            profile_id: value.profile_id,
-            eab_kid: value.eab_kid,
-            eab_secret: secret_file.is_none().then_some(value.eab_secret),
-            secret_file,
-        })
-    }
-}
-
-impl Serialize for CertificateProfileEabSecretOutput {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut output = serializer.serialize_struct("CertificateProfileEabSecretOutput", 3)?;
-        output.serialize_field("profileId", &self.profile_id)?;
-        output.serialize_field("eabKid", &self.eab_kid)?;
-        if let Some(value) = &self.eab_secret {
-            output.serialize_field("eabSecret", value.expose_secret())?;
-        }
-        if let Some(file) = &self.secret_file {
-            output.serialize_field("secretFile", file)?;
-        }
-        output.end()
-    }
-}
-
 fn deserialize_secret_input<'de, D>(deserializer: D) -> Result<SecretValue, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -8808,6 +8275,8 @@ impl RevealedReply {
     }
 
     /// Deliver a reply whose `fields` hold secret values; the envelope carries those fields.
+    ///
+    /// A field inside another object is named by its JSON pointer.
     fn deliver_fields(
         operation: &str,
         mut reply: Value,
@@ -8815,13 +8284,16 @@ impl RevealedReply {
         fields: &[&str],
     ) -> Result<Self, McpError> {
         let mut secret_file = None;
-        if matches!(disposition, SecretDisposition::Reference(_))
-            && let Some(reply) = reply.as_object_mut()
-        {
-            let values: Map<String, Value> = fields
-                .iter()
-                .filter_map(|field| reply.remove_entry(*field))
-                .collect();
+        if matches!(disposition, SecretDisposition::Reference(_)) {
+            let mut values = Map::new();
+            for field in fields {
+                let (holder, name) = field.rsplit_once('/').unwrap_or(("", field));
+                if let Some(Value::Object(holder)) = reply.pointer_mut(holder)
+                    && holder.get(name).is_some_and(|value| !value.is_null())
+                {
+                    values.extend(holder.remove_entry(name));
+                }
+            }
             if !values.is_empty() {
                 secret_file = disposition.stage(operation, || Value::Object(values))?;
             }
@@ -9169,12 +8641,12 @@ fn ssh_host_tools() -> [OperationDefinition; 16] {
         ),
         mutation_tool::<SshHostGroupMembershipMutationInput, InfisicalReply>(
             SSH_HOST_GROUP_HOSTS_ADD_TOOL,
-            "Add one exact host to one exact host group after project ownership preflight; return the reflected mutation receipt without a race-prone follow-up read.",
+            "Add one exact host to one exact host group after an audited project check.",
             false,
         ),
         mutation_tool::<SshHostGroupMembershipMutationInput, InfisicalReply>(
             SSH_HOST_GROUP_HOSTS_REMOVE_TOOL,
-            "Remove one exact host from one exact host group after project ownership preflight; return the reflected mutation receipt without a race-prone follow-up read.",
+            "Remove one exact host from one exact host group after an audited project check.",
             true,
         ),
     ]
@@ -9183,135 +8655,135 @@ fn ssh_host_tools() -> [OperationDefinition; 16] {
 #[allow(clippy::too_many_lines)]
 fn code_signer_tools() -> [OperationDefinition; 23] {
     [
-        observable_read_tool::<CodeSignersListInput, Page<CodeSigner>>(
+        observable_read_tool::<CodeSignersListInput, Page<InfisicalReply>>(
             CODE_SIGNERS_LIST_TOOL,
-            "List one bounded page of code signers after binding every result to the requested Certificate Manager project.",
+            "List one page of code signers in one Certificate Manager project.",
         ),
-        observable_read_tool::<CodeSignerTargetInput, CodeSigner>(
+        observable_read_tool::<CodeSignerTargetInput, InfisicalReply>(
             CODE_SIGNERS_GET_TOOL,
             "Get one exact code signer after proving its stated Certificate Manager project ownership.",
         ),
-        mutation_tool::<CodeSignerCreateInput, CodeSigner>(
+        mutation_tool::<CodeSignerCreateInput, InfisicalReply>(
             CODE_SIGNERS_CREATE_TOOL,
-            "Create one signer from an active existing code-signing certificate or enabled internal CA after audited scope preflights.",
+            "Create one signer from an existing code-signing certificate or an internal CA.",
             false,
         ),
-        mutation_tool::<CodeSignerUpdateInput, CodeSigner>(
+        mutation_tool::<CodeSignerUpdateInput, InfisicalReply>(
             CODE_SIGNERS_UPDATE_TOOL,
             "Apply one non-empty signer metadata or renewal-window change after an audited project check.",
             false,
         ),
-        mutation_tool::<CodeSignerDeleteInput, CodeSigner>(
+        mutation_tool::<CodeSignerDeleteInput, InfisicalReply>(
             CODE_SIGNERS_DELETE_TOOL,
             "Permanently delete one exact signer and its governance state after an audited project check.",
             true,
         ),
-        mutation_tool::<CodeSignerStatusUpdateInput, CodeSigner>(
+        mutation_tool::<CodeSignerStatusUpdateInput, InfisicalReply>(
             CODE_SIGNERS_STATUS_UPDATE_TOOL,
-            "Enable or disable one exact signer after validating a real state transition.",
+            "Enable or disable one exact signer after an audited project check.",
             false,
         ),
-        mutation_tool::<CodeSignerCertificateReissueInput, CodeSigner>(
+        mutation_tool::<CodeSignerCertificateReissueInput, InfisicalReply>(
             CODE_SIGNERS_CERTIFICATE_REISSUE_TOOL,
-            "Issue and attach a replacement signer certificate from an enabled internal CA after signer and CA scope preflights.",
+            "Issue and attach a replacement signer certificate from an internal CA after an audited project check.",
             false,
         ),
-        observable_read_tool::<CodeSignerTargetInput, CodeSignerCertificate>(
+        observable_read_tool::<CodeSignerTargetInput, InfisicalReply>(
             CODE_SIGNERS_CERTIFICATE_EXPORT_TOOL,
-            "Export one exact signer's validated public leaf certificate after an audited project check.",
+            "Export one exact signer's certificate after an audited project check.",
         ),
-        observable_read_tool::<CodeSignerTargetInput, CodeSignerPublicKey>(
+        observable_read_tool::<CodeSignerTargetInput, InfisicalReply>(
             CODE_SIGNERS_PUBLIC_KEY_GET_TOOL,
-            "Get one exact signer's bounded base64 DER SubjectPublicKeyInfo after an audited project check.",
+            "Get one exact signer's public key after an audited project check.",
         ),
-        mutation_tool::<CodeSignerSignInput, CodeSignerSignature>(
+        mutation_tool::<CodeSignerSignInput, InfisicalReply>(
             CODE_SIGNERS_SIGN_TOOL,
-            "Sign at most 128 decoded bytes with one active signer after project, certificate, state, digest, and algorithm preflights; the operation is never replayed.",
+            "Sign at most 128 decoded bytes with one signer after an audited project check; the operation is never replayed.",
             false,
         ),
-        observable_read_tool::<CodeSignerMembersListInput, CodeSignerMembershipsOutput>(
+        observable_read_tool::<CodeSignerMembersListInput, InfisicalReply>(
             CODE_SIGNER_MEMBERS_LIST_TOOL,
             "List bounded direct user, machine-identity, or group memberships for one exact signer after an audited project check.",
         ),
-        mutation_tool::<CodeSignerMemberRoleMutationInput, CodeSignerMembership>(
+        mutation_tool::<CodeSignerMemberRoleMutationInput, InfisicalReply>(
             CODE_SIGNER_MEMBERS_ADD_TOOL,
-            "Add one exact direct signer member with a built-in role after project and signer preflights.",
+            "Add one direct signer member with a built-in role after an audited project check.",
             false,
         ),
-        mutation_tool::<CodeSignerMemberRoleMutationInput, CodeSignerMembership>(
+        mutation_tool::<CodeSignerMemberRoleMutationInput, InfisicalReply>(
             CODE_SIGNER_MEMBER_ROLE_UPDATE_TOOL,
-            "Replace one exact direct signer member's built-in role after confirming current membership.",
+            "Replace one direct signer member's built-in role after an audited project check.",
             false,
         ),
-        mutation_tool::<CodeSignerMemberRemovalInput, CodeSignerMembershipMutationReceipt>(
+        mutation_tool::<CodeSignerMemberRemovalInput, InfisicalReply>(
             CODE_SIGNER_MEMBERS_REMOVE_TOOL,
-            "Remove one exact direct signer membership after an audited ownership and membership preflight.",
+            "Remove one direct signer membership after an audited project check.",
             true,
         ),
-        observable_read_tool::<CodeSignerEffectiveMembersListInput, CodeSignerEffectiveMembersOutput>(
+        observable_read_tool::<CodeSignerEffectiveMembersListInput, InfisicalReply>(
             CODE_SIGNER_EFFECTIVE_MEMBERS_LIST_TOOL,
             "List bounded direct and group-derived user or machine-identity access for one exact signer.",
         ),
-        observable_read_tool::<CodeSignerTargetInput, CodeSignerPermissions>(
+        observable_read_tool::<CodeSignerTargetInput, InfisicalReply>(
             CODE_SIGNER_PERMISSIONS_GET_TOOL,
             "Get normalized effective signer permissions for the authenticated Infisical identity without exposing arbitrary CASL condition payloads.",
         ),
-        observable_read_tool::<CodeSignerTargetInput, CodeSignerApprovalPolicy>(
+        observable_read_tool::<CodeSignerTargetInput, InfisicalReply>(
             CODE_SIGNER_APPROVAL_POLICY_GET_TOOL,
-            "Get one exact signer's bounded approval steps, approvers, and signing limits.",
+            "Get one exact signer's approval steps, approvers, and signing limits.",
         ),
-        mutation_tool::<CodeSignerApprovalPolicyReplaceInput, CodeSignerApprovalPolicy>(
+        mutation_tool::<CodeSignerApprovalPolicyReplaceInput, InfisicalReply>(
             CODE_SIGNER_APPROVAL_POLICY_REPLACE_TOOL,
-            "Replace one exact signer's complete approval policy after verifying every approver is a non-auditor signer member.",
+            "Replace one exact signer's complete approval policy after an audited project check.",
             true,
         ),
-        observable_read_tool::<CodeSignerApprovalRequestsListInput, Page<CodeSignerApprovalRequest>>(
+        observable_read_tool::<CodeSignerApprovalRequestsListInput, Page<InfisicalReply>>(
             CODE_SIGNER_APPROVAL_REQUESTS_LIST_TOOL,
-            "List one bounded page of sanitized signing approval requests for one exact signer.",
+            "List one page of signing approval requests for one exact signer.",
         ),
-        mutation_tool::<CodeSignerApprovalRequestCreateInput, CodeSignerApprovalRequest>(
+        mutation_tool::<CodeSignerApprovalRequestCreateInput, InfisicalReply>(
             CODE_SIGNER_APPROVAL_REQUESTS_CREATE_TOOL,
             "Open one finite signing approval request after validating it against the current signer policy.",
             false,
         ),
-        mutation_tool::<CodeSignerPreApprovalInput, CodeSignerPreApproval>(
+        mutation_tool::<CodeSignerPreApprovalInput, InfisicalReply>(
             CODE_SIGNER_APPROVAL_REQUESTS_PRE_APPROVE_TOOL,
             "Create one finite active signing grant for an effective non-auditor signer member.",
             false,
         ),
-        mutation_tool::<CodeSignerApprovalRequestRevokeInput, CodeSignerApprovalRequestRevocation>(
+        mutation_tool::<CodeSignerApprovalRequestRevokeInput, InfisicalReply>(
             CODE_SIGNER_APPROVAL_REQUESTS_REVOKE_TOOL,
             "Revoke one exact pending or active signer approval request and its active grants.",
             true,
         ),
-        observable_read_tool::<CodeSignerOperationsListInput, Page<CodeSignerSigningOperation>>(
+        observable_read_tool::<CodeSignerOperationsListInput, Page<InfisicalReply>>(
             CODE_SIGNER_OPERATIONS_LIST_TOOL,
-            "List one bounded page of sanitized code-signing operation history without returning signed-data hashes, client metadata, or upstream error text.",
+            "List one page of code-signing operation history for one exact signer.",
         ),
     ]
 }
 
 fn certificate_policy_tools() -> [OperationDefinition; 5] {
     [
-        observable_read_tool::<CertificatePoliciesListInput, Page<CertificatePolicy>>(
+        observable_read_tool::<CertificatePoliciesListInput, Page<InfisicalReply>>(
             CERTIFICATE_POLICIES_LIST_TOOL,
-            "List one bounded page of typed certificate-policy metadata in one Certificate Manager project.",
+            "List one page of certificate policies in one Certificate Manager project.",
         ),
-        observable_read_tool::<CertificatePolicyTargetInput, CertificatePolicy>(
+        observable_read_tool::<CertificatePolicyTargetInput, InfisicalReply>(
             CERTIFICATE_POLICIES_GET_TOOL,
             "Get one exact certificate policy after proving its stated Certificate Manager project ownership.",
         ),
-        mutation_tool::<CertificatePolicyCreateInput, CertificatePolicy>(
+        mutation_tool::<CertificatePolicyCreateInput, InfisicalReply>(
             CERTIFICATE_POLICIES_CREATE_TOOL,
-            "Create one typed certificate policy after validating its rules, project scope.",
+            "Create one certificate policy after validating its rules.",
             false,
         ),
-        mutation_tool::<CertificatePolicyUpdateInput, CertificatePolicy>(
+        mutation_tool::<CertificatePolicyUpdateInput, InfisicalReply>(
             CERTIFICATE_POLICIES_UPDATE_TOOL,
             "Update one exact project-owned certificate policy after validating a non-empty change.",
             false,
         ),
-        mutation_tool::<CertificatePolicyDeleteInput, CertificatePolicy>(
+        mutation_tool::<CertificatePolicyDeleteInput, InfisicalReply>(
             CERTIFICATE_POLICIES_DELETE_TOOL,
             "Delete one exact project-owned certificate policy after an ownership preflight.",
             true,
@@ -9321,71 +8793,71 @@ fn certificate_policy_tools() -> [OperationDefinition; 5] {
 
 fn certificate_tools() -> [OperationDefinition; 15] {
     [
-        observable_read_tool::<CertificatesListInput, Page<Certificate>>(
+        observable_read_tool::<CertificatesListInput, Page<InfisicalReply>>(
             CERTIFICATES_LIST_TOOL,
-            "Search one bounded page of project-scoped certificate metadata without returning certificate bodies, issuer chains, or private keys.",
+            "Search one page of certificate records in one Certificate Manager project.",
         ),
-        observable_read_tool::<CertificateTargetInput, Certificate>(
+        observable_read_tool::<CertificateTargetInput, InfisicalReply>(
             CERTIFICATES_GET_TOOL,
-            "Get one exact project-owned certificate as sanitized metadata, including lifecycle state and whether Infisical holds its private key.",
+            "Get the record of one exact certificate after checking its Certificate Manager project.",
         ),
-        mutation_tool::<CertificateIssueInput, CertificateIssueOutput>(
+        mutation_tool::<CertificateIssueInput, RevealedReply>(
             CERTIFICATES_ISSUE_TOOL,
-            "Request one certificate through a project-owned API-enrolled profile, returning either a pending request reference or validated immediate material with governed private-key delivery.",
+            "Request one certificate through an API-enrolled profile, returning either the material, with governed private-key delivery, or the pending request.",
             false,
         ),
-        mutation_tool::<CertificateRenewInput, CertificateRenewOutput>(
+        mutation_tool::<CertificateRenewInput, RevealedReply>(
             CERTIFICATES_RENEW_TOOL,
-            "Renew an active API-enrolled managed-key certificate, returning validated replacement material through governed private-key delivery.",
+            "Renew an API-enrolled managed-key certificate, returning the replacement with governed private-key delivery.",
             false,
         ),
-        mutation_tool::<CertificateRevokeInput, CertificateRevocation>(
+        mutation_tool::<CertificateRevokeInput, InfisicalReply>(
             CERTIFICATES_REVOKE_TOOL,
             "Revoke an active project-owned certificate with a selected RFC 5280 reason.",
             true,
         ),
-        mutation_tool::<CertificateRenewalConfigurationUpdateInput, CertificateRenewalConfiguration>(
+        mutation_tool::<CertificateRenewalConfigurationUpdateInput, InfisicalReply>(
             CERTIFICATES_RENEWAL_CONFIGURATION_UPDATE_TOOL,
             "Set or disable renewal for an eligible project-owned managed-key certificate.",
             false,
         ),
-        mutation_tool::<CertificateDeleteInput, Certificate>(
+        mutation_tool::<CertificateDeleteInput, InfisicalReply>(
             CERTIFICATES_DELETE_TOOL,
             "Remove a project-owned certificate record.",
             true,
         ),
-        mutation_tool::<CertificateImportInput, Certificate>(
+        mutation_tool::<CertificateImportInput, InfisicalReply>(
             CERTIFICATES_IMPORT_TOOL,
-            "Import one validated certificate and optional matching private material from governed uploads, then reconcile the created project inventory record.",
+            "Import one certificate and optional matching private key and chain from governed uploads.",
             false,
         ),
-        observable_read_tool::<CertificateTargetInput, CertificatePublicMaterial>(
+        observable_read_tool::<CertificateTargetInput, InfisicalReply>(
             CERTIFICATES_CERTIFICATE_GET_TOOL,
             "Retrieve a project-owned certificate body and issuer chain as public material after binding the response to inventory.",
         ),
-        observable_read_tool::<CertificateMaterialRevealInput, CertificateBundleOutput>(
+        observable_read_tool::<CertificateMaterialRevealInput, RevealedReply>(
             CERTIFICATES_BUNDLE_REVEAL_TOOL,
             "Retrieve a project-owned certificate bundle, with private-key material returned inline unless the HTTP file-transfer extension is configured.",
         ),
-        observable_read_tool::<CertificateMaterialRevealInput, CertificatePrivateKeyOutput>(
+        observable_read_tool::<CertificateMaterialRevealInput, RevealedReply>(
             CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL,
             "Retrieve a project-owned stored private key and bind it cryptographically to the selected certificate, returning it inline unless the HTTP file-transfer extension is configured.",
         ),
-        observable_read_tool::<CertificateRequestsListInput, Page<CertificateRequest>>(
+        observable_read_tool::<CertificateRequestsListInput, Page<InfisicalReply>>(
             CERTIFICATE_REQUESTS_LIST_TOOL,
-            "Search one bounded page of project-scoped certificate-request status metadata without returning certificate bodies, private keys, or upstream status messages.",
+            "Search one page of certificate requests in one Certificate Manager project.",
         ),
-        observable_read_tool::<CertificateRequestTargetInput, CertificateRequest>(
+        observable_read_tool::<CertificateRequestTargetInput, InfisicalReply>(
             CERTIFICATE_REQUESTS_GET_TOOL,
-            "Find one exact certificate request through project-scoped sanitized inventory without returning certificate or private-key material.",
+            "Get the record of one exact certificate request; certificateRequests.result.reveal returns its certificate and private key.",
         ),
-        observable_read_tool::<CertificateRequestRevealInput, CertificateRequestMaterialOutput>(
+        observable_read_tool::<CertificateRequestRevealInput, RevealedReply>(
             CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
-            "Retrieve one issued request's certificate and optional private key after an project-scoped status preflight.",
+            "Retrieve one request's certificate and optional private key after an audited project check.",
         ),
-        mutation_tool::<CertificateRequestCancelInput, CertificateRequestCancellation>(
+        mutation_tool::<CertificateRequestCancelInput, InfisicalReply>(
             CERTIFICATE_REQUESTS_CANCEL_TOOL,
-            "Cancel one pending or pending-validation certificate request after a project-scoped status preflight.",
+            "Cancel one pending certificate request after an audited project check; cancelled is false when it was already settled.",
             true,
         ),
     ]
@@ -9393,51 +8865,42 @@ fn certificate_tools() -> [OperationDefinition; 15] {
 
 fn certificate_profile_tools() -> [OperationDefinition; 9] {
     [
-        observable_read_tool::<CertificateProfilesListInput, Page<CertificateProfile>>(
+        observable_read_tool::<CertificateProfilesListInput, Page<InfisicalReply>>(
             CERTIFICATE_PROFILES_LIST_TOOL,
-            "List one bounded page of sanitized certificate profiles with typed issuer and enrollment metadata; EST passphrases are discarded before the MCP boundary.",
+            "List one page of certificate profiles; passphraseConfigured stands for the stored hash of an EST passphrase.",
         ),
-        observable_read_tool::<CertificateProfileTargetInput, CertificateProfile>(
+        observable_read_tool::<CertificateProfileTargetInput, InfisicalReply>(
             CERTIFICATE_PROFILES_GET_TOOL,
-            "Get one exact sanitized certificate profile after proving its stated Certificate Manager project ownership.",
+            "Get one exact certificate profile after checking its Certificate Manager project.",
         ),
-        observable_read_tool::<CertificateProfileBySlugInput, CertificateProfile>(
+        observable_read_tool::<CertificateProfileBySlugInput, InfisicalReply>(
             CERTIFICATE_PROFILES_GET_BY_SLUG_TOOL,
-            "Get one exact sanitized certificate profile by project-local slug through a non-replayed audited GET.",
+            "Get one certificate profile by its slug in one Certificate Manager project.",
         ),
-        mutation_tool::<CertificateProfileCreateInput, CertificateProfile>(
+        mutation_tool::<CertificateProfileCreateInput, InfisicalReply>(
             CERTIFICATE_PROFILES_CREATE_TOOL,
-            "Create one API, EST, ACME, or SCEP certificate profile after project, policy, and optional CA scope preflights.",
+            "Create one API, EST, ACME, or SCEP certificate profile.",
             false,
         ),
-        mutation_tool::<CertificateProfileUpdateInput, CertificateProfile>(
+        mutation_tool::<CertificateProfileUpdateInput, InfisicalReply>(
             CERTIFICATE_PROFILES_UPDATE_TOOL,
             "Apply one non-empty metadata, defaults, or same-enrollment-family configuration change after an audited project check.",
             true,
         ),
-        mutation_tool::<CertificateProfileDeleteInput, CertificateProfile>(
+        mutation_tool::<CertificateProfileDeleteInput, InfisicalReply>(
             CERTIFICATE_PROFILES_DELETE_TOOL,
             "Permanently delete one exact certificate profile after an audited project check.",
             true,
         ),
-        observable_read_tool::<
-            CertificateProfileCertificatesListInput,
-            Page<CertificateProfileCertificate>,
-        >(
+        observable_read_tool::<CertificateProfileCertificatesListInput, Page<InfisicalReply>>(
             CERTIFICATE_PROFILE_CERTIFICATES_LIST_TOOL,
             "List one bounded page of certificate metadata issued through an exact profile after an audited project check.",
         ),
-        observable_read_tool::<
-            CertificateProfileSecretRevealInput,
-            CertificateProfileLatestBundleOutput,
-        >(
+        observable_read_tool::<CertificateProfileSecretRevealInput, RevealedReply>(
             CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
-            "Reveal the latest active certificate, chain, and private key for one exact profile after an audited project check, and current leaf/issuer validity checks.",
+            "Reveal the latest active certificate, chain, and private key for one exact profile after an audited project check.",
         ),
-        observable_read_tool::<
-            CertificateProfileSecretRevealInput,
-            CertificateProfileEabSecretOutput,
-        >(
+        observable_read_tool::<CertificateProfileSecretRevealInput, RevealedReply>(
             CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
             "Reveal the ACME External Account Binding secret for one exact ACME profile after an audited project check.",
         ),
@@ -9446,109 +8909,97 @@ fn certificate_profile_tools() -> [OperationDefinition; 9] {
 
 fn certificate_authority_tools() -> [OperationDefinition; 15] {
     [
-        observable_read_tool::<CertificateAuthorityProjectInput, CertificateAuthoritiesListOutput>(
+        observable_read_tool::<CertificateAuthorityProjectInput, InfisicalReply>(
             CERTIFICATE_AUTHORITIES_LIST_TOOL,
-            "List bounded value-free metadata for every CA provider family in one Certificate Manager project; provider configuration is discarded before the MCP boundary.",
+            "List certificate authorities of every provider family in one Certificate Manager project.",
         ),
-        observable_read_tool::<
-            CertificateAuthorityProjectInput,
-            InternalCertificateAuthoritiesListOutput,
-        >(
+        observable_read_tool::<CertificateAuthorityProjectInput, InfisicalReply>(
             INTERNAL_CERTIFICATE_AUTHORITIES_LIST_TOOL,
-            "List bounded typed internal-CA metadata in one exact Certificate Manager project through a non-replayed audited GET.",
+            "List internal certificate authorities in one Certificate Manager project.",
         ),
-        observable_read_tool::<InternalCertificateAuthorityTargetInput, InternalCertificateAuthority>(
+        observable_read_tool::<InternalCertificateAuthorityTargetInput, InfisicalReply>(
             INTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL,
-            "Get one exact internal CA after proving its stated Certificate Manager project ownership; encrypted private material never crosses the MCP boundary.",
+            "Get one exact internal CA after checking its Certificate Manager project.",
         ),
-        mutation_tool::<InternalCertificateAuthorityCreateInput, InternalCertificateAuthority>(
+        mutation_tool::<InternalCertificateAuthorityCreateInput, InfisicalReply>(
             INTERNAL_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
-            "Create one typed internal CA and encrypted private key after project validation; optional root validity creates the root certificate in the same non-replayed mutation.",
+            "Create one internal CA and its private key; optional root validity creates the root certificate in the same mutation, which is never replayed.",
             false,
         ),
-        mutation_tool::<InternalCertificateAuthorityUpdateInput, InternalCertificateAuthority>(
+        mutation_tool::<InternalCertificateAuthorityUpdateInput, InfisicalReply>(
             INTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL,
             "Apply one non-empty name, lifecycle-state, or CRL-distribution change after an audited project check.",
             true,
         ),
-        mutation_tool::<InternalCertificateAuthorityDeleteInput, InternalCertificateAuthority>(
+        mutation_tool::<InternalCertificateAuthorityDeleteInput, InfisicalReply>(
             INTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
             "Permanently delete one exact internal CA and its key, certificates, and CRLs after an audited project check.",
             true,
         ),
-        observable_read_tool::<InternalCertificateAuthorityTargetInput, CertificateAuthorityCsr>(
+        observable_read_tool::<InternalCertificateAuthorityTargetInput, InfisicalReply>(
             INTERNAL_CA_CSR_GET_TOOL,
-            "Get the bounded PKCS #10 CSR for one exact internal CA after proving Certificate Manager project ownership.",
+            "Get the PKCS #10 CSR for one exact internal CA after an audited project check.",
         ),
-        observable_read_tool::<
-            InternalCertificateAuthorityTargetInput,
-            InternalCaCertificatesListOutput,
-        >(
+        observable_read_tool::<InternalCertificateAuthorityTargetInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATES_LIST_TOOL,
-            "List the bounded PEM certificate history for one exact internal CA after an audited project check.",
+            "List the PEM certificate history for one exact internal CA after an audited project check.",
         ),
-        observable_read_tool::<
-            InternalCertificateAuthorityTargetInput,
-            CertificateAuthorityCertificate,
-        >(
+        observable_read_tool::<InternalCertificateAuthorityTargetInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATE_GET_TOOL,
             "Get the active PEM certificate and chain for one exact internal CA after an audited project check.",
         ),
-        observable_read_tool::<InternalCaCertificateVersionInput, CertificateAuthorityCertificate>(
+        observable_read_tool::<InternalCaCertificateVersionInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATE_VERSION_GET_TOOL,
             "Get one exact historical CA certificate version after proving its internal CA and Certificate Manager project scope.",
         ),
-        mutation_tool::<InternalCaCertificateGenerateInput, CertificateAuthorityCertificate>(
+        mutation_tool::<InternalCaCertificateGenerateInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATE_GENERATE_TOOL,
-            "Generate and install one root or intermediate CA certificate after target and optional parent scope preflights.",
+            "Generate and install the first certificate of one root or intermediate CA after an audited project and state check.",
             true,
         ),
-        mutation_tool::<InternalCaCertificateRenewInput, CertificateAuthorityCertificate>(
+        mutation_tool::<InternalCaCertificateRenewInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATE_RENEW_TOOL,
             "Rotate the active internal-CA certificate with a future validity boundary after scope preflight.",
             true,
         ),
-        mutation_tool::<InternalCaIntermediateSignInput, CertificateAuthoritySignedIntermediate>(
+        mutation_tool::<InternalCaIntermediateSignInput, InfisicalReply>(
             INTERNAL_CA_INTERMEDIATE_SIGN_TOOL,
             "Sign one bounded intermediate-CA CSR exactly once after signer scope preflight.",
             false,
         ),
-        mutation_tool::<InternalCaCertificateImportInput, CertificateAuthorityImportReceipt>(
+        mutation_tool::<InternalCaCertificateImportInput, InfisicalReply>(
             INTERNAL_CA_CERTIFICATE_IMPORT_TOOL,
-            "Install bounded CA certificate and chain PEM into one exact internal CA after scope preflight.",
+            "Install the first CA certificate and chain into one exact internal CA after an audited project and state check.",
             true,
         ),
-        observable_read_tool::<InternalCertificateAuthorityTargetInput, InternalCaCrlsListOutput>(
+        observable_read_tool::<InternalCertificateAuthorityTargetInput, InfisicalReply>(
             INTERNAL_CA_CRLS_LIST_TOOL,
-            "List bounded PEM certificate revocation lists for one exact internal CA after an audited project check.",
+            "List PEM certificate revocation lists for one exact internal CA after an audited project check.",
         ),
     ]
 }
 
 fn external_certificate_authority_tools() -> [OperationDefinition; 5] {
     [
-        observable_read_tool::<
-            ExternalCertificateAuthoritiesListInput,
-            ExternalCertificateAuthoritiesListOutput,
-        >(
+        observable_read_tool::<ExternalCertificateAuthoritiesListInput, InfisicalReply>(
             EXTERNAL_CERTIFICATE_AUTHORITIES_LIST_TOOL,
             "List one external provider's certificate authorities in a project, with their configuration; Infisical leaves credentials out.",
         ),
-        observable_read_tool::<ExternalCertificateAuthorityTargetInput, ExternalCertificateAuthority>(
+        observable_read_tool::<ExternalCertificateAuthorityTargetInput, InfisicalReply>(
             EXTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL,
             "Get one external certificate authority and its configuration; Infisical leaves credentials out.",
         ),
-        mutation_tool::<ExternalCertificateAuthorityCreateInput, ExternalCertificateAuthority>(
+        mutation_tool::<ExternalCertificateAuthorityCreateInput, InfisicalReply>(
             EXTERNAL_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
             "Create one certificate authority run by an external provider; Infisical validates the provider configuration.",
             false,
         ),
-        mutation_tool::<ExternalCertificateAuthorityUpdateInput, ExternalCertificateAuthority>(
+        mutation_tool::<ExternalCertificateAuthorityUpdateInput, InfisicalReply>(
             EXTERNAL_CERTIFICATE_AUTHORITIES_UPDATE_TOOL,
             "Change the name, status or provider configuration of one external certificate authority.",
             true,
         ),
-        mutation_tool::<ExternalCertificateAuthorityTargetInput, ExternalCertificateAuthority>(
+        mutation_tool::<ExternalCertificateAuthorityTargetInput, InfisicalReply>(
             EXTERNAL_CERTIFICATE_AUTHORITIES_DELETE_TOOL,
             "Permanently delete one external certificate authority from Infisical.",
             true,
@@ -9788,7 +9239,7 @@ fn dynamic_secret_tools() -> [OperationDefinition; 10] {
         ),
         observable_read_tool::<DynamicSecretLeaseTargetInput, InfisicalReply>(
             DYNAMIC_SECRET_LEASES_GET_TOOL,
-            "Get value-free metadata for one exact lease and its owning configuration; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
+            "Get metadata for one exact lease and its owning configuration; Infisical records this GET as an audit event, so it is sent exactly once and never retried.",
         ),
         mutation_tool::<DynamicSecretLeaseCreateInput, RevealedReply>(
             DYNAMIC_SECRET_LEASES_CREATE_TOOL,
@@ -10157,12 +9608,12 @@ fn project_membership_tools() -> [OperationDefinition; 10] {
     [
         read_tool::<ProjectMembershipPageInput, Page<InfisicalReply>>(
             PROJECT_USER_MEMBERSHIPS_LIST_TOOL,
-            "List a bounded page of sanitized human-user memberships and role assignments for one project.",
+            "List a page of human-user memberships and role assignments for one project.",
             true,
         ),
         read_tool::<ProjectUserMembershipTargetInput, InfisicalReply>(
             PROJECT_USER_MEMBERSHIPS_GET_TOOL,
-            "Get one sanitized human-user project membership by exact membership ID.",
+            "Get one human-user project membership by exact membership ID.",
             true,
         ),
         mutation_tool::<ProjectUserMembershipInviteInput, InfisicalReply>(
@@ -10237,7 +9688,7 @@ fn universal_auth_tools() -> [OperationDefinition; 9] {
         ),
         read_tool::<UniversalAuthClientSecretTargetInput, InfisicalReply>(
             UNIVERSAL_AUTH_CLIENT_SECRETS_GET_TOOL,
-            "Get value-free metadata for one exact Universal Auth client secret.",
+            "Get metadata for one exact Universal Auth client secret.",
             true,
         ),
         mutation_tool::<UniversalAuthClientSecretCreateInput, RevealedReply>(
@@ -10287,7 +9738,7 @@ fn token_auth_tools() -> [OperationDefinition; 9] {
         ),
         read_tool::<TokenAuthTokenTargetInput, InfisicalReply>(
             TOKEN_AUTH_TOKENS_GET_TOOL,
-            "Get value-free metadata for one exact Token Auth token by opaque ID.",
+            "Get metadata for one exact Token Auth token by opaque ID.",
             true,
         ),
         mutation_tool::<TokenAuthTokenCreateInput, RevealedReply>(
@@ -12655,7 +12106,7 @@ async fn dispatch_code_signer_governance_read(
             let memberships = client
                 .list_code_signer_members(&project_id, &signer_id, input.member_kind)
                 .await;
-            tool_result(memberships.map(|memberships| CodeSignerMembershipsOutput { memberships }))
+            tool_result(memberships)
         }
         CODE_SIGNER_EFFECTIVE_MEMBERS_LIST_TOOL => {
             let input = parse_arguments::<CodeSignerEffectiveMembersListInput>(
@@ -12666,7 +12117,7 @@ async fn dispatch_code_signer_governance_read(
             let members = client
                 .list_code_signer_effective_members(&project_id, &signer_id, input.member_kind)
                 .await;
-            tool_result(members.map(|members| CodeSignerEffectiveMembersOutput { members }))
+            tool_result(members)
         }
         CODE_SIGNER_PERMISSIONS_GET_TOOL => {
             let input = parse_arguments::<CodeSignerTargetInput>(
@@ -12880,7 +12331,14 @@ async fn dispatch_certificate_lifecycle_workflow(
                 client
                     .renew_certificate(&project_id, &certificate_id, input.remove_roots_from_chain)
                     .await,
-                |renewed| CertificateRenewOutput::deliver(renewed, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATES_RENEW_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         CERTIFICATES_REVOKE_TOOL => {
@@ -12952,7 +12410,14 @@ async fn dispatch_certificate_issue(
     };
     delivered_result(
         client.issue_certificate(&project_id, &issuance).await,
-        |outcome| CertificateIssueOutput::deliver(outcome, disposition),
+        |reply| {
+            RevealedReply::deliver_fields(
+                CERTIFICATES_ISSUE_TOOL,
+                reply,
+                disposition,
+                &["/certificate/privateKey"],
+            )
+        },
     )
 }
 
@@ -13017,7 +12482,14 @@ async fn dispatch_certificate_workflow(
                 client
                     .reveal_certificate_request_material(&project_id, &request_id)
                     .await,
-                |material| CertificateRequestMaterialOutput::deliver(material, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         CERTIFICATE_REQUESTS_CANCEL_TOOL => {
@@ -13090,7 +12562,14 @@ async fn dispatch_certificate_material_workflow(
                 client
                     .reveal_certificate_bundle(&project_id, &certificate_id)
                     .await,
-                |bundle| CertificateBundleOutput::deliver(bundle, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATES_BUNDLE_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL => {
@@ -13104,7 +12583,14 @@ async fn dispatch_certificate_material_workflow(
                 client
                     .reveal_certificate_private_key(&project_id, &certificate_id)
                     .await,
-                |private_key| CertificatePrivateKeyOutput::deliver(private_key, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
+                },
             )
         }
         _ => Err(McpError::method_not_found::<
@@ -13293,14 +12779,13 @@ async fn dispatch_certificate_profile_read_workflow(
                 client
                     .reveal_certificate_profile_latest_bundle(&project_id, &profile_id)
                     .await,
-                |bundle| {
-                    Ok(CertificateProfileLatestBundleOutput {
-                        bundle: bundle
-                            .map(|bundle| {
-                                CertificateProfileBundleOutput::deliver(bundle, disposition)
-                            })
-                            .transpose()?,
-                    })
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATE_PROFILE_LATEST_BUNDLE_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["privateKey"],
+                    )
                 },
             )
         }
@@ -13315,7 +12800,14 @@ async fn dispatch_certificate_profile_read_workflow(
                 client
                     .reveal_certificate_profile_eab_secret(&project_id, &profile_id)
                     .await,
-                |secret| CertificateProfileEabSecretOutput::deliver(secret, disposition),
+                |reply| {
+                    RevealedReply::deliver_fields(
+                        CERTIFICATE_PROFILE_EAB_SECRET_REVEAL_TOOL,
+                        reply,
+                        disposition,
+                        &["eabSecret"],
+                    )
+                },
             )
         }
         _ => Err(McpError::method_not_found::<
@@ -13413,11 +12905,7 @@ async fn dispatch_external_certificate_authority_workflow(
                 client
                     .list_external_certificate_authorities(input.provider, &project_id)
                     .await
-                    .map(
-                        |certificate_authorities| ExternalCertificateAuthoritiesListOutput {
-                            certificate_authorities,
-                        },
-                    ),
+                    .map(|reply| serde_json::json!({ "certificateAuthorities": reply })),
             )
         }
         EXTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL => {
@@ -13507,10 +12995,7 @@ async fn dispatch_certificate_authority_workflow(
             tool_result(
                 client
                     .list_certificate_authorities(&input.into_project_id()?)
-                    .await
-                    .map(|certificate_authorities| CertificateAuthoritiesListOutput {
-                        certificate_authorities,
-                    }),
+                    .await,
             )
         }
         INTERNAL_CERTIFICATE_AUTHORITIES_LIST_TOOL => {
@@ -13522,11 +13007,7 @@ async fn dispatch_certificate_authority_workflow(
                 client
                     .list_internal_certificate_authorities(&input.into_project_id()?)
                     .await
-                    .map(
-                        |certificate_authorities| InternalCertificateAuthoritiesListOutput {
-                            certificate_authorities,
-                        },
-                    ),
+                    .map(|reply| serde_json::json!({ "certificateAuthorities": reply })),
             )
         }
         INTERNAL_CERTIFICATE_AUTHORITIES_GET_TOOL => {
@@ -13635,7 +13116,7 @@ async fn dispatch_internal_ca_certificate_read(
                 client
                     .list_internal_ca_certificates(&project_id, &ca_id)
                     .await
-                    .map(|certificates| InternalCaCertificatesListOutput { certificates }),
+                    .map(|reply| serde_json::json!({ "certificates": reply })),
             )
         }
         INTERNAL_CA_CERTIFICATE_GET_TOOL => {
@@ -13672,7 +13153,7 @@ async fn dispatch_internal_ca_certificate_read(
                 client
                     .list_internal_ca_crls(&project_id, &ca_id)
                     .await
-                    .map(|crls| InternalCaCrlsListOutput { crls }),
+                    .map(|reply| serde_json::json!({ "crls": reply })),
             )
         }
         _ => Err(McpError::method_not_found::<
@@ -16865,7 +16346,7 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
 
-    use infisical_api::{CertificateRequestMaterial, ClientSettings, SecretValue};
+    use infisical_api::{ClientSettings, SecretValue};
     use serde::de::DeserializeOwned;
     use serde_json::{Value, json};
     use wiremock::{
@@ -16874,20 +16355,18 @@ mod tests {
     };
 
     use crate::files::SecretFilePlane;
-    use crate::tools::{
-        RevealedReply, SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL, SecretDisposition,
-    };
+    use crate::tools::{SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL, SecretDisposition};
 
     use super::{
-        AppConnectionsListInput, AuditLogsListInput, CERTIFICATES_BUNDLE_REVEAL_TOOL,
-        CERTIFICATES_CERTIFICATE_GET_TOOL, CERTIFICATES_IMPORT_TOOL,
-        CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL, CODE_SIGNER_APPROVAL_POLICY_GET_TOOL,
-        CODE_SIGNER_APPROVAL_REQUESTS_LIST_TOOL, CODE_SIGNER_EFFECTIVE_MEMBERS_LIST_TOOL,
-        CODE_SIGNER_MEMBERS_LIST_TOOL, CODE_SIGNER_OPERATIONS_LIST_TOOL,
-        CODE_SIGNER_PERMISSIONS_GET_TOOL, CertificateAuthorityProjectInput, CertificateIssueInput,
-        CertificatePoliciesListInput, CertificatePolicyCreateInput, CertificatePolicyUpdateInput,
-        CertificateProfileCreateInput, CertificateProfileUpdateInput, CertificateProfilesListInput,
-        CertificateRequestCancelInput, CertificateRequestMaterialOutput,
+        AppConnectionsListInput, AuditLogsListInput, CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
+        CERTIFICATES_BUNDLE_REVEAL_TOOL, CERTIFICATES_CERTIFICATE_GET_TOOL,
+        CERTIFICATES_IMPORT_TOOL, CERTIFICATES_PRIVATE_KEY_REVEAL_TOOL,
+        CODE_SIGNER_APPROVAL_POLICY_GET_TOOL, CODE_SIGNER_APPROVAL_REQUESTS_LIST_TOOL,
+        CODE_SIGNER_EFFECTIVE_MEMBERS_LIST_TOOL, CODE_SIGNER_MEMBERS_LIST_TOOL,
+        CODE_SIGNER_OPERATIONS_LIST_TOOL, CODE_SIGNER_PERMISSIONS_GET_TOOL,
+        CertificateAuthorityProjectInput, CertificateIssueInput, CertificatePoliciesListInput,
+        CertificatePolicyCreateInput, CertificatePolicyUpdateInput, CertificateProfileCreateInput,
+        CertificateProfileUpdateInput, CertificateProfilesListInput, CertificateRequestCancelInput,
         CertificateRequestRevealInput, CertificateRequestsListInput, CertificateRevokeInput,
         CertificatesListInput, CodeSignerApprovalPolicyReplaceInput, CodeSignerCreateInput,
         CodeSignerMemberRemovalInput, CodeSignerMemberRoleMutationInput, CodeSignerSignInput,
@@ -16901,11 +16380,11 @@ mod tests {
         INFISICAL_WRITE_TOOL, IdentityPageInput, IdentityProjectAdditionalPrivilegesListInput,
         InfisicalClient, InternalCertificateAuthorityCreateInput, KmsBulkImportInput,
         KmsBulkPrivateKeyRevealInput, KmsEncryptInput, KmsKeysListInput,
-        ProjectMembershipPageInput, ProjectPageInput, ProjectsListInput, SecretBatchDeleteInput,
-        SecretBatchValueMutationInput, SecretDeleteInput, SecretImportCreateInput,
-        SecretImportDeleteInput, SecretImportGetInput, SecretImportUpdateInput,
-        SecretImportsListInput, SecretScopePageInput, SecretTargetOnlyInput,
-        SecretValueMutationInput, SqlDynamicSecretProviderInputsInput,
+        ProjectMembershipPageInput, ProjectPageInput, ProjectsListInput, RevealedReply,
+        SecretBatchDeleteInput, SecretBatchValueMutationInput, SecretDeleteInput,
+        SecretImportCreateInput, SecretImportDeleteInput, SecretImportGetInput,
+        SecretImportUpdateInput, SecretImportsListInput, SecretScopePageInput,
+        SecretTargetOnlyInput, SecretValueMutationInput, SqlDynamicSecretProviderInputsInput,
         SqlSecretRotationCreateInput, SqlSecretRotationTargetInput,
         SshCertificateAuthorityCreateInput, SshCertificateIssueInput, SshCertificateSignInput,
         SshCertificateTemplateCreateInput, SshHostCreateInput, TYPES_DESCRIBE_TOOL, TagDeleteInput,
@@ -17313,7 +16792,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn certificate_handlers_dispatch_sanitized_project_inventory() {
+    async fn certificate_handlers_return_the_records() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let project_id = "22222222-2222-4222-8222-222222222222";
@@ -17351,18 +16830,12 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        Mock::given(method("POST"))
+        Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [certificate],
-                "totalCount": 1
+                "certificate": certificate
             })))
             .expect(1)
             .mount(&server)
@@ -17387,8 +16860,6 @@ mod tests {
         .unwrap();
         assert_eq!(listed["items"][0]["id"], certificate_id);
         assert_eq!(listed["items"][0]["hasPrivateKey"], true);
-        assert!(listed["items"][0].get("certificate").is_none());
-        assert!(listed["items"][0].get("privateKey").is_none());
 
         let exact = dispatch_tool(
             &client,
@@ -17405,8 +16876,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(exact["projectId"], project_id);
-        assert_eq!(exact["id"], certificate_id);
+        assert_eq!(exact["certificate"]["id"], certificate_id);
 
         assert_unknown_field_rejected::<CertificatesListInput>(
             "certificates.list",
@@ -17448,33 +16918,6 @@ mod tests {
             "createdAt": "2026-07-21T12:00:00.000Z",
             "updatedAt": "2026-07-21T12:00:01.000Z"
         });
-        let import_inventory_calls = Arc::new(AtomicUsize::new(0));
-        let imported_inventory = inventory.clone();
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": "A1B2"
-            })))
-            .respond_with(move |_: &wiremock::Request| {
-                if import_inventory_calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "certificates": [],
-                        "totalCount": 0
-                    }))
-                } else {
-                    ResponseTemplate::new(200).set_body_json(json!({
-                        "certificates": [imported_inventory.clone()],
-                        "totalCount": 1
-                    }))
-                }
-            })
-            .expect(2)
-            .mount(&server)
-            .await;
         Mock::given(method("POST"))
             .and(path("/api/v1/cert-manager/certificates/import-certificate"))
             .and(body_json(json!({
@@ -17493,18 +16936,12 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        Mock::given(method("POST"))
+        Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [inventory],
-                "totalCount": 1
+                "certificate": inventory
             })))
             .expect(3)
             .mount(&server)
@@ -17518,7 +16955,7 @@ mod tests {
                 "certificateChain": issuer,
                 "serialNumber": "A1B2"
             })))
-            .expect(2)
+            .expect(1)
             .mount(&server)
             .await;
         Mock::given(method("GET"))
@@ -17564,8 +17001,8 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(imported["id"], certificate_id);
-        assert!(imported.get("privateKey").is_none());
+        assert_eq!(imported["serialNumber"], "A1B2");
+        assert!(!imported.to_string().contains("PRIVATE KEY"));
 
         let public = dispatch_tool(
             &client,
@@ -17615,7 +17052,6 @@ mod tests {
         let plane = test_plane();
         let project_id = "22222222-2222-4222-8222-222222222222";
         let certificate_id = "33333333-3333-4333-8333-333333333333";
-        let expired_certificate_id = "77777777-7777-4777-8777-777777777777";
         let profile_id = "44444444-4444-4444-8444-444444444444";
         let renewed_id = "55555555-5555-4555-8555-555555555555";
         let request_id = "66666666-6666-4666-8666-666666666666";
@@ -17644,58 +17080,14 @@ mod tests {
             "createdAt": "2026-07-21T12:00:00.000Z",
             "updatedAt": "2026-07-21T12:00:01.000Z"
         });
-        let mut expired_source = source.clone();
-        expired_source["id"] = json!(expired_certificate_id);
-        expired_source["status"] = json!("expired");
-        let mut renewed_source = source.clone();
-        renewed_source["id"] = json!(renewed_id);
-        renewed_source["serialNumber"] = json!("A1B2");
-        Mock::given(method("POST"))
+        Mock::given(method("GET"))
             .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
+                "/api/v1/cert-manager/certificates/{certificate_id}"
             )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": certificate_id
-            })))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [source.clone()],
-                "totalCount": 1
+                "certificate": source.clone()
             })))
             .expect(4)
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": expired_certificate_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [expired_source],
-                "totalCount": 1
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("POST"))
-            .and(path(format!(
-                "/api/v1/projects/{project_id}/certificates/search"
-            )))
-            .and(body_json(json!({
-                "offset": 0,
-                "limit": 100,
-                "search": renewed_id
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "certificates": [renewed_source],
-                "totalCount": 1
-            })))
-            .expect(1)
             .mount(&server)
             .await;
         Mock::given(method("POST"))
@@ -17750,23 +17142,6 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-
-        let invalid_state = dispatch_tool(
-            &client,
-            None,
-            request(
-                "certificates.renew",
-                &json!({
-                    "target": {
-                        "projectId": project_id,
-                        "certificateId": expired_certificate_id
-                    }
-                }),
-            ),
-        )
-        .await
-        .unwrap();
-        assert_eq!(invalid_state.is_error, Some(true));
 
         let renewed = dispatch_tool(
             &client,
@@ -17835,7 +17210,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(deleted["id"], certificate_id);
+        assert_eq!(deleted["certificate"]["id"], certificate_id);
 
         assert_unknown_field_rejected::<CertificateRevokeInput>(
             "certificates.revoke",
@@ -17949,10 +17324,9 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(output["outcome"], "issued");
-        assert_eq!(output["requestId"], request_id);
-        assert_eq!(output["certificate"], certificate);
-        assert!(output.get("privateKey").is_none());
+        assert_eq!(output["certificateRequestId"], request_id);
+        assert_eq!(output["certificate"]["certificate"], certificate);
+        assert!(output["certificate"].get("privateKey").is_none());
         let envelope = download_envelope(&plane, output["secretFile"]["uri"].as_str().unwrap());
         assert_eq!(envelope["data"]["privateKey"], private_key);
 
@@ -17968,7 +17342,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn certificate_request_status_handlers_dispatch_sanitized_project_inventory() {
+    async fn certificate_request_handlers_return_the_records() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         let project_id = "22222222-2222-4222-8222-222222222222";
@@ -17984,8 +17358,8 @@ mod tests {
             "caId": null,
             "certificateId": null,
             "approvalRequestId": "55555555-5555-4555-8555-555555555555",
-            "errorMessage": "must not cross the boundary",
-            "pendingMessage": "must not cross the boundary",
+            "errorMessage": "why it failed",
+            "pendingMessage": "what it waits for",
             "createdAt": "2026-07-21T12:00:00.000Z",
             "updatedAt": "2026-07-21T12:00:01.000Z",
             "certificate": null
@@ -18043,10 +17417,8 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        let serialized = serde_json::to_string(&listed).unwrap();
         assert_eq!(listed["items"][0]["id"], request_id);
-        assert!(!serialized.contains("must not cross the boundary"));
-        assert!(listed["items"][0].get("privateKey").is_none());
+        assert_eq!(listed["items"][0]["errorMessage"], "why it failed");
 
         let exact = dispatch_tool(
             &client,
@@ -18060,7 +17432,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(exact["projectId"], project_id);
+        assert_eq!(exact["pendingMessage"], "what it waits for");
         assert_eq!(exact["id"], request_id);
 
         assert_unknown_field_rejected::<CertificateRequestsListInput>(
@@ -18155,16 +17527,11 @@ mod tests {
     fn certificate_request_result_without_a_private_key_releases_its_reference_slot() {
         let plane = test_plane();
         let disposition = resolve_delivery(Some(&plane), None).unwrap();
-        let output = CertificateRequestMaterialOutput::deliver(
-            CertificateRequestMaterial {
-                project_id: "22222222-2222-4222-8222-222222222222".to_owned(),
-                request_id: "33333333-3333-4333-8333-333333333333".to_owned(),
-                certificate_id: "44444444-4444-4444-8444-444444444444".to_owned(),
-                serial_number: "A1B2".to_owned(),
-                certificate: "certificate-without-key".to_owned(),
-                private_key: None,
-            },
+        let output = RevealedReply::deliver_fields(
+            CERTIFICATE_REQUEST_RESULT_REVEAL_TOOL,
+            json!({ "status": "pending" }),
             disposition,
+            &["privateKey"],
         )
         .unwrap();
         let serialized = serde_json::to_value(output).unwrap();
@@ -18324,22 +17691,6 @@ mod tests {
             .expect(3)
             .mount(&server)
             .await;
-        Mock::given(method("GET"))
-            .and(path(format!("/api/v1/projects/{project_id}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "project": {
-                    "id": project_id,
-                    "name": "Certificates",
-                    "slug": "certificates",
-                    "type": "cert-manager",
-                    "orgId": "org_123",
-                    "description": null,
-                    "environments": []
-                }
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
         Mock::given(method("POST"))
             .and(path("/api/v1/cert-manager/certificate-policies"))
             .and(body_json(json!({
@@ -18402,7 +17753,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(exact["projectId"], project_id);
+        assert_eq!(exact["certificatePolicy"]["projectId"], project_id);
         let created = dispatch_tool(
             &client,
             None,
@@ -18418,7 +17769,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(created["name"], "server-certificates");
+        assert_eq!(created["certificatePolicy"]["name"], "server-certificates");
         let deleted = dispatch_tool(
             &client,
             None,
@@ -18433,7 +17784,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(deleted["id"], policy_id);
+        assert_eq!(deleted["certificatePolicy"]["id"], policy_id);
         let updated = dispatch_tool(
             &client,
             None,
@@ -18449,7 +17800,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(updated["name"], "renamed-policy");
+        assert_eq!(updated["certificatePolicy"]["name"], "renamed-policy");
     }
 
     fn certificate_policy_fixture(project_id: &str, policy_id: &str) -> Value {
@@ -18676,7 +18027,7 @@ mod tests {
         .unwrap()
         .structured_content
         .unwrap();
-        assert_eq!(bundle["bundle"]["privateKey"], private_key);
+        assert_eq!(bundle["privateKey"], private_key);
         let eab = dispatch_tool(
             &client,
             None,
@@ -18786,7 +18137,7 @@ mod tests {
                 "activeCaCertId": "33333333-3333-4333-8333-333333333333",
                 "crlDistributionPointUrls": [],
                 "disableManagedCrlDistributionPointUrl": false,
-                "encryptedPrivateKey": "must-never-cross"
+                "newField": [null]
             }
         });
         Mock::given(method("GET"))
@@ -18831,8 +18182,7 @@ mod tests {
         .structured_content
         .unwrap();
         assert_eq!(exact["id"], ca_id);
-        assert!(!listed.to_string().contains("must-never-cross"));
-        assert!(!exact.to_string().contains("must-never-cross"));
+        assert_eq!(exact["configuration"]["newField"], json!([null]));
     }
 
     const CA_OPERATION_PROJECT_ID: &str = "22222222-2222-4222-8222-222222222222";
@@ -24315,7 +23665,7 @@ mod tests {
                 "serialNumber": LEAF_SERIAL,
                 "signerName": "release-signer"
             })))
-            .expect(2)
+            .expect(1)
             .mount(&server)
             .await;
         Mock::given(method("GET"))
@@ -24368,7 +23718,7 @@ mod tests {
                 .unwrap();
             assert_eq!(result.is_error, Some(false), "{name}");
             if name == "codeSigners.publicKey.get" {
-                assert_eq!(result.structured_content.unwrap()["algorithm"], "RSA_2048");
+                assert_eq!(result.structured_content.unwrap()["algorithm"], "RSA_4096");
             }
         }
         let sign_result = dispatch_tool(
@@ -24622,8 +23972,10 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(result.is_error, Some(false), "{name}");
-            let serialized = serde_json::to_string(&result.structured_content).unwrap();
-            assert!(!serialized.contains(&"a".repeat(64)), "{name}");
+            if name == CODE_SIGNER_OPERATIONS_LIST_TOOL {
+                let operations = result.structured_content.unwrap();
+                assert_eq!(operations["items"][0]["dataHash"], "a".repeat(64));
+            }
         }
     }
 
@@ -24645,7 +23997,7 @@ mod tests {
         Mock::given(method("GET"))
             .and(path(format!("/api/v1/cert-manager/signers/{signer_id}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(signer))
-            .expect(9)
+            .expect(7)
             .mount(&server)
             .await;
 
@@ -24669,16 +24021,6 @@ mod tests {
                 }
             })
         };
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{signer_id}/identities"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "memberships": [identity_membership("operator")]
-            })))
-            .expect(2)
-            .mount(&server)
-            .await;
         Mock::given(method("POST"))
             .and(path(format!(
                 "/api/v1/cert-manager/signers/{signer_id}/identities"
@@ -24714,45 +24056,6 @@ mod tests {
             .mount(&server)
             .await;
 
-        let user_membership = json!({
-            "membershipId": "99999999-9999-4999-8999-999999999999",
-            "signerId": signer_id,
-            "actorUserId": member_id,
-            "actorIdentityId": null,
-            "actorGroupId": null,
-            "role": "admin",
-            "customRoleId": null,
-            "createdAt": created_at,
-            "updatedAt": created_at,
-            "details": {
-                "name": "Release approver",
-                "email": "approver@example.test",
-                "username": "approver@example.test",
-                "authMethod": null,
-                "slug": null
-            }
-        });
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{signer_id}/users"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "memberships": [user_membership]
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{signer_id}/groups"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "memberships": []
-            })))
-            .expect(0)
-            .mount(&server)
-            .await;
-
         let policy = json!({
             "id": policy_id,
             "signerId": signer_id,
@@ -24768,14 +24071,6 @@ mod tests {
                 "maxWindowDuration": "1h"
             }
         });
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{signer_id}/approval-policy"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(policy.clone()))
-            .expect(3)
-            .mount(&server)
-            .await;
         Mock::given(method("PUT"))
             .and(path(format!(
                 "/api/v1/cert-manager/signers/{signer_id}/approval-policy"
@@ -24845,23 +24140,6 @@ mod tests {
                 "requestedWindowEnd": null
             })))
             .respond_with(ResponseTemplate::new(200).set_body_json(approval_request("pending")))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path(format!(
-                "/api/v1/cert-manager/signers/{signer_id}/effective-identities"
-            )))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "members": [{
-                    "actorUserId": null,
-                    "actorIdentityId": member_id,
-                    "role": "operator",
-                    "viaGroupIds": [],
-                    "isDirect": true,
-                    "details": null
-                }]
-            })))
             .expect(1)
             .mount(&server)
             .await;
@@ -25975,7 +25253,7 @@ mod tests {
     fn lost_whole_result_download_keeps_a_value_free_reconciliation_receipt() {
         let plane = test_plane();
         let result = super::tool_result(Ok(json!({
-            "metadata": {"id": "token-1"}, "accessToken": "lost-delivery-canary"
+            "tokenData": {"id": "token-1"}, "accessToken": "lost-delivery-canary"
         })))
         .unwrap();
         assert!(

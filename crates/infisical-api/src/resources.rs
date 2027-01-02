@@ -934,102 +934,18 @@ pub enum ResourceError {
     SqlSecretRotationProviderMismatch,
     #[error(transparent)]
     KmsInput(#[from] crate::kms::KmsInputError),
-    #[error("the certificate authority does not belong to the supplied project")]
-    InvalidCertificateAuthorityScope,
-    #[error(
-        "the certificate authority state or hierarchy does not support this certificate operation"
-    )]
-    InvalidCertificateAuthorityCertificateState,
-    #[error("Infisical certificate-authority response violated the bounded typed contract")]
-    InvalidCertificateAuthorityResponse,
-    #[error("the certificate policy does not belong to the supplied Certificate Manager project")]
-    InvalidCertificatePolicyScope,
-    #[error("Infisical certificate-policy response violated the bounded typed contract")]
-    InvalidCertificatePolicyResponse,
-    #[error("the certificate does not belong to the supplied Certificate Manager project")]
-    InvalidCertificateInventoryScope,
-    #[error("Infisical certificate inventory violated the bounded typed contract")]
-    InvalidCertificateInventoryResponse,
-    #[error("the selected certificate has no stored private key")]
-    CertificatePrivateKeyUnavailable,
-    #[error("Infisical certificate material violated the bounded typed contract")]
-    InvalidCertificateMaterialResponse,
-    #[error(
-        "certificate import may have been applied; search the project for the imported serial before retrying"
-    )]
-    CertificateImportOutcomeUnknown,
-    #[error("the certificate state does not support the requested lifecycle operation")]
-    InvalidCertificateLifecycleState,
-    #[error("Infisical certificate lifecycle response violated the bounded typed contract")]
-    InvalidCertificateLifecycleResponse,
-    #[error(
-        "certificate renewal may have been applied; inspect the source certificate and recent certificate requests before retrying"
-    )]
-    CertificateRenewalOutcomeUnknown,
-    #[error(
-        "certificate revocation may have been applied; retrieve the certificate state before retrying"
-    )]
-    CertificateRevocationOutcomeUnknown,
-    #[error(
-        "certificate renewal configuration may have changed; retrieve the certificate before retrying"
-    )]
-    CertificateRenewalConfigurationOutcomeUnknown,
-    #[error("certificate deletion may have been applied; retrieve the certificate before retrying")]
-    CertificateDeletionOutcomeUnknown,
-    #[error("Infisical certificate-request inventory violated the bounded typed contract")]
-    InvalidCertificateRequestInventoryResponse,
     #[error("the certificate request was not found in the supplied Certificate Manager project")]
     InvalidCertificateRequestScope,
-    #[error("the certificate request state does not support the requested operation")]
-    InvalidCertificateRequestState,
-    #[error("Infisical certificate-request material violated the bounded typed contract")]
-    InvalidCertificateRequestMaterialResponse,
-    #[error("Infisical certificate-request cancellation response violated the typed contract")]
-    InvalidCertificateRequestCancellationResponse,
-    #[error("certificate issuance requires a project-owned profile with API enrollment")]
-    InvalidCertificateIssuanceProfile,
-    #[error("Infisical certificate issuance response violated the bounded typed contract")]
-    InvalidCertificateIssuanceResponse,
-    #[error(
-        "certificate issuance may have been applied; search certificate requests for the profile before retrying"
-    )]
-    CertificateIssuanceOutcomeUnknown,
     #[error(
         "certificate issuance response for request {request_id} could not be verified; inspect that request before retrying"
     )]
     CertificateIssuanceResponseUnverified { request_id: String },
-    #[error("the certificate profile does not belong to the supplied Certificate Manager project")]
-    InvalidCertificateProfileScope,
-    #[error("the certificate profile state does not support the requested operation")]
-    InvalidCertificateProfileState,
-    #[error("Infisical certificate-profile response violated the bounded typed contract")]
-    InvalidCertificateProfileResponse,
-    #[error("the code signer does not belong to the supplied Certificate Manager project")]
-    InvalidCodeSignerScope,
-    #[error("the code signer state does not support the requested operation")]
-    InvalidCodeSignerState,
-    #[error("the code-signer certificate state does not support the requested operation")]
-    InvalidCodeSignerCertificateState,
-    #[error("code-signer creation requires a certificate whose private key is stored in Infisical")]
-    MissingCodeSignerCertificatePrivateKey,
     #[error("code-signing input violates the bounded data, digest, or algorithm contract")]
     InvalidCodeSigningInput,
-    #[error("Infisical code-signer response violated the bounded typed contract")]
-    InvalidCodeSignerResponse,
-    #[error("Infisical code-signer governance response violated the bounded typed contract")]
-    InvalidCodeSignerGovernanceResponse,
 }
 
 #[cfg(test)]
-impl ResourceError {
-    /// The uncertain outcome without its cause.
-    pub(crate) fn outcome(self) -> Self {
-        match self {
-            Self::OutcomeUnknown { outcome, .. } => *outcome,
-            other => other,
-        }
-    }
-}
+impl ResourceError {}
 
 #[cfg(test)]
 mod tests {

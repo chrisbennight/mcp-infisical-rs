@@ -110,18 +110,18 @@ detection unavailable because no Machine-Identity-compatible plan probe exists.
 Plaintext and private-key responses cross MCP only
 through the three explicit reveal tools.
 
-The pinned [general CA router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-authority-routers/general-certificate-authority-router.ts)
+The pinned [general CA
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-authority-routers/general-certificate-authority-router.ts)
 and provider router registration accept Machine Identity access tokens for the
 current `/api/v1/cert-manager/ca` inventory plus provider-specific list, get,
-create, update, and delete routes. The general response contains complete
-provider configurations, so the MCP inventory deliberately projects only the
-closed provider tag and value-free lifecycle metadata. The pinned
-[internal CA router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-authority-routers/internal-certificate-authority-router.ts)
-adds CSR, certificate, renewal, signing, import, CRL, signing-configuration, and
-auto-renewal operations. The MCP surface implements the bounded CSR,
+create, update, and delete routes. The general response contains each
+provider's configuration without its credentials. The pinned [internal CA
+router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/server/routes/v1/certificate-authority-routers/internal-certificate-authority-router.ts)
+adds CSR, certificate, renewal, signing, import, CRL, signing-configuration,
+and auto-renewal operations. The MCP surface implements the bounded CSR,
 certificate, renewal, intermediate-signing, import, and CRL subset. It keeps
-external signing configuration and auto-renewal configuration unavailable.
-The pinned intermediate-signing service parses the supplied CSR and consumes its
+external signing configuration and auto-renewal configuration unavailable. The
+pinned intermediate-signing service parses the supplied CSR and consumes its
 public key without explicitly verifying the PKCS #10 self-signature. The MCP
 boundary therefore verifies proof of possession locally for the classical and
 ML-DSA algorithms accepted by the pinned CA model before permitting issuance.
@@ -130,10 +130,9 @@ The pinned [internal CA
 service](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/services/certificate-authority/internal/internal-certificate-authority-service.ts)
 rejects SLH-DSA creation, plan-gates post-quantum algorithms, and ignores
 `notBefore` unless `notAfter` is supplied. The MCP creation contract therefore
-keeps every returned key algorithm typed, rejects SLH-DSA inputs and incomplete
-validity locally, and requires full response reflection after the mutation. The
-public DER route has no Machine Identity authentication and the older
-`/api/v1/pki` surface is deprecated, so neither is exposed.
+rejects SLH-DSA inputs and incomplete validity locally. The public DER route
+has no Machine Identity authentication and the older `/api/v1/pki` surface is
+deprecated, so neither is exposed.
 
 The pinned SSH Access [CA
 router](https://github.com/Infisical/infisical/blob/v0.160.12/backend/src/ee/routes/v1/ssh-certificate-authority-router.ts)
@@ -187,29 +186,20 @@ no steps, so the MCP models an empty policy as an explicit record rather than
 absence.
 
 The pinned CASL serializer emits rules as an action, subject, optional
-condition, inversion flag, optional fields, and optional reason tuple. Actions,
-subjects, inversion, fields, and reason can be bounded and typed, but arbitrary
-condition objects are intentionally withheld behind a `conditional` Boolean.
-Policy mutation is exposed only as complete replacement after validating every
-approver against current non-auditor memberships. Request and pre-approval
-limits must remain finite and within the observed policy, and pre-approval must
-target an effective non-auditor user or machine identity. Operation history is
-sanitized to discard the submitted-data hash, client metadata, and upstream
-error text.
+condition, inversion flag, optional fields, and optional reason tuple, and the
+MCP returns them unchanged. Policy mutation is exposed only as complete
+replacement. Infisical itself checks approvers, grantees, and request limits
+against the members and the policy.
 
 The pinned signing route accepts at most 172 base64 characters representing no
 more than 128 bytes and requires an explicit RSA, ECDSA, or ML-DSA algorithm.
 The service-created signer key set is classical RSA/ECDSA, and its public-key
 route rejects post-quantum certificate keys, so the useful closed MCP signing
 enum contains only the nine compatible RSA/ECDSA algorithms. The client checks
-canonical base64, exact digest length, active signer and certificate state,
-project ownership, and algorithm/key compatibility before the non-replayed
-mutation. The public-key read additionally exports the attached leaf and
-requires the returned DER `SubjectPublicKeyInfo` to match its key and the signer
-metadata to match its exact RSA modulus size or EC curve. The public result
-reports that exact signer key algorithm rather than the upstream RSA family
-label. The official
-[Sign endpoint](https://infisical.com/docs/api-reference/endpoints/code-signing/signers/sign)
+canonical base64, exact digest length, and project ownership before the
+non-replayed mutation; Infisical checks the signer's state, its certificate,
+and the algorithm. The official [Sign
+endpoint](https://infisical.com/docs/api-reference/endpoints/code-signing/signers/sign)
 documents the same request and reflected signature response. Public
 certificate and DER key outputs contain no private key. All signer operations
 remain high risk because they disclose or exercise code-signing authority and
