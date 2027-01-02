@@ -105,9 +105,7 @@ pub use groups::{
     GroupMemberTypeFilter, GroupProject, GroupProjectFilter, GroupReference, GroupUser,
     OrganizationGroupMembership, ProjectGroupMembership, ProjectGroupRemoval,
 };
-pub use identities::{
-    IdentityChange, IdentityCreation, MachineIdentity, MachineIdentityPage, OrganizationRole,
-};
+pub use identities::{IdentityChange, IdentityCreation, OrganizationRole};
 pub use identity_kubernetes_auth::{
     KubernetesAuthChange, KubernetesAuthConfig, KubernetesAuthInputError, KubernetesAuthSettings,
     KubernetesAuthTokenReviewMode, KubernetesGateway, KubernetesReviewer,
@@ -219,10 +217,7 @@ pub use resources::{
     SecretImportPosition, SecretName, SecretPath, SecretScope, TagColor, TagId, TagSlug,
     TokenAuthTokenId, UniversalAuthClientSecretId,
 };
-pub use roles::{
-    Role, RoleFields, RoleInputError, RoleMutation, RolePermission, RoleScope, RoleSlug,
-    RoleSummary,
-};
+pub use roles::{RoleFields, RoleInputError, RoleMutation, RolePermission, RoleSlug};
 pub use secret_imports::SecretImportChange;
 pub use secret_rotation_sql::{
     SqlGeneratedCredential, SqlGeneratedCredentialCleanup, SqlGeneratedCredentials,

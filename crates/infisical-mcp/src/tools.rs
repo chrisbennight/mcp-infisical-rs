@@ -111,38 +111,38 @@ use infisical_api::{
     KmsKeyListRequest, KmsKeyMaterial, KmsKeyName, KmsKeyUsage, KmsPrivateKey, KmsPublicKey,
     KmsSignature, KmsSigningAlgorithm, KmsSigningAlgorithms, KmsVerification, KubernetesAuthChange,
     KubernetesAuthConfig, KubernetesAuthSettings, KubernetesAuthTokenReviewMode, KubernetesGateway,
-    KubernetesReviewer, KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, MachineIdentity,
-    MachineIdentityPage, NewProjectSlug, OrganizationGroupMembership, OrganizationId,
-    OrganizationRole, Page, PageRequest, PointInTimeVersionLimit, ProjectChange, ProjectCreation,
-    ProjectDescription, ProjectGroupMembership, ProjectGroupRemoval, ProjectId,
-    ProjectIdentityMembership, ProjectKind, ProjectMemberIdentity, ProjectMemberUser,
-    ProjectMembershipId, ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch,
-    ProjectMembershipRole, ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectName,
-    ProjectRoleSlug, ProjectSlug, ProjectUserInvitation, ProjectUserMembership, RenewedCertificate,
-    Role, RoleFields, RoleId, RoleMutation, RolePermission, RoleSlug, RoleSummary,
-    RotationTimeOfDay, SecretImportChange, SecretImportId, SecretImportPosition, SecretName,
-    SecretPath, SecretRotation, SecretScope, SecretSync, SecretValue, SecretValueMutation,
-    SensitiveObject, SqlDynamicSecretClient, SqlDynamicSecretConnection, SqlDynamicSecretCreation,
-    SqlDynamicSecretInputs, SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute,
-    SqlDynamicSecretStatements, SqlDynamicSecretTls, SqlGeneratedCredential,
-    SqlGeneratedCredentialCleanup, SqlGeneratedCredentials, SqlMappedSecretCleanup,
-    SqlSecretRotationChange, SqlSecretRotationCreation, SqlSecretRotationName,
-    SqlSecretRotationNameTarget, SqlSecretRotationParameters, SqlSecretRotationProvider,
-    SqlSecretRotationSecretsMapping, SqlSecretRotationTarget, SshCaKeyMaterial, SshCaReplacement,
-    SshCaStatus, SshCertificateAuthority, SshCertificateAuthorityCreation,
-    SshCertificateAuthorityId, SshCertificateAuthoritySummary, SshCertificateIssueRequest,
-    SshCertificateRequest, SshCertificateSignRequest, SshCertificateTemplate,
-    SshCertificateTemplateCreation, SshCertificateTemplateId, SshCertificateTemplateReplacement,
-    SshCertificateTemplateStatus, SshCertificateType, SshDuration, SshHost, SshHostCreation,
-    SshHostDuration, SshHostGroup, SshHostGroupId, SshHostGroupMembers,
-    SshHostGroupMembershipFilter, SshHostGroupMembershipReceipt, SshHostGroupPolicy, SshHostId,
-    SshHostLinkedCaPublicKey, SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId,
-    SshPublicKey, TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId, TagSelector, TagSlug,
-    TagUpdate, TokenAuthChange, TokenAuthConfig, TokenAuthSettings, TokenAuthToken,
-    TokenAuthTokenCreation, TokenAuthTokenId, TokenAuthTokenRevocation, TrustedIpRanges,
-    UniversalAuthChange, UniversalAuthClientSecret, UniversalAuthClientSecretCreation,
-    UniversalAuthClientSecretId, UniversalAuthConfig, UniversalAuthLockoutClear,
-    UniversalAuthLockoutPolicy, UniversalAuthSettings,
+    KubernetesReviewer, KubernetesTokenReviewerJwtChange, MAX_KMS_BULK_KEYS, NewProjectSlug,
+    OrganizationGroupMembership, OrganizationId, OrganizationRole, Page, PageRequest,
+    PointInTimeVersionLimit, ProjectChange, ProjectCreation, ProjectDescription,
+    ProjectGroupMembership, ProjectGroupRemoval, ProjectId, ProjectIdentityMembership, ProjectKind,
+    ProjectMemberIdentity, ProjectMemberUser, ProjectMembershipId,
+    ProjectMembershipMutationReceipt, ProjectMembershipMutationReceiptBatch, ProjectMembershipRole,
+    ProjectMembershipRoleSet, ProjectMembershipRoles, ProjectName, ProjectRoleSlug, ProjectSlug,
+    ProjectUserInvitation, ProjectUserMembership, RenewedCertificate, RoleFields, RoleId,
+    RoleMutation, RolePermission, RoleSlug, RotationTimeOfDay, SecretImportChange, SecretImportId,
+    SecretImportPosition, SecretName, SecretPath, SecretRotation, SecretScope, SecretSync,
+    SecretValue, SecretValueMutation, SensitiveObject, SqlDynamicSecretClient,
+    SqlDynamicSecretConnection, SqlDynamicSecretCreation, SqlDynamicSecretInputs,
+    SqlDynamicSecretPasswordRequirements, SqlDynamicSecretRoute, SqlDynamicSecretStatements,
+    SqlDynamicSecretTls, SqlGeneratedCredential, SqlGeneratedCredentialCleanup,
+    SqlGeneratedCredentials, SqlMappedSecretCleanup, SqlSecretRotationChange,
+    SqlSecretRotationCreation, SqlSecretRotationName, SqlSecretRotationNameTarget,
+    SqlSecretRotationParameters, SqlSecretRotationProvider, SqlSecretRotationSecretsMapping,
+    SqlSecretRotationTarget, SshCaKeyMaterial, SshCaReplacement, SshCaStatus,
+    SshCertificateAuthority, SshCertificateAuthorityCreation, SshCertificateAuthorityId,
+    SshCertificateAuthoritySummary, SshCertificateIssueRequest, SshCertificateRequest,
+    SshCertificateSignRequest, SshCertificateTemplate, SshCertificateTemplateCreation,
+    SshCertificateTemplateId, SshCertificateTemplateReplacement, SshCertificateTemplateStatus,
+    SshCertificateType, SshDuration, SshHost, SshHostCreation, SshHostDuration, SshHostGroup,
+    SshHostGroupId, SshHostGroupMembers, SshHostGroupMembershipFilter,
+    SshHostGroupMembershipReceipt, SshHostGroupPolicy, SshHostId, SshHostLinkedCaPublicKey,
+    SshHostReplacement, SshKeyAlgorithm, SshLoginMapping, SshProjectId, SshPublicKey,
+    TARGET_INFISICAL_VERSION, TagColor, TagCreation, TagId, TagSelector, TagSlug, TagUpdate,
+    TokenAuthChange, TokenAuthConfig, TokenAuthSettings, TokenAuthToken, TokenAuthTokenCreation,
+    TokenAuthTokenId, TokenAuthTokenRevocation, TrustedIpRanges, UniversalAuthChange,
+    UniversalAuthClientSecret, UniversalAuthClientSecretCreation, UniversalAuthClientSecretId,
+    UniversalAuthConfig, UniversalAuthLockoutClear, UniversalAuthLockoutPolicy,
+    UniversalAuthSettings,
 };
 use rmcp::{
     ErrorData as McpError,
@@ -541,15 +541,12 @@ enum TypeName {
     SecretRotation,
     #[serde(rename = "sqlSecretRotationConfig")]
     SqlSecretRotationConfig,
-    MachineIdentity,
     ProjectMemberUser,
     ProjectMemberIdentity,
     ProjectMembershipRole,
     ProjectUserMembership,
     ProjectIdentityMembership,
     ProjectMembershipMutationReceipt,
-    Role,
-    RoleSummary,
     Group,
     GroupMember,
     GroupProject,
@@ -10144,54 +10141,54 @@ fn dynamic_secret_tools() -> [OperationDefinition; 10] {
 
 fn role_tools() -> [OperationDefinition; 10] {
     [
-        mutation_tool::<ProjectRoleWrite<RoleCreateInput>, Role>(
+        mutation_tool::<ProjectRoleWrite<RoleCreateInput>, InfisicalReply>(
             PROJECT_ROLES_CREATE_TOOL,
             "Create one custom project role with a complete permission set.",
             true,
         ),
-        mutation_tool::<ProjectRoleWrite<RoleUpdateInput>, Role>(
+        mutation_tool::<ProjectRoleWrite<RoleUpdateInput>, InfisicalReply>(
             PROJECT_ROLES_UPDATE_TOOL,
             "Update one custom project role by ID. Use replacePermissions to replace all rules for every assignee.",
             true,
         ),
-        mutation_tool::<ProjectRoleWrite<RoleDeleteInput>, Role>(
+        mutation_tool::<ProjectRoleWrite<RoleDeleteInput>, InfisicalReply>(
             PROJECT_ROLES_DELETE_TOOL,
             "Delete one custom project role by ID.",
             true,
         ),
-        mutation_tool::<RoleCreateInput, Role>(
+        mutation_tool::<RoleCreateInput, InfisicalReply>(
             ORGANIZATION_ROLES_CREATE_TOOL,
             "Create one custom organization role with a complete permission set.",
             true,
         ),
-        mutation_tool::<RoleUpdateInput, Role>(
+        mutation_tool::<RoleUpdateInput, InfisicalReply>(
             ORGANIZATION_ROLES_UPDATE_TOOL,
             "Update one custom organization role by ID. Use replacePermissions to replace all rules for every assignee.",
             true,
         ),
-        mutation_tool::<RoleDeleteInput, Role>(
+        mutation_tool::<RoleDeleteInput, InfisicalReply>(
             ORGANIZATION_ROLES_DELETE_TOOL,
             "Delete one custom organization role by ID.",
             true,
         ),
-        read_tool::<ProjectPageInput, Page<RoleSummary>>(
+        read_tool::<ProjectPageInput, Page<InfisicalReply>>(
             PROJECT_ROLES_LIST_TOOL,
-            "List a bounded page of built-in and custom roles for one exact project without synthetic role IDs or timestamps.",
+            "List a bounded page of built-in and custom roles for one exact project. Infisical makes up the IDs of built-in roles; only custom role IDs can be used in later calls.",
             true,
         ),
-        read_tool::<ProjectRoleTargetInput, Role>(
+        read_tool::<ProjectRoleTargetInput, InfisicalReply>(
             PROJECT_ROLES_GET_TOOL,
-            "Get one project role by stable slug, including its normalized permission rules.",
+            "Get one project role by stable slug, including its permission rules.",
             true,
         ),
-        read_tool::<OrganizationRolesListInput, Page<RoleSummary>>(
+        read_tool::<OrganizationRolesListInput, Page<InfisicalReply>>(
             ORGANIZATION_ROLES_LIST_TOOL,
             "List a bounded page of built-in and custom roles for the authenticated identity's organization.",
             true,
         ),
-        read_tool::<OrganizationRoleTargetInput, Role>(
+        read_tool::<OrganizationRoleTargetInput, InfisicalReply>(
             ORGANIZATION_ROLES_GET_TOOL,
-            "Get one organization role by stable slug, including its normalized permission rules.",
+            "Get one organization role by stable slug, including its permission rules.",
             true,
         ),
     ]
@@ -10477,27 +10474,27 @@ fn folder_tag_tools() -> [OperationDefinition; 11] {
 
 fn identity_tools() -> [OperationDefinition; 5] {
     [
-        read_tool::<IdentityPageInput, MachineIdentityPage>(
+        read_tool::<IdentityPageInput, Page<InfisicalReply>>(
             IDENTITIES_LIST_TOOL,
-            "List a bounded page of non-secret machine-identity metadata for one exact organization. Infisical leaves identities created inside a project out of this list; unlistedCount reports how many it left out, and projectIdentityMemberships.list finds them.",
+            "List a bounded page of non-secret machine-identity metadata for one exact organization. Infisical leaves identities created inside a project out of this list; totalCount counts them too, and projectIdentityMemberships.list finds them.",
             true,
         ),
-        read_tool::<IdentityTargetInput, MachineIdentity>(
+        read_tool::<IdentityTargetInput, InfisicalReply>(
             IDENTITIES_GET_TOOL,
             "Get non-secret metadata and organization membership for one exact machine identity.",
             true,
         ),
-        mutation_tool::<IdentityCreateInput, MachineIdentity>(
+        mutation_tool::<IdentityCreateInput, InfisicalReply>(
             IDENTITIES_CREATE_TOOL,
             "Create one machine identity with a built-in or custom organization role and delete protection enabled by default.",
             false,
         ),
-        mutation_tool::<IdentityUpdateInput, MachineIdentity>(
+        mutation_tool::<IdentityUpdateInput, InfisicalReply>(
             IDENTITIES_UPDATE_TOOL,
             "Apply one exact name, organization role slug, or delete-protection change to a machine identity.",
             false,
         ),
-        mutation_tool::<IdentityDeleteInput, MachineIdentity>(
+        mutation_tool::<IdentityDeleteInput, InfisicalReply>(
             IDENTITIES_DELETE_TOOL,
             "Permanently delete one exact machine identity and its credentials.",
             true,
@@ -12177,7 +12174,6 @@ fn dispatch_local(
                 TypeName::GitHubSecretSyncConfig => schema_value::<GitHubSecretSyncConfigInput>(),
                 TypeName::SecretRotation => schema_value::<SecretRotation>(),
                 TypeName::SqlSecretRotationConfig => schema_value::<SqlSecretRotationConfigInput>(),
-                TypeName::MachineIdentity => schema_value::<MachineIdentity>(),
                 TypeName::ProjectMemberUser => schema_value::<ProjectMemberUser>(),
                 TypeName::ProjectMemberIdentity => schema_value::<ProjectMemberIdentity>(),
                 TypeName::ProjectMembershipRole => schema_value::<ProjectMembershipRole>(),
@@ -12186,8 +12182,6 @@ fn dispatch_local(
                 TypeName::ProjectMembershipMutationReceipt => {
                     schema_value::<ProjectMembershipMutationReceipt>()
                 }
-                TypeName::Role => schema_value::<Role>(),
-                TypeName::RoleSummary => schema_value::<RoleSummary>(),
                 TypeName::Group => schema_value::<Group>(),
                 TypeName::GroupMember => schema_value::<GroupMember>(),
                 TypeName::GroupProject => schema_value::<GroupProject>(),
@@ -22158,10 +22152,10 @@ mod tests {
         .structured_content
         .unwrap();
 
-        assert_eq!(listed["items"][0]["organizationRole"], "no-access");
-        assert_eq!(fetched["organizationMembershipId"], "membership-1");
-        assert_eq!(created["name"], "agent-one");
-        assert_eq!(deleted["id"], "identity-1");
+        assert_eq!(listed["items"][0]["role"], "no-access");
+        assert_eq!(fetched["identity"]["id"], "membership-1");
+        assert_eq!(created["identity"]["name"], "agent-one");
+        assert_eq!(deleted["identity"]["id"], "identity-1");
     }
 
     #[tokio::test]
@@ -22589,7 +22583,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn role_handlers_dispatch_supported_reads_without_synthetic_state() {
+    async fn role_handlers_dispatch_supported_reads() {
         let server = MockServer::start().await;
         let client = client(&server).await;
         mount_role_handler_fixtures(&server).await;
@@ -22631,20 +22625,10 @@ mod tests {
         .structured_content
         .unwrap();
 
-        assert_eq!(project_roles["items"][0]["builtIn"], true);
-        assert_eq!(project_role["permissions"][0]["action"][0], "read");
-        assert_eq!(organization_roles["items"][0]["scope"], "organization");
-        assert_eq!(organization_role["slug"], "auditor");
-        for output in [
-            project_roles["items"][0].clone(),
-            project_role,
-            organization_roles["items"][0].clone(),
-            organization_role,
-        ] {
-            assert!(output.get("id").is_none());
-            assert!(output.get("createdAt").is_none());
-            assert!(output.get("updatedAt").is_none());
-        }
+        assert_eq!(project_roles["items"][0]["projectId"], "project-1");
+        assert_eq!(project_role["role"]["permissions"][0]["action"][0], "read");
+        assert_eq!(organization_roles["items"][0]["orgId"], "org-1");
+        assert_eq!(organization_role["role"]["slug"], "auditor");
     }
 
     #[test]
@@ -22724,8 +22708,8 @@ mod tests {
                     .unwrap()
                     .structured_content
                     .unwrap();
-                assert_eq!(output["roleId"], "role-1", "{operation}");
-                assert_eq!(output["scopeId"], owner);
+                assert_eq!(output["role"]["id"], "role-1", "{operation}");
+                assert_eq!(output["role"][scope], owner);
             }
         }
         for received in server.received_requests().await.unwrap() {

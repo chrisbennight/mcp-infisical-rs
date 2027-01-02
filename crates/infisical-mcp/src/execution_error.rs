@@ -365,11 +365,6 @@ impl ExecutionError {
             ),
             ResourceError::CertificateIssuanceResponseUnverified { .. }
             | ResourceError::CollectionTooLarge
-            | ResourceError::CollectionCountMismatch
-            | ResourceError::MissingMutationResource
-            | ResourceError::InvalidRoleScope
-            | ResourceError::InvalidRoleResponse
-            | ResourceError::MissingRolePermissions
             | ResourceError::InvalidGroupMembershipScope
             | ResourceError::InvalidGroupResponse
             | ResourceError::InvalidGroupProjectAssignment

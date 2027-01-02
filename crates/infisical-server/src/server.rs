@@ -4314,9 +4314,7 @@ mod tests {
             let body = json_body(response).await;
             assert_eq!(body["result"]["isError"], false, "{name}");
             let output = body["result"]["structuredContent"].to_string();
-            assert!(!output.contains("synthetic-id"), "{name}");
-            assert!(!output.contains("dummy-id"), "{name}");
-            assert!(!output.contains("createdAt"), "{name}");
+            assert!(output.contains("createdAt"), "{name}");
         }
     }
 
@@ -4362,7 +4360,7 @@ mod tests {
             let body = json_body(response).await;
             assert_eq!(body["result"]["isError"], false, "{op}");
             assert_eq!(
-                body["result"]["structuredContent"]["permissions"],
+                body["result"]["structuredContent"]["role"]["permissions"],
                 permissions
             );
         }

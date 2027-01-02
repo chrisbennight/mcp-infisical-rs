@@ -389,17 +389,17 @@ mod tests {
             PROJECT_GROUP_MEMBERSHIPS_UPDATE_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_CREATE_TOOL,
             PROJECT_IDENTITY_MEMBERSHIPS_DELETE_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_GET_TOOL,
             PROJECT_IDENTITY_MEMBERSHIPS_LIST_TOOL, PROJECT_IDENTITY_MEMBERSHIPS_UPDATE_TOOL,
-            PROJECT_ROLES_LIST_TOOL, PROJECT_USER_MEMBERSHIPS_DELETE_TOOL,
-            PROJECT_USER_MEMBERSHIPS_GET_TOOL, PROJECT_USER_MEMBERSHIPS_INVITE_TOOL,
-            PROJECT_USER_MEMBERSHIPS_LIST_TOOL, PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL,
-            PROJECTS_CREATE_TOOL, PROJECTS_DELETE_TOOL, PROJECTS_UPDATE_TOOL,
-            SECRET_BATCH_CREATE_TOOL, SECRET_BATCH_DELETE_TOOL, SECRET_BATCH_UPDATE_TOOL,
-            SECRET_CREATE_TOOL, SECRET_DELETE_TOOL, SECRET_IMPORTS_CREATE_TOOL,
-            SECRET_IMPORTS_DELETE_TOOL, SECRET_IMPORTS_GET_TOOL, SECRET_IMPORTS_LIST_TOOL,
-            SECRET_IMPORTS_UPDATE_TOOL, SECRET_REVEAL_TOOL, SECRET_ROTATIONS_LIST_TOOL,
-            SECRET_SYNCS_LIST_TOOL, SECRET_UPDATE_TOOL, SERVER_CAPABILITIES_TOOL, SERVER_INFO_TOOL,
-            SQL_SECRET_ROTATION_CHECK_TOOL, SQL_SECRET_ROTATION_CREATE_TOOL,
-            SQL_SECRET_ROTATION_DELETE_TOOL, SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
+            PROJECT_USER_MEMBERSHIPS_DELETE_TOOL, PROJECT_USER_MEMBERSHIPS_GET_TOOL,
+            PROJECT_USER_MEMBERSHIPS_INVITE_TOOL, PROJECT_USER_MEMBERSHIPS_LIST_TOOL,
+            PROJECT_USER_MEMBERSHIPS_UPDATE_TOOL, PROJECTS_CREATE_TOOL, PROJECTS_DELETE_TOOL,
+            PROJECTS_UPDATE_TOOL, SECRET_BATCH_CREATE_TOOL, SECRET_BATCH_DELETE_TOOL,
+            SECRET_BATCH_UPDATE_TOOL, SECRET_CREATE_TOOL, SECRET_DELETE_TOOL,
+            SECRET_IMPORTS_CREATE_TOOL, SECRET_IMPORTS_DELETE_TOOL, SECRET_IMPORTS_GET_TOOL,
+            SECRET_IMPORTS_LIST_TOOL, SECRET_IMPORTS_UPDATE_TOOL, SECRET_REVEAL_TOOL,
+            SECRET_ROTATIONS_LIST_TOOL, SECRET_SYNCS_LIST_TOOL, SECRET_UPDATE_TOOL,
+            SERVER_CAPABILITIES_TOOL, SERVER_INFO_TOOL, SQL_SECRET_ROTATION_CHECK_TOOL,
+            SQL_SECRET_ROTATION_CREATE_TOOL, SQL_SECRET_ROTATION_DELETE_TOOL,
+            SQL_SECRET_ROTATION_GENERATED_CREDENTIALS_GET_TOOL,
             SQL_SECRET_ROTATION_GET_BY_NAME_TOOL, SQL_SECRET_ROTATION_GET_TOOL,
             SQL_SECRET_ROTATION_MOVE_TOOL, SQL_SECRET_ROTATION_ROTATE_TOOL,
             SQL_SECRET_ROTATION_UPDATE_TOOL, SSH_CERTIFICATE_AUTHORITIES_CREATE_TOOL,
@@ -1050,7 +1050,7 @@ mod tests {
                 (
                     "identities.list",
                     "List machine identities",
-                    "List a bounded page of non-secret machine-identity metadata for one exact organization. Infisical leaves identities created inside a project out of this list; unlistedCount reports how many it left out, and projectIdentityMemberships.list finds them.",
+                    "List a bounded page of non-secret machine-identity metadata for one exact organization. Infisical leaves identities created inside a project out of this list; totalCount counts them too, and projectIdentityMemberships.list finds them.",
                 ),
                 (
                     "identities.get",
@@ -1171,12 +1171,12 @@ mod tests {
                 (
                     "projectRoles.list",
                     "List project roles",
-                    "List a bounded page of built-in and custom roles for one exact project without synthetic role IDs or timestamps.",
+                    "List a bounded page of built-in and custom roles for one exact project. Infisical makes up the IDs of built-in roles; only custom role IDs can be used in later calls.",
                 ),
                 (
                     "projectRoles.get",
                     "Get project role",
-                    "Get one project role by stable slug, including its normalized permission rules.",
+                    "Get one project role by stable slug, including its permission rules.",
                 ),
                 (
                     "organizationRoles.list",
@@ -1186,7 +1186,7 @@ mod tests {
                 (
                     "organizationRoles.get",
                     "Get organization role",
-                    "Get one organization role by stable slug, including its normalized permission rules.",
+                    "Get one organization role by stable slug, including its permission rules.",
                 ),
             ],
         );
@@ -2131,43 +2131,20 @@ mod tests {
     }
 
     fn assert_identity_catalog_schema_fields(tools: &[Tool]) {
-        let identity_fields = &[
-            "authMethods",
-            "hasDeleteProtection",
-            "id",
-            "name",
-            "organizationId",
-            "organizationMembershipId",
-            "organizationRole",
-            "organizationRoleId",
-            "projectId",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 5] = [
             (
                 "identities.list",
                 &["limit", "offset", "organizationId"][..],
-                &[
-                    "effectiveLimit",
-                    "items",
-                    "next",
-                    "requestedLimit",
-                    "returned",
-                    "total",
-                    "unlistedCount",
-                ][..],
+                PAGE_OUTPUT_FIELDS,
             ),
-            ("identities.get", &["identityId"][..], identity_fields),
+            ("identities.get", &["identityId"][..], &[][..]),
             (
                 "identities.create",
                 &["deleteProtection", "name", "organizationId", "role"][..],
-                identity_fields,
+                &[][..],
             ),
-            (
-                "identities.update",
-                &["change", "identityId"][..],
-                identity_fields,
-            ),
-            ("identities.delete", &["identityId"][..], identity_fields),
+            ("identities.update", &["change", "identityId"][..], &[][..]),
+            ("identities.delete", &["identityId"][..], &[][..]),
         ];
         assert_schema_field_table(tools, &expected);
     }
@@ -2241,21 +2218,11 @@ mod tests {
     }
 
     fn assert_role_catalog_schema_fields(tools: &[Tool]) {
-        let role_fields = &[
-            "builtIn",
-            "description",
-            "name",
-            "permissions",
-            "roleId",
-            "scope",
-            "scopeId",
-            "slug",
-        ][..];
         let expected: [ToolSchemaFields<'_>; 10] = [
             (
                 "projectRoles.create",
                 &["description", "name", "permissions", "projectId", "slug"][..],
-                role_fields,
+                &[][..],
             ),
             (
                 "projectRoles.update",
@@ -2267,17 +2234,13 @@ mod tests {
                     "roleId",
                     "slug",
                 ][..],
-                role_fields,
+                &[][..],
             ),
-            (
-                "projectRoles.delete",
-                &["projectId", "roleId"][..],
-                role_fields,
-            ),
+            ("projectRoles.delete", &["projectId", "roleId"][..], &[][..]),
             (
                 "organizationRoles.create",
                 &["description", "name", "permissions", "slug"][..],
-                role_fields,
+                &[][..],
             ),
             (
                 "organizationRoles.update",
@@ -2288,25 +2251,21 @@ mod tests {
                     "roleId",
                     "slug",
                 ][..],
-                role_fields,
+                &[][..],
             ),
-            ("organizationRoles.delete", &["roleId"][..], role_fields),
+            ("organizationRoles.delete", &["roleId"][..], &[][..]),
             (
                 "projectRoles.list",
                 &["limit", "offset", "projectId"][..],
                 PAGE_OUTPUT_FIELDS,
             ),
-            (
-                "projectRoles.get",
-                &["projectId", "roleSlug"][..],
-                role_fields,
-            ),
+            ("projectRoles.get", &["projectId", "roleSlug"][..], &[][..]),
             (
                 "organizationRoles.list",
                 &["limit", "offset"][..],
                 PAGE_OUTPUT_FIELDS,
             ),
-            ("organizationRoles.get", &["roleSlug"][..], role_fields),
+            ("organizationRoles.get", &["roleSlug"][..], &[][..]),
         ];
         assert_schema_field_table(tools, &expected);
     }
@@ -4090,9 +4049,7 @@ mod tests {
     }
 
     fn assert_catalog_resource_fields(tools: &[Tool]) {
-        assert_identity_resource_fields(tools);
         assert_project_membership_resource_fields(tools);
-        assert_role_resource_fields(tools);
         assert_group_resource_fields(tools);
         assert_identity_project_additional_privilege_resource_fields(tools);
         assert_universal_auth_resource_fields(tools);
@@ -4359,31 +4316,6 @@ mod tests {
         }
     }
 
-    fn assert_identity_resource_fields(tools: &[Tool]) {
-        let identities = tools
-            .iter()
-            .find(|tool| tool.name == IDENTITIES_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            identities,
-            "MachineIdentity",
-            &[
-                "authMethods",
-                "hasDeleteProtection",
-                "id",
-                "name",
-                "organizationId",
-                "organizationMembershipId",
-                "organizationRole",
-                "organizationRoleId",
-                "projectId",
-            ],
-        );
-    }
-
     fn assert_project_membership_resource_fields(tools: &[Tool]) {
         let users = tools
             .iter()
@@ -4451,41 +4383,6 @@ mod tests {
             identities,
             "ProjectMemberIdentity",
             &["authMethods", "id", "name", "orgId", "projectId"],
-        );
-    }
-
-    fn assert_role_resource_fields(tools: &[Tool]) {
-        let roles = tools
-            .iter()
-            .find(|tool| tool.name == PROJECT_ROLES_LIST_TOOL)
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            roles,
-            "RoleSummary",
-            &[
-                "builtIn",
-                "description",
-                "name",
-                "roleId",
-                "scope",
-                "scopeId",
-                "slug",
-            ],
-        );
-        let role = tools
-            .iter()
-            .find(|tool| tool.name == "projectRoles.get")
-            .unwrap()
-            .output_schema
-            .as_ref()
-            .unwrap();
-        assert_definition_properties(
-            role,
-            "RolePermission",
-            &["action", "conditions", "inverted", "subject"],
         );
     }
 

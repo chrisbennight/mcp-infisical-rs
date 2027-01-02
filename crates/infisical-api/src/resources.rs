@@ -897,8 +897,6 @@ pub enum ResourceError {
     Pagination(#[from] PaginationError),
     #[error("Infisical collection cannot be represented by the bounded paginator")]
     CollectionTooLarge,
-    #[error("Infisical collection total did not match the returned records")]
-    CollectionCountMismatch,
     #[error("tagSlugs must contain distinct validated tag slugs")]
     InvalidSecretTagFilter,
     #[error("secret batches must contain at least one entry")]
@@ -917,16 +915,6 @@ pub enum ResourceError {
     InvalidFolderBatchSize,
     #[error("folder batches must not contain duplicate folder IDs")]
     DuplicateFolderId,
-    #[error("Infisical mutation response omitted the affected resource")]
-    MissingMutationResource,
-    #[error("Infisical role response omitted or mismatched its owning scope")]
-    InvalidRoleScope,
-    #[error(
-        "Infisical returned a different role or permissions. Check the current role before another change"
-    )]
-    InvalidRoleResponse,
-    #[error("Infisical exact-role response omitted permission rules")]
-    MissingRolePermissions,
     #[error("{0}")]
     InvalidGroupInput(&'static str),
     #[error("Infisical group membership omitted or mismatched its owning scope")]

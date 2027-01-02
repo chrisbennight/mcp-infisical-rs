@@ -110,10 +110,10 @@ response-byte ceiling is reported by `server_capabilities.runtime.limits` and
 applies before local slicing. No cross-caller inventory cache is
 introduced.
 
-Project, environment, folder, and tag operations return Infisical's JSON reply
-under Infisical's own field names. A list puts the records in `items`, with any
-other field of the reply beside the page fields. `environments.list` reads the
-project, so the project's own fields stand there.
+Project, environment, folder, tag, machine-identity, and role operations return
+Infisical's JSON reply under Infisical's own field names. A list puts the
+records in `items`, with any other field of the reply beside the page fields.
+`environments.list` reads the project, so the project's own fields stand there.
 
 For secret and folder inventory, choose an exact path and leave `recursive`
 false unless descendants are needed. Secret metadata also accepts `tagSlugs`,
@@ -1146,13 +1146,9 @@ list, get, create, update, and delete operations accept Universal Auth identity
 tokens. List requires one exact organization ID and applies bounded local
 pagination because the upstream route returns every listable identity in one
 response. Infisical leaves identities created inside a project out of that list
-but still counts them in its reported total, so the result's `unlistedCount`
-gives the difference; find those identities with
-`projectIdentityMemberships.list`. A reported total smaller than the returned
-list is rejected as an inconsistent response. Read
-results contain only identity and organization-membership metadata: they omit
-metadata key/value records, login history, credentials, and authentication
-configuration. Existing custom-role slugs remain readable.
+but still counts them in `totalCount`, which can therefore be larger than
+`total`; find those identities with `projectIdentityMemberships.list`. Read
+results are the identity's organization membership with the identity embedded.
 
 Create defaults to the built-in `no-access` role and enables delete protection.
 Supply a built-in or custom organization role slug in `role` on create or in
@@ -1203,13 +1199,11 @@ provide the stable slugs needed for that workflow.
 Project and organization role operations use the pinned v1 role routes.
 Organization operations use the authenticated identity’s organization.
 `projectRoles.list` and `organizationRoles.list` apply bounded local pagination
-to the upstream complete collections. Exact reads include normalized
-permission rules and optional condition expressions.
+to the upstream complete collections. Exact reads include permission rules and optional condition expressions.
 
 Infisical generates fresh IDs and timestamps for built-in project roles on
 each request and uses documented dummy IDs for built-in organization roles.
-Only custom roles return a durable `roleId`. Every role includes its owning scope,
-slug and `builtIn` marker.
+Only the `id` of a custom role can be used in later calls.
 
 ## Custom role changes
 
@@ -1217,7 +1211,7 @@ Use `infisical_destroy` for create, update and delete in both role families.
 Infisical checks the machine identity’s authority and applicable plan features.
 Project operations require `projectId`. Create requires a name, slug and
 permissions. Names and descriptions each accept up to 255 characters. Use the
-custom `roleId` from list or get for updates and deletion. On deletion
+custom role's `id` from list or get as `roleId` for updates and deletion. On deletion
 Infisical checks for existing assignments.
 
 A patch can change the name, slug, description or permissions. Updates reject

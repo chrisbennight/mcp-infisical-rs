@@ -3,8 +3,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{
-    ApiVersion, Endpoint, InfisicalClient, MutationOperation, ProjectId, ResourceError, Role,
-    RoleId, RoleInputError, RolePermission, RoleResponse, RoleSlug, is_builtin_organization_role,
+    ApiVersion, Endpoint, InfisicalClient, MutationOperation, ProjectId, ResourceError, RoleId,
+    RoleInputError, RolePermission, RoleSlug, is_builtin_organization_role,
     is_builtin_project_role, sealed,
 };
 use crate::identity_project_additional_privileges::validate_permissions;
@@ -227,7 +227,7 @@ macro_rules! role_operation {
         impl sealed::Sealed for $op {}
         impl MutationOperation for $op {
             type Input = RoleMutation;
-            type Output = RoleResponse;
+            type Output = Value;
             fn method() -> Method {
                 Method::$method
             }
@@ -245,47 +245,16 @@ role_operation!(UpdateRole, PATCH);
 role_operation!(DeleteRole, DELETE);
 
 impl InfisicalClient {
-    /// Submit exactly one custom role mutation and check the returned definition.
+    /// Submit exactly one custom role mutation.
     ///
     /// # Errors
     /// Returns a transport, upstream or response error. Check current state before retrying.
-    pub async fn mutate_role(&self, input: &RoleMutation) -> Result<Role, ResourceError> {
+    pub async fn mutate_role(&self, input: &RoleMutation) -> Result<Value, ResourceError> {
         let response = match (&input.id, &input.fields) {
             (_, None) => self.execute_mutation::<DeleteRole>(input).await?,
             (Some(_), _) => self.execute_mutation::<UpdateRole>(input).await?,
             (None, _) => self.execute_mutation::<CreateRole>(input).await?,
         };
-        let role = match &input.project {
-            Some(project) => response.role.into_project(project)?,
-            None => response.role.into_organization()?,
-        };
-        let id = role
-            .summary
-            .role_id
-            .as_deref()
-            .ok_or(ResourceError::InvalidRoleResponse)?;
-        if RoleId::new(id).is_err()
-            || input
-                .id
-                .as_ref()
-                .is_some_and(|expected| expected.as_str() != id)
-            || input.fields.as_ref().is_some_and(|fields| {
-                fields
-                    .slug
-                    .as_ref()
-                    .is_some_and(|slug| slug.as_str() != role.summary.slug)
-                    || fields
-                        .name
-                        .as_ref()
-                        .is_some_and(|name| name != &role.summary.name)
-                    || fields
-                        .permissions
-                        .as_ref()
-                        .is_some_and(|rules| rules != &role.permissions)
-            })
-        {
-            return Err(ResourceError::InvalidRoleResponse);
-        }
-        Ok(role)
+        Ok(response)
     }
 }

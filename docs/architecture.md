@@ -380,11 +380,8 @@ separate explicit boolean. Tag updates likewise send the complete slug and
 color state, and tag deletion requires exact IDs. These folder and tag
 mutations are also attempted only once.
 
-Machine-identity list and get reads return a deliberately narrow projection:
-identity and organization-membership identifiers, display name, deletion
-protection, authentication method names, and existing role slugs. Metadata
-values, login history, and credentials are dropped. Creation accepts a built-in
-or custom organization role slug and defaults to `no-access` plus deletion
+Machine-identity operations return Infisical's JSON reply unchanged. Infisical
+sends no credentials in it. Creation accepts a built-in or custom organization role slug and defaults to `no-access` plus deletion
 protection. Updates serialize one typed field, and deletion is sent once. The
 pinned organization routes require a user JWT, so the server records that
 family as unavailable rather than weakening the dedicated Universal Auth
@@ -408,15 +405,12 @@ profiles are PII but never contain password hashes, public keys, devices, MFA
 state, or credentials.
 
 Role discovery uses exact project or authenticated-organization scope and
-selects roles by validated stable slug. Locally bounded list results omit
-permissions; exact reads include normalized permission rules. Infisical's
-built-in project role IDs and timestamps are generated per response, while its
-built-in organization IDs are dummy values, so neither crosses the MCP
-boundary. Outputs instead derive a `builtIn` marker from the pinned built-in
-slug sets and retain the owning scope ID. Custom roles also expose the durable role ID
-used for updates and deletion. Each change submits one request through the
-existing executor and approval flow. The server checks returned role identifiers,
-scope and submitted permission rules. Infisical enforces authority and plan limits.
+selects roles by validated stable slug. Results are Infisical's JSON reply
+unchanged; only exact reads carry permission rules. Infisical generates
+built-in project role IDs and timestamps per response, and its built-in
+organization IDs are dummy values, so only custom role IDs can be used for
+updates and deletion. Each change submits one request through the
+existing executor and approval flow. Infisical enforces authority and plan limits.
 
 Group discovery uses the authenticated organization for list and exact group
 reads, and validates explicit group and project IDs before project-assignment
