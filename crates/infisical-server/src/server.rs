@@ -530,7 +530,7 @@ mod tests {
                 client_upload_origin: None,
                 ttl: Duration::from_mins(1),
                 max_staged: 4,
-                max_staged_bytes: 4 * infisical_mcp::files::MAX_ENVELOPE_BYTES,
+                max_staged_bytes: 1024 * 1024,
             }),
         )
         .await

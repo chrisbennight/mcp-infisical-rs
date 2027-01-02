@@ -69,9 +69,6 @@ pub const AUTHORIZE_UPLOAD_METHOD: &str = "files/authorizeUpload";
 /// Path prefix of the upload route a descriptor names.
 pub const UPLOAD_ROUTE_PREFIX: &str = "/files/upload/";
 
-/// Maximum serialized envelope, including the random padding bucket.
-pub const MAX_ENVELOPE_BYTES: usize = 128 * 1024 * 1024;
-
 /// Media type of every staged envelope.
 pub const ENVELOPE_MEDIA_TYPE: &str = "application/json";
 
@@ -267,7 +264,7 @@ pub struct FileConfig {
     pub max_staged_bytes: usize,
 }
 
-/// A size-checked, zeroizing envelope produced by [`secret_envelope`].
+/// A zeroizing envelope produced by [`secret_envelope`].
 pub struct SecretEnvelope {
     bytes: Zeroizing<Vec<u8>>,
 }
@@ -313,9 +310,8 @@ pub(crate) struct FileCapabilities {
     upload_ttl_seconds: f64,
     // Combined staged and reserved slots.
     max_staged: usize,
-    // Aggregate promised and retained bytes.
+    // Memory for uploads and downloads together.
     max_staged_bytes: usize,
-    max_envelope_bytes: usize,
     instance_local: bool,
     lost_on_restart: bool,
     // One delivery attempt; receipt is unconfirmed.
@@ -536,16 +532,7 @@ struct CountingWriter(usize);
 
 impl std::io::Write for CountingWriter {
     fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
-        self.0 = self
-            .0
-            .checked_add(buffer.len())
-            .filter(|size| *size <= MAX_ENVELOPE_BYTES - MIN_PAD_CHARS)
-            .ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!("the file would exceed {MAX_ENVELOPE_BYTES} bytes"),
-                )
-            })?;
+        self.0 += buffer.len();
         Ok(buffer.len())
     }
 
@@ -581,7 +568,7 @@ pub(crate) fn zeroize_tree(value: &mut Value) {
 ///
 /// # Errors
 ///
-/// Returns an error if the padded envelope exceeds its byte limit or cannot be serialized.
+/// Returns an error if the envelope cannot be serialized.
 pub fn secret_envelope(operation: &str, data: Value) -> Result<SecretEnvelope, serde_json::Error> {
     let mut envelope = serde_json::Map::new();
     envelope.insert("operation".to_owned(), Value::String(operation.to_owned()));
@@ -624,7 +611,6 @@ impl SecretFilePlane {
             upload_ttl_seconds: self.upload_ttl.as_secs_f64(),
             max_staged: self.config.max_staged,
             max_staged_bytes: self.config.max_staged_bytes,
-            max_envelope_bytes: MAX_ENVELOPE_BYTES,
             instance_local: true,
             lost_on_restart: true,
             redemption: "atMostOneAttempt",
@@ -673,7 +659,8 @@ impl SecretFilePlane {
     ///
     /// # Errors
     ///
-    /// Returns [`FileError::TooManyStaged`] at the staging ceiling.
+    /// Returns [`FileError::TooManyStaged`] at the staging ceiling and
+    /// [`FileError::ByteCapacity`] when the memory budget is used up.
     ///
     /// # Panics
     ///
@@ -691,10 +678,7 @@ impl SecretFilePlane {
                 staged: outstanding,
             });
         }
-        let reservation = self
-            .byte_budget
-            .reserve(MAX_ENVELOPE_BYTES)
-            .ok_or(FileError::ByteCapacity)?;
+        let reservation = self.byte_budget.open().ok_or(FileError::ByteCapacity)?;
         state.reserved += 1;
         Ok(StageSlot {
             access,
@@ -731,7 +715,7 @@ impl SecretFilePlane {
             state.reserved = state.reserved.saturating_sub(1);
             slot.consumed = true;
             let mut reservation = slot.reservation.take().expect("reserved output bytes");
-            reservation.shrink(envelope.len());
+            reservation.charge(envelope.len());
             state.staged.insert(
                 id,
                 StagedSecret {
@@ -1114,7 +1098,7 @@ mod tests {
     use super::*;
 
     fn plane(ttl: Duration, max_staged: usize) -> Arc<SecretFilePlane> {
-        plane_with_budget(ttl, max_staged, max_staged * MAX_ENVELOPE_BYTES)
+        plane_with_budget(ttl, max_staged, 1024 * 1024)
     }
 
     fn plane_with_budget(
@@ -1132,45 +1116,22 @@ mod tests {
     }
 
     #[test]
-    fn a_16_mib_string_fits_even_with_worst_case_json_escaping() {
-        const MATERIAL_BYTES: usize = 16 * 1024 * 1024;
-        let material = "\u{0001}".repeat(MATERIAL_BYTES);
-        let envelope = secret_envelope(
-            "identityTokenAuth.tokens.create",
-            serde_json::json!({
-                "accessToken": material,
-            }),
-        )
-        .unwrap();
-        assert!(envelope.len() > 6 * MATERIAL_BYTES);
-        assert!(envelope.len() <= MAX_ENVELOPE_BYTES);
-        assert_eq!(envelope.len() % ENVELOPE_BUCKET_BYTES, 0);
-    }
-
-    #[test]
-    fn envelope_measurement_rejects_the_first_byte_above_its_limit() {
-        use std::io::Write;
-        let mut counter = CountingWriter(MAX_ENVELOPE_BYTES - MIN_PAD_CHARS - 1);
-        assert_eq!(counter.write(b"x").unwrap(), 1);
-        assert!(counter.write(b"y").is_err());
-    }
-
-    #[test]
-    fn output_bytes_are_promised_before_staging_and_released_on_cancellation() {
-        let plane = plane_with_budget(Duration::from_mins(1), 4, 2 * MAX_ENVELOPE_BYTES - 1);
-        let first = plane.reserve().unwrap();
+    fn a_result_over_the_budget_is_kept_and_new_results_wait_until_it_is_gone() {
+        let plane = plane_with_budget(Duration::from_mins(1), 4, 1);
+        let reference = stage(&plane, "larger-than-the-budget");
         assert!(matches!(plane.reserve(), Err(FileError::ByteCapacity)));
-        drop(first);
+        let authorized = plane.authorize_download(&reference.uri).unwrap();
+        let body = plane
+            .serve(download_id_of(&authorized), credential_of(&authorized))
+            .unwrap();
+        assert_eq!(body.len(), ENVELOPE_BUCKET_BYTES);
+        drop(body);
         assert!(plane.reserve().is_ok());
     }
 
     #[test]
     fn downloaded_bytes_stay_charged_until_the_transport_owner_drops() {
-        let plane = plane_with_budget(
-            Duration::from_mins(1),
-            4,
-            MAX_ENVELOPE_BYTES + ENVELOPE_BUCKET_BYTES,
-        );
+        let plane = plane_with_budget(Duration::from_mins(1), 4, ENVELOPE_BUCKET_BYTES);
         let reference = stage(&plane, "held-in-transport");
         let authorized = plane.authorize_download(&reference.uri).unwrap();
         let body = plane
@@ -1178,7 +1139,6 @@ mod tests {
             .unwrap();
         assert_eq!(body.len(), ENVELOPE_BUCKET_BYTES);
         assert_eq!(plane.staged_count(), 0);
-        let pending = plane.reserve().unwrap();
         let one_byte = || AuthorizeUploadParams {
             size: Some(1),
             ..Default::default()
@@ -1189,7 +1149,6 @@ mod tests {
         ));
         drop(body);
         assert!(plane.authorize_upload(one_byte()).is_ok());
-        drop(pending);
     }
 
     #[test]
@@ -1653,7 +1612,7 @@ mod tests {
         let plane = plane(Duration::from_mins(1), 4);
         assert!(matches!(
             plane.authorize_upload(AuthorizeUploadParams {
-                size: Some(4 * MAX_ENVELOPE_BYTES as u64 + 1),
+                size: Some(1024 * 1024 + 1),
                 ..AuthorizeUploadParams::default()
             }),
             Err(FileError::UploadTooLarge { .. })

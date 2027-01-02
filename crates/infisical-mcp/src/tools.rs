@@ -25001,7 +25001,7 @@ mod tests {
             client_upload_origin: None,
             ttl: std::time::Duration::from_mins(1),
             max_staged: 4,
-            max_staged_bytes: crate::files::MAX_ENVELOPE_BYTES - 1,
+            max_staged_bytes: 0,
         });
         let result = dispatch(
             &client,
@@ -25029,7 +25029,7 @@ mod tests {
             client_upload_origin: None,
             ttl: std::time::Duration::from_mins(1),
             max_staged: 4,
-            max_staged_bytes: 4 * crate::files::MAX_ENVELOPE_BYTES,
+            max_staged_bytes: 1024 * 1024,
         })
     }
 
