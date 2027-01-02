@@ -910,15 +910,14 @@ erase possible earlier operation steps. Successful receipts retain their
 existing `applied` or `approvalRequired` outcomes where those receipts apply.
 
 Malformed executor envelopes, unknown operations, and wrong executor routing
-stay protocol errors. Invalid sensitive values are never repeated in correction
-text. Errors stay inline even when successful results request file delivery.
+stay protocol errors. Errors stay inline even when successful results request file delivery.
 
 Typed argument errors identify the declared field with a JSON Pointer in
 `fieldPath`, or its nearest declared parent when an input supplies an unknown
-property. Corrections name missing required fields and include bounded declared
-constraints or accepted properties. Submitted values and unknown property names
-never appear in these corrections. Valid requests keep the same deserialization
-and secret-transfer behavior.
+property. Corrections name missing required fields and include the declared
+constraints or accepted properties. They can repeat the submitted value, including
+a value sent in a secret field, and the same text can be written to the server log.
+Valid requests keep the same deserialization and secret-transfer behavior.
 
 ## Project and environment administration
 

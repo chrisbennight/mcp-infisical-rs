@@ -14,7 +14,8 @@ use crate::{
     client::{ApiVersion, Endpoint, sealed},
 };
 
-/// Maximum access-token lifetime accepted by the pinned Kubernetes Auth route.
+/// Maximum access-token lifetime accepted by the Kubernetes Auth route
+/// (`identity-kubernetes-auth-router.ts`).
 pub const MAX_KUBERNETES_AUTH_LIFETIME_SECONDS: u32 = 315_360_000;
 
 /// Validation failures for Kubernetes Auth configuration.

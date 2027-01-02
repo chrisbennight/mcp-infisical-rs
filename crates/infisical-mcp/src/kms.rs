@@ -17,7 +17,7 @@ use super::{
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct KmsKeyTargetInput {
     /// Opaque Infisical project identifier that must own the key.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical UUID identifying one exact KMS key.
     #[schemars(regex(
@@ -39,7 +39,7 @@ impl KmsKeyTargetInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct KmsKeysListInput {
     /// Opaque Infisical project identifier whose keys are listed.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Zero-based upstream collection offset.
     #[serde(default)]
@@ -72,7 +72,7 @@ impl KmsKeysListInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct KmsKeyByNameInput {
     /// Opaque Infisical project identifier that must own the key.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical lowercase KMS key name.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 32))]
@@ -92,7 +92,7 @@ impl KmsKeyByNameInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct KmsKeyCreateInput {
     /// Opaque Infisical project identifier that will own the key.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// Canonical lowercase KMS key name.
     #[schemars(regex(pattern = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"), length(max = 32))]
@@ -232,7 +232,7 @@ impl KmsBulkImportEntryInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct KmsBulkImportInput {
     /// Opaque Infisical project identifier that will own every imported key.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// One to one hundred uniquely named, typed private-key records.
     #[schemars(length(min = 1, max = 100))]
@@ -261,7 +261,7 @@ impl KmsBulkImportInput {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct KmsBulkPrivateKeyRevealInput {
     /// Opaque Infisical project identifier that must own every key.
-    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]{1,128}$"))]
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_-]+$"))]
     project_id: String,
     /// One to one hundred unique canonical KMS key UUIDs. Independent preflight reads
     /// run with bounded concurrency and a total deadline before the bulk request.

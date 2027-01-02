@@ -75,6 +75,7 @@ impl GroupChanges {
     /// # Errors
     /// Returns a corrective message if the proposed metadata is invalid.
     fn validate(&self, creating: bool) -> Result<(), &'static str> {
+        // Infisical's own name and slug limits (`group-router.ts`).
         if (creating && self.name.is_none())
             || self.name.as_ref().is_some_and(|name| {
                 name.trim() != name

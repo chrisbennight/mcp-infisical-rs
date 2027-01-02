@@ -63,6 +63,7 @@ impl RoleMutation {
         }
         if let Some(slug) = slug {
             let slug = slug.as_str();
+            // Infisical's own slug limit (`org-role-router.ts`).
             if slug.len() > 64
                 || slug.contains('_')
                 || slug == "custom"
